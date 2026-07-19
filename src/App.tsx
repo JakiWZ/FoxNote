@@ -478,7 +478,7 @@ export default function App() {
   const moveNode = async (from: string, toDir: string) => {
     if (!vault) return;
     try {
-      const newPath = await movePath(from, toDir);
+      const newPath = await movePath(vault, from, toDir);
       setTabs((ts) =>
         ts.map((t) =>
           t.path === from

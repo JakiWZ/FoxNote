@@ -27,8 +27,8 @@ export const renameNote = (root: string, from: string, newName: string) =>
   invoke<string>("rename_note", { root, from, newName });
 export const renameFile = (root: string, from: string, newName: string) =>
   invoke<string>("rename_file", { root, from, newName });
-export const movePath = (from: string, toDir: string) =>
-  invoke<string>("move_path", { from, toDir });
+export const movePath = (root: string, from: string, toDir: string) =>
+  invoke<string>("move_path", { root, from, toDir });
 
 export interface TrashEntry {
   name: string;

@@ -265,9 +265,13 @@ pub fn rename_file(root: String, from: String, new_name: String) -> Result<Strin
 }
 
 /// Move a file/folder to a new parent directory (drag & drop). Returns new path.
+/// Both source and destination must resolve inside the vault `root`.
 #[tauri::command]
-pub fn move_path(from: String, to_dir: String) -> Result<String, String> {
+pub fn move_path(root: String, from: String, to_dir: String) -> Result<String, String> {
+    let root_path = Path::new(&root);
     let from_path = Path::new(&from);
+    assert_within(root_path, from_path)?;
+    assert_within(root_path, Path::new(&to_dir))?;
     let name = from_path.file_name().ok_or("Invalid name")?;
     let dest = Path::new(&to_dir).join(name);
     if dest == from_path {
@@ -278,6 +282,25 @@ pub fn move_path(from: String, to_dir: String) -> Result<String, String> {
     }
     fs::rename(from_path, &dest).map_err(|e| e.to_string())?;
     Ok(dest.to_string_lossy().to_string())
+}
+
+/// Reject names that could escape their intended directory.
+fn safe_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
+        return Err("Nome non valido".into());
+    }
+    Ok(())
+}
+
+/// Verify that `child` resolves inside `base` (defends against traversal).
+fn assert_within(base: &Path, child: &Path) -> Result<(), String> {
+    let base = base.canonicalize().map_err(|e| e.to_string())?;
+    let child = child.canonicalize().map_err(|e| e.to_string())?;
+    if child.starts_with(&base) {
+        Ok(())
+    } else {
+        Err("Percorso fuori dal vault".into())
+    }
 }
 
 #[derive(Serialize)]
@@ -306,9 +329,13 @@ pub fn list_trash(root: String) -> Result<Vec<TrashEntry>, String> {
 /// Restore a trashed item back to the vault root.
 #[tauri::command]
 pub fn restore_trash(root: String, name: String) -> Result<(), String> {
-    let src = Path::new(&root).join(".trash").join(&name);
+    safe_name(&name)?;
+    let trash = Path::new(&root).join(".trash");
+    let src = trash.join(&name);
+    assert_within(&trash, &src)?;
     // Strip the "N_" collision prefix added on delete, if present.
     let restored_name = name.splitn(2, '_').nth(1).filter(|_| name.chars().next().map_or(false, |c| c.is_ascii_digit())).unwrap_or(&name);
+    safe_name(restored_name)?;
     let dest = Path::new(&root).join(restored_name);
     if dest.exists() {
         return Err("Esiste già un elemento con questo nome nel vault".into());
@@ -318,7 +345,10 @@ pub fn restore_trash(root: String, name: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn delete_trash_item(root: String, name: String) -> Result<(), String> {
-    let p = Path::new(&root).join(".trash").join(&name);
+    safe_name(&name)?;
+    let trash = Path::new(&root).join(".trash");
+    let p = trash.join(&name);
+    assert_within(&trash, &p)?;
     if p.is_dir() {
         fs::remove_dir_all(p).map_err(|e| e.to_string())
     } else {
