@@ -1,0 +1,39 @@
+// Thin typed wrappers around the Rust commands defined in src-tauri.
+import { invoke } from "@tauri-apps/api/core";
+
+export interface FileNode {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  children: FileNode[];
+}
+
+export interface SearchHit {
+  path: string;
+  name: string;
+  line: number;
+  text: string;
+}
+
+export const listDir = (path: string) => invoke<FileNode[]>("list_dir", { path });
+export const readFile = (path: string) => invoke<string>("read_file", { path });
+export const writeFile = (path: string, content: string) =>
+  invoke<void>("write_file", { path, content });
+export const createFile = (path: string) => invoke<void>("create_file", { path });
+export const createFolder = (path: string) => invoke<void>("create_folder", { path });
+export const renamePath = (from: string, to: string) =>
+  invoke<void>("rename_path", { from, to });
+export const deletePath = (path: string) => invoke<void>("delete_path", { path });
+export const searchVault = (root: string, query: string) =>
+  invoke<SearchHit[]>("search_vault", { root, query });
+export const listMarkdownFiles = (root: string) =>
+  invoke<[string, string][]>("list_markdown_files", { root });
+
+// Terminal
+export const terminalCreate = (id: string, cols: number, rows: number, cwd?: string) =>
+  invoke<void>("terminal_create", { id, cols, rows, cwd });
+export const terminalWrite = (id: string, data: string) =>
+  invoke<void>("terminal_write", { id, data });
+export const terminalResize = (id: string, cols: number, rows: number) =>
+  invoke<void>("terminal_resize", { id, cols, rows });
+export const terminalClose = (id: string) => invoke<void>("terminal_close", { id });

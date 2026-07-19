@@ -1,0 +1,173 @@
+import { useEffect, useRef, useState } from "react";
+import { Terminal } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import "@xterm/xterm/css/xterm.css";
+import {
+  terminalCreate,
+  terminalWrite,
+  terminalResize,
+  terminalClose,
+} from "../lib/api";
+
+interface TermTab {
+  id: string;
+  title: string;
+}
+
+// One xterm instance mounted per tab; hidden tabs stay alive in the background.
+function TermInstance({
+  id,
+  active,
+  cwd,
+}: {
+  id: string;
+  active: boolean;
+  cwd?: string;
+}) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const termRef = useRef<Terminal | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+
+  useEffect(() => {
+    if (!hostRef.current) return;
+    const term = new Terminal({
+      fontFamily: '"SF Mono", "JetBrains Mono", Menlo, monospace',
+      fontSize: 13,
+      cursorBlink: true,
+      theme: { background: "#111214", foreground: "#d4d4d4" },
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.loadAddon(new WebLinksAddon());
+    term.open(hostRef.current);
+    termRef.current = term;
+    fitRef.current = fit;
+
+    let unlistenOut: UnlistenFn | undefined;
+    let unlistenExit: UnlistenFn | undefined;
+    let disposed = false;
+
+    (async () => {
+      fit.fit();
+      await terminalCreate(id, term.cols, term.rows, cwd);
+      unlistenOut = await listen<{ id: string; data: string }>(
+        "terminal_output",
+        (e) => {
+          if (e.payload.id === id && !disposed) term.write(e.payload.data);
+        }
+      );
+      unlistenExit = await listen<{ id: string }>("terminal_exit", (e) => {
+        if (e.payload.id === id && !disposed)
+          term.write("\r\n\x1b[90m[processo terminato]\x1b[0m\r\n");
+      });
+    })();
+
+    const onData = term.onData((data) => terminalWrite(id, data));
+
+    const onResize = () => {
+      fit.fit();
+      terminalResize(id, term.cols, term.rows);
+    };
+    window.addEventListener("resize", onResize);
+
+    return () => {
+      disposed = true;
+      window.removeEventListener("resize", onResize);
+      onData.dispose();
+      unlistenOut?.();
+      unlistenExit?.();
+      terminalClose(id);
+      term.dispose();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  // Refit when this tab becomes visible again.
+  useEffect(() => {
+    if (active && fitRef.current && termRef.current) {
+      requestAnimationFrame(() => {
+        fitRef.current!.fit();
+        terminalResize(id, termRef.current!.cols, termRef.current!.rows);
+        termRef.current!.focus();
+      });
+    }
+  }, [active, id]);
+
+  return (
+    <div className={"terminal-instance" + (active ? "" : " hidden")} ref={hostRef} />
+  );
+}
+
+let termCounter = 0;
+
+export default function TerminalPanel({
+  cwd,
+  onHide,
+}: {
+  cwd?: string;
+  onHide: () => void;
+}) {
+  const [tabs, setTabs] = useState<TermTab[]>(() => {
+    termCounter += 1;
+    return [{ id: `term-${termCounter}`, title: `zsh ${termCounter}` }];
+  });
+  const [activeId, setActiveId] = useState(tabs[0].id);
+
+  const addTab = () => {
+    termCounter += 1;
+    const t = { id: `term-${termCounter}`, title: `zsh ${termCounter}` };
+    setTabs((ts) => [...ts, t]);
+    setActiveId(t.id);
+  };
+
+  const closeTab = (id: string) => {
+    setTabs((ts) => {
+      const next = ts.filter((t) => t.id !== id);
+      if (next.length === 0) {
+        onHide();
+        return ts; // panel is being hidden; keep until unmount
+      }
+      if (id === activeId) setActiveId(next[next.length - 1].id);
+      return next;
+    });
+  };
+
+  return (
+    <div className="terminal-panel">
+      <div className="terminal-tabs">
+        {tabs.map((t) => (
+          <div
+            key={t.id}
+            className={"tt" + (t.id === activeId ? " active" : "")}
+            onClick={() => setActiveId(t.id)}
+          >
+            <span>▸ {t.title}</span>
+            <button
+              className="close"
+              onClick={(e) => {
+                e.stopPropagation();
+                closeTab(t.id);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        <button className="add" title="Nuovo terminale" onClick={addTab}>
+          +
+        </button>
+        <span className="spacer" />
+        <button className="hide" title="Nascondi pannello" onClick={onHide}>
+          ⌄
+        </button>
+      </div>
+      <div className="terminal-instances">
+        {tabs.map((t) => (
+          <TermInstance key={t.id} id={t.id} active={t.id === activeId} cwd={cwd} />
+        ))}
+      </div>
+    </div>
+  );
+}

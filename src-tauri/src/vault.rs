@@ -1,0 +1,166 @@
+// Vault = a folder of Markdown files on disk. These commands are the only way
+// the frontend touches the filesystem, keeping the web layer sandboxed.
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use walkdir::WalkDir;
+
+#[derive(Serialize)]
+pub struct FileNode {
+    name: String,
+    path: String,
+    is_dir: bool,
+    children: Vec<FileNode>,
+}
+
+fn build_tree(dir: &Path) -> Vec<FileNode> {
+    let mut entries: Vec<_> = match fs::read_dir(dir) {
+        Ok(rd) => rd.filter_map(|e| e.ok()).collect(),
+        Err(_) => return vec![],
+    };
+    // Folders first, then files, each alphabetically (case-insensitive).
+    entries.sort_by(|a, b| {
+        let a_dir = a.path().is_dir();
+        let b_dir = b.path().is_dir();
+        b_dir
+            .cmp(&a_dir)
+            .then_with(|| a.file_name().to_string_lossy().to_lowercase().cmp(&b.file_name().to_string_lossy().to_lowercase()))
+    });
+
+    let mut nodes = Vec::new();
+    for entry in entries {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        // Skip hidden files/folders (.git, .obsidian, etc.).
+        if name.starts_with('.') {
+            continue;
+        }
+        let is_dir = path.is_dir();
+        let children = if is_dir { build_tree(&path) } else { vec![] };
+        nodes.push(FileNode {
+            name,
+            path: path.to_string_lossy().to_string(),
+            is_dir,
+            children,
+        });
+    }
+    nodes
+}
+
+#[tauri::command]
+pub fn list_dir(path: String) -> Result<Vec<FileNode>, String> {
+    let dir = PathBuf::from(&path);
+    if !dir.is_dir() {
+        return Err(format!("Not a directory: {path}"));
+    }
+    Ok(build_tree(&dir))
+}
+
+#[tauri::command]
+pub fn read_file(path: String) -> Result<String, String> {
+    fs::read_to_string(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn write_file(path: String, content: String) -> Result<(), String> {
+    if let Some(parent) = Path::new(&path).parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(&path, content).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn create_file(path: String) -> Result<(), String> {
+    if Path::new(&path).exists() {
+        return Err("File already exists".into());
+    }
+    if let Some(parent) = Path::new(&path).parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(&path, "").map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn create_folder(path: String) -> Result<(), String> {
+    fs::create_dir_all(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn rename_path(from: String, to: String) -> Result<(), String> {
+    if Path::new(&to).exists() {
+        return Err("Target already exists".into());
+    }
+    fs::rename(&from, &to).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn delete_path(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    if p.is_dir() {
+        fs::remove_dir_all(p).map_err(|e| e.to_string())
+    } else {
+        fs::remove_file(p).map_err(|e| e.to_string())
+    }
+}
+
+#[derive(Serialize)]
+pub struct SearchHit {
+    path: String,
+    name: String,
+    line: usize,
+    text: String,
+}
+
+/// Full-text search across every Markdown file in the vault (case-insensitive).
+#[tauri::command]
+pub fn search_vault(root: String, query: String) -> Result<Vec<SearchHit>, String> {
+    let query_lc = query.to_lowercase();
+    if query_lc.trim().is_empty() {
+        return Ok(vec![]);
+    }
+    let mut hits = Vec::new();
+    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) != Some("md") {
+            continue;
+        }
+        if let Ok(content) = fs::read_to_string(path) {
+            for (i, line) in content.lines().enumerate() {
+                if line.to_lowercase().contains(&query_lc) {
+                    hits.push(SearchHit {
+                        path: path.to_string_lossy().to_string(),
+                        name: path.file_name().unwrap_or_default().to_string_lossy().to_string(),
+                        line: i + 1,
+                        text: line.trim().chars().take(200).collect(),
+                    });
+                    if hits.len() >= 300 {
+                        return Ok(hits);
+                    }
+                }
+            }
+        }
+    }
+    Ok(hits)
+}
+
+/// All Markdown files as (name-without-ext, full-path) pairs — used for the
+/// graph view and [[wikilink]] resolution.
+#[tauri::command]
+pub fn list_markdown_files(root: String) -> Result<Vec<(String, String)>, String> {
+    let mut files = Vec::new();
+    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) == Some("md") {
+            let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+            files.push((stem, path.to_string_lossy().to_string()));
+        }
+    }
+    Ok(files)
+}
