@@ -50,11 +50,18 @@ pub fn terminal_create(
         })
         .map_err(|e| e.to_string())?;
 
-    // Use the user's login shell so aliases/PATH (and the `claude`/`opencode`
-    // CLIs) behave exactly like the real terminal.
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
-    let mut cmd = CommandBuilder::new(shell);
-    cmd.arg("-l");
+    // Pick the platform-native shell so aliases/PATH (and the `claude`/
+    // `opencode` CLIs) behave exactly like the real terminal.
+    let mut cmd = if cfg!(windows) {
+        // ComSpec is usually cmd.exe; prefer PowerShell when present.
+        let shell = std::env::var("COMSPEC").unwrap_or_else(|_| "powershell.exe".to_string());
+        CommandBuilder::new(shell)
+    } else {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_string());
+        let mut c = CommandBuilder::new(shell);
+        c.arg("-l"); // login shell on Unix only
+        c
+    };
     if let Some(dir) = cwd {
         if !dir.is_empty() {
             cmd.cwd(dir);

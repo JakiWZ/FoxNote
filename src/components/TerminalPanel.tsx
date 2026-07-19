@@ -111,13 +111,13 @@ export default function TerminalPanel({
 }) {
   const [tabs, setTabs] = useState<TermTab[]>(() => {
     termCounter += 1;
-    return [{ id: `term-${termCounter}`, title: `zsh ${termCounter}` }];
+    return [{ id: `term-${termCounter}`, title: `Terminale ${termCounter}` }];
   });
   const [activeId, setActiveId] = useState(tabs[0].id);
 
   const addTab = () => {
     termCounter += 1;
-    const t = { id: `term-${termCounter}`, title: `zsh ${termCounter}` };
+    const t = { id: `term-${termCounter}`, title: `Terminale ${termCounter}` };
     setTabs((ts) => [...ts, t]);
     setActiveId(t.id);
   };

@@ -29,7 +29,7 @@ interface Tab {
 }
 type SidePanel = "files" | "search";
 type CenterView = "editor" | "graph";
-type EditorMode = "source" | "preview" | "split";
+type EditorMode = "live" | "source" | "preview" | "split";
 
 const LS_VAULT = "foxnote.vault";
 const LS_THEME = "foxnote.theme";
@@ -43,7 +43,7 @@ export default function App() {
   const [activePath, setActivePath] = useState<string | null>(null);
   const [side, setSide] = useState<SidePanel>("files");
   const [center, setCenter] = useState<CenterView>("editor");
-  const [mode, setMode] = useState<EditorMode>("source");
+  const [mode, setMode] = useState<EditorMode>("live");
   const [showTerminal, setShowTerminal] = useState(false);
   const [dark, setDark] = useState(
     () => (localStorage.getItem(LS_THEME) ?? "dark") === "dark"
@@ -495,6 +495,12 @@ export default function App() {
                 <>
                   <div className="editor-toolbar">
                     <button
+                      className={mode === "live" ? "active" : ""}
+                      onClick={() => setMode("live")}
+                    >
+                      ✨ Live
+                    </button>
+                    <button
                       className={mode === "source" ? "active" : ""}
                       onClick={() => setMode("source")}
                     >
@@ -525,12 +531,13 @@ export default function App() {
                           path={activeTab.path}
                           content={activeTab.content}
                           dark={dark}
+                          live={mode === "live"}
                           onChange={(v) => updateContent(activeTab.path, v)}
                           onSave={() => saveTab(activeTab.path)}
                         />
                       </div>
                     )}
-                    {mode !== "source" && (
+                    {(mode === "preview" || mode === "split") && (
                       <div className="editor-pane" style={{ borderLeft: mode === "split" ? "1px solid var(--border)" : undefined }}>
                         <Preview
                           content={activeTab.content}

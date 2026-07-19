@@ -6,18 +6,20 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
 import { syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
 import { oneDark } from "@codemirror/theme-one-dark";
+import { livePreview } from "./livePreview";
 
 interface Props {
   path: string;
   content: string;
   dark: boolean;
+  live: boolean;
   onChange: (value: string) => void;
   onSave: () => void;
 }
 
 // A CodeMirror-backed Markdown editor. We rebuild the state whenever the file
 // path changes (switching tabs); edits within a file only push text in.
-export default function Editor({ path, content, dark, onChange, onSave }: Props) {
+export default function Editor({ path, content, dark, live, onChange, onSave }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -50,6 +52,7 @@ export default function Editor({ path, content, dark, onChange, onSave }: Props)
         if (u.docChanged) onChangeRef.current(u.state.doc.toString());
       }),
       ...(dark ? [oneDark] : []),
+      ...(live ? livePreview : []),
     ];
 
     const view = new EditorView({
@@ -62,9 +65,9 @@ export default function Editor({ path, content, dark, onChange, onSave }: Props)
       view.destroy();
       viewRef.current = null;
     };
-    // Rebuild only when switching files or theme, not on every keystroke.
+    // Rebuild only when switching files, theme, or live-preview mode.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, dark]);
+  }, [path, dark, live]);
 
   // If the file content changes externally (e.g. reloaded), sync it in.
   useEffect(() => {
