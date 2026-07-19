@@ -147,6 +147,79 @@ pub fn search_vault(root: String, query: String) -> Result<Vec<SearchHit>, Strin
     Ok(hits)
 }
 
+/// Collect all `#tags` across the vault with their occurrence counts,
+/// sorted by frequency then name.
+#[tauri::command]
+pub fn collect_tags(root: String) -> Result<Vec<(String, usize)>, String> {
+    use std::collections::HashMap;
+    let re = regex::Regex::new(r"(?:^|\s)#([A-Za-z0-9_][\w/-]*)").map_err(|e| e.to_string())?;
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) != Some("md") {
+            continue;
+        }
+        if let Ok(content) = fs::read_to_string(path) {
+            for line in content.lines() {
+                // Skip Markdown ATX headings ("# Title").
+                if line.trim_start().starts_with("# ") {
+                    continue;
+                }
+                for cap in re.captures_iter(line) {
+                    *counts.entry(cap[1].to_string()).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+    let mut tags: Vec<(String, usize)> = counts.into_iter().collect();
+    tags.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    Ok(tags)
+}
+
+/// Rename a Markdown note and rewrite every `[[old]]` / `![[old]]` reference
+/// (with optional `|alias`, `#heading`) across the vault to the new name.
+/// Returns the new full path.
+#[tauri::command]
+pub fn rename_note(root: String, from: String, new_name: String) -> Result<String, String> {
+    let from_path = Path::new(&from);
+    let old_stem = from_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or("Invalid file name")?
+        .to_string();
+    let new_stem = new_name.trim_end_matches(".md").to_string();
+    let parent = from_path.parent().ok_or("No parent directory")?;
+    let to_path = parent.join(format!("{new_stem}.md"));
+    if to_path.exists() {
+        return Err("Target already exists".into());
+    }
+    fs::rename(from_path, &to_path).map_err(|e| e.to_string())?;
+
+    // Rewrite links: [[old]], [[old|alias]], [[old#heading]] and the ![[..]] embeds.
+    let escaped = regex::escape(&old_stem);
+    let re = regex::Regex::new(&format!(r"(?i)(!?\[\[){}(\]\]|\||#)", escaped))
+        .map_err(|e| e.to_string())?;
+    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) != Some("md") {
+            continue;
+        }
+        if let Ok(content) = fs::read_to_string(path) {
+            let replaced = re.replace_all(&content, format!("${{1}}{new_stem}${{2}}"));
+            if replaced != content {
+                let _ = fs::write(path, replaced.as_ref());
+            }
+        }
+    }
+    Ok(to_path.to_string_lossy().to_string())
+}
+
 /// All Markdown files as (name-without-ext, full-path) pairs — used for the
 /// graph view and [[wikilink]] resolution.
 #[tauri::command]

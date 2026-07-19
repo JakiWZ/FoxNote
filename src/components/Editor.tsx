@@ -7,25 +7,37 @@ import { languages } from "@codemirror/language-data";
 import { syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { livePreview } from "./livePreview";
+import { wikilinkComplete } from "./wikilinkComplete";
 
 interface Props {
   path: string;
   content: string;
   dark: boolean;
   live: boolean;
+  getNoteNames: () => string[];
   onChange: (value: string) => void;
   onSave: () => void;
 }
 
 // A CodeMirror-backed Markdown editor. We rebuild the state whenever the file
 // path changes (switching tabs); edits within a file only push text in.
-export default function Editor({ path, content, dark, live, onChange, onSave }: Props) {
+export default function Editor({
+  path,
+  content,
+  dark,
+  live,
+  getNoteNames,
+  onChange,
+  onSave,
+}: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
+  const getNamesRef = useRef(getNoteNames);
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
+  getNamesRef.current = getNoteNames;
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -45,6 +57,7 @@ export default function Editor({ path, content, dark, live, onChange, onSave }: 
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
       saveKeymap,
       markdown({ base: markdownLanguage, codeLanguages: languages }),
+      wikilinkComplete(() => getNamesRef.current()),
       syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
       highlightActiveLine(),
       EditorView.lineWrapping,

@@ -7,9 +7,11 @@ import {
   createFile,
   createFolder,
   renamePath,
+  renameNote,
   deletePath,
   searchVault,
   listMarkdownFiles,
+  collectTags,
   type FileNode,
   type SearchHit,
 } from "./lib/api";
@@ -28,7 +30,7 @@ interface Tab {
   content: string;
   dirty: boolean;
 }
-type SidePanel = "files" | "search";
+type SidePanel = "files" | "search" | "outline" | "tags";
 type CenterView = "editor" | "graph";
 type EditorMode = "live" | "source" | "preview" | "split";
 
@@ -64,6 +66,7 @@ export default function App() {
   const [sidebarW, setSidebarW] = useState(260);
   const [termH, setTermH] = useState(260);
   const [backlinks, setBacklinks] = useState<{ name: string; path: string }[]>([]);
+  const [tags, setTags] = useState<[string, number][]>([]);
 
   const activeTab = tabs.find((t) => t.path === activePath) ?? null;
 
@@ -77,6 +80,24 @@ export default function App() {
     () => new Set([...noteMap.keys()]),
     [noteMap]
   );
+
+  // Headings of the active note, for the outline panel.
+  const outline = useMemo(() => {
+    if (!activeTab) return [] as { level: number; text: string; slug: string }[];
+    const items: { level: number; text: string; slug: string }[] = [];
+    for (const line of activeTab.content.split("\n")) {
+      const m = line.match(/^(#{1,6})\s+(.*)$/);
+      if (m) {
+        const text = m[2].trim();
+        items.push({
+          level: m[1].length,
+          text,
+          slug: text.toLowerCase().replace(/[^\w]+/g, "-").replace(/^-|-$/g, ""),
+        });
+      }
+    }
+    return items;
+  }, [activeTab]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
@@ -140,6 +161,34 @@ export default function App() {
     [activePath, tabs, vault]
   );
 
+  // Flip the Nth `- [ ]` / `- [x]` checkbox in the active note and save.
+  const toggleTask = (path: string, index: number) => {
+    const tab = tabs.find((t) => t.path === path);
+    if (!tab) return;
+    let n = -1;
+    const next = tab.content.replace(/- \[( |x|X)\]/g, (m, mark) => {
+      n++;
+      if (n !== index) return m;
+      return mark.trim() === "" ? "- [x]" : "- [ ]";
+    });
+    setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, content: next } : t)));
+    writeFile(path, next);
+  };
+
+  // Open (creating if needed) today's daily note: YYYY-MM-DD.md in the vault root.
+  const openDailyNote = async () => {
+    if (!vault) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const path = `${vault}/${today}.md`;
+    const existing = noteMap.get(today.toLowerCase());
+    if (!existing) {
+      await createFile(path);
+      await writeFile(path, `# ${today}\n\n`);
+      await refreshTree(vault);
+    }
+    openFile(existing ?? path);
+  };
+
   const closeTab = (path: string) => {
     setTabs((ts) => {
       const next = ts.filter((t) => t.path !== path);
@@ -172,6 +221,11 @@ export default function App() {
     }, 220);
     return () => clearTimeout(h);
   }, [search, side, vault]);
+
+  // Load tags when the tag panel opens.
+  useEffect(() => {
+    if (side === "tags" && vault) collectTags(vault).then(setTags);
+  }, [side, vault, mdFiles]);
 
   // ---- Build graph on demand ----
   const buildGraph = useCallback(async () => {
@@ -230,14 +284,23 @@ export default function App() {
         await refreshTree(vault);
       }
     } else if (action === "rename") {
-      const base = node.path.slice(0, node.path.lastIndexOf("/"));
       const cur = node.path.split("/").pop()!;
-      const name = prompt("Rinomina:", cur);
-      if (name && name !== cur) {
-        const to = `${base}/${name}`;
-        await renamePath(node.path, to);
-        closeTab(node.path);
-        await refreshTree(vault);
+      if (node.is_dir) {
+        const name = prompt("Rinomina cartella:", cur);
+        if (name && name !== cur) {
+          await renamePath(node.path, `${dir}/${name}`);
+          closeTab(node.path);
+          await refreshTree(vault);
+        }
+      } else {
+        const curStem = cur.replace(/\.md$/, "");
+        const name = prompt("Rinomina nota (i link verranno aggiornati):", curStem);
+        if (name && name !== curStem) {
+          const newPath = await renameNote(vault, node.path, name);
+          closeTab(node.path);
+          await refreshTree(vault);
+          openFile(newPath);
+        }
       }
     } else if (action === "delete") {
       if (confirm(`Eliminare "${node.name}"?`)) {
@@ -357,11 +420,34 @@ export default function App() {
             <Icon name="search" />
           </button>
           <button
+            className={side === "outline" ? "active" : ""}
+            title="Struttura (titoli)"
+            onClick={() => {
+              setSide("outline");
+              setCenter("editor");
+            }}
+          >
+            <Icon name="list" />
+          </button>
+          <button
+            className={side === "tags" ? "active" : ""}
+            title="Tag"
+            onClick={() => {
+              setSide("tags");
+              setCenter("editor");
+            }}
+          >
+            <Icon name="hash" />
+          </button>
+          <button
             className={center === "graph" ? "active" : ""}
             title="Graph view"
             onClick={openGraph}
           >
             <Icon name="graph" />
+          </button>
+          <button title="Nota di oggi" onClick={openDailyNote}>
+            <Icon name="calendar" />
           </button>
           <div className="spacer" />
           <button title="Cambia tema" onClick={() => setDark((d) => !d)}>
@@ -414,7 +500,7 @@ export default function App() {
                 />
               </div>
             </>
-          ) : (
+          ) : side === "search" ? (
             <>
               <div className="sidepanel-header">
                 <span>Cerca nel vault</span>
@@ -441,6 +527,60 @@ export default function App() {
                 ))}
                 {search && hits.length === 0 && (
                   <div className="tree-empty">Nessun risultato</div>
+                )}
+              </div>
+            </>
+          ) : side === "outline" ? (
+            <>
+              <div className="sidepanel-header">
+                <span>Struttura</span>
+              </div>
+              <div className="sidepanel-body">
+                {outline.length === 0 ? (
+                  <div className="tree-empty">Nessun titolo</div>
+                ) : (
+                  outline.map((h, i) => (
+                    <div
+                      key={i}
+                      className="outline-item"
+                      style={{ paddingLeft: 8 + (h.level - 1) * 14 }}
+                      onClick={() => {
+                        if (mode === "live" || mode === "source") setMode("split");
+                        setTimeout(() => {
+                          document
+                            .getElementById("h-" + h.slug)
+                            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }, 60);
+                      }}
+                    >
+                      {h.text}
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="sidepanel-header">
+                <span>Tag</span>
+              </div>
+              <div className="sidepanel-body">
+                {tags.length === 0 ? (
+                  <div className="tree-empty">Nessun tag</div>
+                ) : (
+                  tags.map(([tag, count]) => (
+                    <div
+                      key={tag}
+                      className="tag-item"
+                      onClick={() => {
+                        setSide("search");
+                        setSearch("#" + tag);
+                      }}
+                    >
+                      <span>#{tag}</span>
+                      <span className="tag-count">{count}</span>
+                    </div>
+                  ))
                 )}
               </div>
             </>
@@ -538,6 +678,7 @@ export default function App() {
                           content={activeTab.content}
                           dark={dark}
                           live={mode === "live"}
+                          getNoteNames={() => mdFiles.map(([n]) => n)}
                           onChange={(v) => updateContent(activeTab.path, v)}
                           onSave={() => saveTab(activeTab.path)}
                         />
@@ -547,8 +688,14 @@ export default function App() {
                       <div className="editor-pane" style={{ borderLeft: mode === "split" ? "1px solid var(--border)" : undefined }}>
                         <Preview
                           content={activeTab.content}
+                          vault={vault}
                           knownNotes={knownNotes}
                           onWikiClick={openWiki}
+                          onTagClick={(tag) => {
+                            setSide("search");
+                            setSearch("#" + tag);
+                          }}
+                          onToggleTask={(idx) => toggleTask(activeTab.path, idx)}
                         />
                         {backlinks.length > 0 && (
                           <div className="backlinks">

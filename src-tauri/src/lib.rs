@@ -17,9 +17,11 @@ pub fn run() {
             vault::create_file,
             vault::create_folder,
             vault::rename_path,
+            vault::rename_note,
             vault::delete_path,
             vault::search_vault,
             vault::list_markdown_files,
+            vault::collect_tags,
             // terminal
             terminal::terminal_create,
             terminal::terminal_write,

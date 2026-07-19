@@ -23,11 +23,15 @@ export const createFile = (path: string) => invoke<void>("create_file", { path }
 export const createFolder = (path: string) => invoke<void>("create_folder", { path });
 export const renamePath = (from: string, to: string) =>
   invoke<void>("rename_path", { from, to });
+export const renameNote = (root: string, from: string, newName: string) =>
+  invoke<string>("rename_note", { root, from, newName });
 export const deletePath = (path: string) => invoke<void>("delete_path", { path });
 export const searchVault = (root: string, query: string) =>
   invoke<SearchHit[]>("search_vault", { root, query });
 export const listMarkdownFiles = (root: string) =>
   invoke<[string, string][]>("list_markdown_files", { root });
+export const collectTags = (root: string) =>
+  invoke<[string, number][]>("collect_tags", { root });
 
 // Terminal
 export const terminalCreate = (id: string, cols: number, rows: number, cwd?: string) =>

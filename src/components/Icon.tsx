@@ -24,7 +24,10 @@ export type IconName =
   | "trash"
   | "link"
   | "fox"
-  | "command";
+  | "command"
+  | "list"
+  | "hash"
+  | "calendar";
 
 const paths: Record<IconName, JSX.Element> = {
   files: <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z" />,
@@ -93,6 +96,14 @@ const paths: Record<IconName, JSX.Element> = {
     </>
   ),
   command: <path d="M15 6a3 3 0 1 1 3 3h-3V6ZM9 6a3 3 0 1 0-3 3h3V6ZM15 18a3 3 0 1 0 3-3h-3v3ZM9 18a3 3 0 1 1-3-3h3v3ZM9 9h6v6H9z" />,
+  list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,
+  hash: <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />,
+  calendar: (
+    <>
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18" />
+    </>
+  ),
 };
 
 export default function Icon({

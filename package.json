@@ -10,6 +10,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.3",
     "@codemirror/commands": "^6.10.4",
     "@codemirror/lang-markdown": "^6.5.1",
     "@codemirror/language": "^6.12.4",
@@ -26,6 +27,7 @@
     "codemirror": "^6.0.2",
     "d3-force": "^3.0.0",
     "dompurify": "^3.4.12",
+    "katex": "^0.18.1",
     "marked": "^18.0.6",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

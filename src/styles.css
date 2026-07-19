@@ -216,6 +216,55 @@ body {
 .search-hit .file { font-size: 12px; color: var(--accent); }
 .search-hit .snippet { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
 
+/* ---- Rich markdown (preview) ---- */
+.preview .tag {
+  color: var(--accent); background: var(--accent-soft);
+  padding: 1px 7px; border-radius: 10px; font-size: .85em;
+  text-decoration: none; white-space: nowrap;
+}
+.preview .tag:hover { text-decoration: none; filter: brightness(1.15); }
+.preview .task-cb { margin-right: 8px; cursor: pointer; accent-color: var(--accent); }
+.preview li.task-list-item { list-style: none; margin-left: -1.2em; }
+.preview .embed-img { max-width: 100%; border-radius: 8px; margin: .6em 0; }
+.preview .embed-note {
+  display: inline-block; padding: 2px 8px; border: 1px solid var(--border);
+  border-radius: 6px; background: var(--bg-alt);
+}
+.callout {
+  border: 1px solid var(--border); border-left: 4px solid var(--accent);
+  border-radius: 8px; padding: 4px 16px; margin: .8em 0; background: var(--accent-soft);
+}
+.callout-title {
+  display: flex; align-items: center; gap: 8px;
+  font-weight: 600; margin: 8px 0;
+}
+.callout-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: 50%; font-size: 12px;
+  background: var(--accent); color: #fff;
+}
+.callout-body > :first-child { margin-top: 0; }
+.callout-body > :last-child { margin-bottom: 8px; }
+.callout-info { border-left-color: #4a9eda; }
+.callout-info .callout-icon { background: #4a9eda; }
+.callout-warning { border-left-color: #e0a23a; }
+.callout-warning .callout-icon { background: #e0a23a; }
+.callout-danger { border-left-color: var(--danger); }
+.callout-danger .callout-icon { background: var(--danger); }
+.callout-success, .callout-tip { border-left-color: #3aca7a; }
+.callout-success .callout-icon, .callout-tip .callout-icon { background: #3aca7a; }
+.preview .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+
+/* ---- Outline & tag panels ---- */
+.outline-item, .tag-item {
+  padding: 4px 8px; border-radius: 4px; cursor: pointer;
+  font-size: 13px; color: var(--text); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.outline-item:hover, .tag-item:hover { background: var(--bg-hover); }
+.tag-item { display: flex; justify-content: space-between; align-items: center; }
+.tag-item .tag-count { color: var(--text-muted); font-size: 11px; }
+
 /* ---- Backlinks ---- */
 .backlinks {
   border-top: 1px solid var(--border); padding: 12px 40px 24px;
