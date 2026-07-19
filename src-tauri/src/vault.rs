@@ -94,14 +94,23 @@ pub fn rename_path(from: String, to: String) -> Result<(), String> {
     fs::rename(&from, &to).map_err(|e| e.to_string())
 }
 
+/// Move a file or folder into the vault's `.trash` (soft delete) instead of
+/// removing it permanently. `root` is the vault path.
 #[tauri::command]
-pub fn delete_path(path: String) -> Result<(), String> {
+pub fn delete_path(root: String, path: String) -> Result<(), String> {
     let p = Path::new(&path);
-    if p.is_dir() {
-        fs::remove_dir_all(p).map_err(|e| e.to_string())
-    } else {
-        fs::remove_file(p).map_err(|e| e.to_string())
+    let trash = Path::new(&root).join(".trash");
+    fs::create_dir_all(&trash).map_err(|e| e.to_string())?;
+
+    let name = p.file_name().ok_or("Invalid name")?.to_string_lossy().to_string();
+    // Avoid clobbering an existing trashed item with the same name.
+    let mut dest = trash.join(&name);
+    let mut n = 1;
+    while dest.exists() {
+        dest = trash.join(format!("{n}_{name}"));
+        n += 1;
     }
+    fs::rename(p, &dest).map_err(|e| e.to_string())
 }
 
 #[derive(Serialize)]

@@ -1,7 +1,9 @@
 mod terminal;
 mod vault;
+mod watcher;
 
 use terminal::TerminalManager;
+use watcher::WatcherState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -9,6 +11,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(TerminalManager::default())
+        .manage(WatcherState::default())
         .invoke_handler(tauri::generate_handler![
             // vault
             vault::list_dir,
@@ -22,6 +25,8 @@ pub fn run() {
             vault::search_vault,
             vault::list_markdown_files,
             vault::collect_tags,
+            // watcher
+            watcher::watch_vault,
             // terminal
             terminal::terminal_create,
             terminal::terminal_write,

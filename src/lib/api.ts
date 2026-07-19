@@ -25,7 +25,9 @@ export const renamePath = (from: string, to: string) =>
   invoke<void>("rename_path", { from, to });
 export const renameNote = (root: string, from: string, newName: string) =>
   invoke<string>("rename_note", { root, from, newName });
-export const deletePath = (path: string) => invoke<void>("delete_path", { path });
+export const deletePath = (root: string, path: string) =>
+  invoke<void>("delete_path", { root, path });
+export const watchVault = (path: string) => invoke<void>("watch_vault", { path });
 export const searchVault = (root: string, query: string) =>
   invoke<SearchHit[]>("search_vault", { root, query });
 export const listMarkdownFiles = (root: string) =>

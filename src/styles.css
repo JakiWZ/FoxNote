@@ -117,6 +117,30 @@ body {
 .tab .close { opacity: 0; border: none; background: none; color: inherit; cursor: pointer; font-size: 14px; }
 .tab:hover .close { opacity: .7; }
 .tab .close:hover { opacity: 1; color: var(--danger); }
+.tab .pin { border: none; background: none; color: var(--accent); cursor: pointer; display: inline-flex; }
+.navbtn {
+  border: none; background: none; color: var(--text-muted); cursor: pointer;
+  padding: 0 8px; display: inline-flex; align-items: center;
+  border-right: 1px solid var(--border);
+}
+.navbtn:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
+.navbtn:disabled { opacity: .3; cursor: default; }
+.graph-toggle {
+  position: absolute; top: 10px; right: 12px; z-index: 5;
+  display: flex; gap: 4px; background: var(--bg-alt);
+  border: 1px solid var(--border); border-radius: 6px; padding: 3px;
+}
+.graph-toggle button {
+  border: none; background: none; color: var(--text-muted);
+  cursor: pointer; padding: 3px 10px; border-radius: 4px; font-size: 12px;
+}
+.graph-toggle button.active { background: var(--accent); color: #fff; }
+.hover-preview {
+  position: fixed; z-index: 3000; max-width: 380px; max-height: 260px; overflow: hidden;
+  background: var(--bg-alt); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 14px; font-size: 12px; color: var(--text);
+  box-shadow: 0 8px 30px rgba(0,0,0,0.5); pointer-events: none; white-space: pre-wrap;
+}
 
 .editor-host { flex: 1; display: flex; min-height: 0; }
 .editor-pane { flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
@@ -254,6 +278,19 @@ body {
 .callout-success, .callout-tip { border-left-color: #3aca7a; }
 .callout-success .callout-icon, .callout-tip .callout-icon { background: #3aca7a; }
 .preview .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+.transclusion {
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 4px 18px; margin: .8em 0; background: var(--bg-alt);
+}
+.transclusion-title { color: var(--accent); font-size: .85em; margin: 8px 0; }
+.properties {
+  border-collapse: collapse; margin: 0 0 1.2em; width: 100%;
+  background: var(--bg-alt); border-radius: 8px; overflow: hidden;
+}
+.properties td { border: 1px solid var(--border); padding: 5px 12px; font-size: .9em; }
+.properties .prop-key { color: var(--text-muted); width: 160px; font-weight: 500; }
+.preview .mermaid { text-align: center; margin: 1em 0; }
+.preview pre code.hljs { padding: 0; background: none; }
 
 /* ---- Outline & tag panels ---- */
 .outline-item, .tag-item {
@@ -274,6 +311,50 @@ body {
   font-size: 11px; text-transform: uppercase; letter-spacing: .08em;
   color: var(--text-muted); margin-bottom: 6px;
   display: inline-flex; align-items: center; gap: 6px;
+}
+
+/* ---- Modals / settings ---- */
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 2500;
+  display: flex; justify-content: center; align-items: flex-start; padding-top: 8vh;
+}
+.settings-modal {
+  width: 560px; max-width: 92vw; max-height: 82vh; overflow-y: auto;
+  background: var(--bg-alt); border: 1px solid var(--border); border-radius: 12px;
+  padding: 22px 26px; box-shadow: 0 16px 50px rgba(0,0,0,0.5);
+}
+.settings-modal h2 { margin-bottom: 14px; font-weight: 600; }
+.settings-modal h3 {
+  font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--text-muted); margin: 18px 0 8px;
+}
+.settings-modal label {
+  display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; font-size: 13px;
+}
+.settings-modal input {
+  background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+  padding: 7px 10px; color: var(--text); font-size: 13px; font-family: var(--font-ui);
+}
+.settings-modal input:focus { outline: none; border-color: var(--accent); }
+.hotkey-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 6px 0; font-size: 13px;
+}
+.hotkey-btn {
+  font-family: var(--font-mono); font-size: 12px; min-width: 120px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+  padding: 5px 10px; color: var(--text); cursor: pointer;
+}
+.hotkey-btn.capturing { border-color: var(--accent); color: var(--accent); }
+.settings-modal .hint { font-size: 11px; color: var(--text-muted); margin-top: 6px; }
+.settings-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.btn-primary {
+  background: var(--accent); color: #fff; border: none; border-radius: 6px;
+  padding: 8px 18px; cursor: pointer; font-size: 13px;
+}
+.btn-secondary {
+  background: none; color: var(--text); border: 1px solid var(--border);
+  border-radius: 6px; padding: 8px 18px; cursor: pointer; font-size: 13px;
 }
 
 /* ---- Status bar ---- */

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { listen } from "@tauri-apps/api/event";
 import {
   listDir,
   readFile,
@@ -9,6 +10,7 @@ import {
   renamePath,
   renameNote,
   deletePath,
+  watchVault,
   searchVault,
   listMarkdownFiles,
   collectTags,
@@ -21,7 +23,14 @@ import Preview from "./components/Preview";
 import GraphView, { type GraphNode, type GraphLink } from "./components/GraphView";
 import TerminalPanel from "./components/TerminalPanel";
 import CommandPalette from "./components/CommandPalette";
+import SettingsModal from "./components/SettingsModal";
 import Icon from "./components/Icon";
+import {
+  loadSettings,
+  saveSettings,
+  matchHotkey,
+  type Settings,
+} from "./lib/settings";
 import "./styles.css";
 
 interface Tab {
@@ -43,9 +52,11 @@ export default function App() {
   );
   const [tree, setTree] = useState<FileNode[]>([]);
   const [tabs, setTabs] = useState<Tab[]>([]);
+  const [pinned, setPinned] = useState<Set<string>>(new Set());
   const [activePath, setActivePath] = useState<string | null>(null);
   const [side, setSide] = useState<SidePanel>("files");
   const [center, setCenter] = useState<CenterView>("editor");
+  const [graphMode, setGraphMode] = useState<"global" | "local">("global");
   const [mode, setMode] = useState<EditorMode>("live");
   const [showTerminal, setShowTerminal] = useState(false);
   const [dark, setDark] = useState(
@@ -63,6 +74,9 @@ export default function App() {
     null
   );
   const [palette, setPalette] = useState(false);
+  const [templatePicker, setTemplatePicker] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [sidebarW, setSidebarW] = useState(260);
   const [termH, setTermH] = useState(260);
   const [backlinks, setBacklinks] = useState<{ name: string; path: string }[]>([]);
@@ -113,6 +127,19 @@ export default function App() {
     if (vault) refreshTree(vault);
   }, [vault, refreshTree]);
 
+  // Watch the vault on disk and refresh the tree (debounced) on external edits.
+  const watchTimer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!vault) return;
+    watchVault(vault).catch(() => {});
+    let unlisten: (() => void) | undefined;
+    listen("vault_changed", () => {
+      clearTimeout(watchTimer.current);
+      watchTimer.current = window.setTimeout(() => refreshTree(vault), 400);
+    }).then((u) => (unlisten = u));
+    return () => unlisten?.();
+  }, [vault, refreshTree]);
+
   const openVault = async () => {
     const selected = await open({ directory: true, multiple: false });
     if (typeof selected === "string") {
@@ -123,10 +150,24 @@ export default function App() {
     }
   };
 
+  // ---- Navigation history (back/forward) ----
+  const historyRef = useRef<string[]>([]);
+  const histIdxRef = useRef(-1);
+  const [, setHistVer] = useState(0);
+
+  const pushHistory = useCallback((path: string) => {
+    if (historyRef.current[histIdxRef.current] === path) return;
+    historyRef.current = historyRef.current.slice(0, histIdxRef.current + 1);
+    historyRef.current.push(path);
+    histIdxRef.current = historyRef.current.length - 1;
+    setHistVer((v) => v + 1);
+  }, []);
+
   const openFile = useCallback(
-    async (path: string) => {
+    async (path: string, fromHistory = false) => {
       if (!path.endsWith(".md")) return; // only edit markdown for now
       setCenter("editor");
+      if (!fromHistory) pushHistory(path);
       const existing = tabs.find((t) => t.path === path);
       if (existing) {
         setActivePath(path);
@@ -137,8 +178,23 @@ export default function App() {
       setTabs((ts) => [...ts, { path, name, content, dirty: false }]);
       setActivePath(path);
     },
-    [tabs]
+    [tabs, pushHistory]
   );
+
+  const navBack = () => {
+    if (histIdxRef.current > 0) {
+      histIdxRef.current -= 1;
+      setHistVer((v) => v + 1);
+      openFile(historyRef.current[histIdxRef.current], true);
+    }
+  };
+  const navForward = () => {
+    if (histIdxRef.current < historyRef.current.length - 1) {
+      histIdxRef.current += 1;
+      setHistVer((v) => v + 1);
+      openFile(historyRef.current[histIdxRef.current], true);
+    }
+  };
 
   const updateContent = (path: string, content: string) => {
     setTabs((ts) =>
@@ -175,11 +231,12 @@ export default function App() {
     writeFile(path, next);
   };
 
-  // Open (creating if needed) today's daily note: YYYY-MM-DD.md in the vault root.
+  // Open (creating if needed) today's daily note: YYYY-MM-DD.md.
   const openDailyNote = async () => {
     if (!vault) return;
     const today = new Date().toISOString().slice(0, 10);
-    const path = `${vault}/${today}.md`;
+    const folder = settings.dailyFolder ? `${vault}/${settings.dailyFolder}` : vault;
+    const path = `${folder}/${today}.md`;
     const existing = noteMap.get(today.toLowerCase());
     if (!existing) {
       await createFile(path);
@@ -187,6 +244,30 @@ export default function App() {
       await refreshTree(vault);
     }
     openFile(existing ?? path);
+  };
+
+  // Note names that live under the template folder.
+  const templateFiles = useMemo(() => {
+    if (!settings.templateFolder) return [] as [string, string][];
+    const frag = `/${settings.templateFolder}/`;
+    return mdFiles.filter(([, p]) => p.includes(frag));
+  }, [mdFiles, settings.templateFolder]);
+
+  // Create a new note from a template, substituting {{date}} and {{title}}.
+  const newFromTemplate = async (templatePath: string) => {
+    if (!vault) return;
+    const name = prompt("Nome della nuova nota:");
+    if (!name) return;
+    const tpl = await readFile(templatePath);
+    const today = new Date().toISOString().slice(0, 10);
+    const content = tpl
+      .replace(/\{\{date\}\}/g, today)
+      .replace(/\{\{title\}\}/g, name);
+    const path = `${vault}/${name}.md`;
+    await createFile(path);
+    await writeFile(path, content);
+    await refreshTree(vault);
+    openFile(path);
   };
 
   const closeTab = (path: string) => {
@@ -197,6 +278,20 @@ export default function App() {
       return next;
     });
   };
+
+  // Read a note's content by name (for transclusion embeds).
+  const resolveNote = useCallback(
+    async (name: string): Promise<string | null> => {
+      const path = noteMap.get(name.toLowerCase().replace(/\.md$/, ""));
+      if (!path) return null;
+      try {
+        return await readFile(path);
+      } catch {
+        return null;
+      }
+    },
+    [noteMap]
+  );
 
   // Resolve a [[wikilink]]: open existing note or create it in the vault root.
   const openWiki = async (name: string) => {
@@ -214,13 +309,31 @@ export default function App() {
   // ---- Search (debounced) ----
   useEffect(() => {
     if (side !== "search" || !vault) return;
-    const q = search;
+    const q = search.trim();
     const h = setTimeout(async () => {
-      if (q.trim()) setHits(await searchVault(vault, q));
-      else setHits([]);
+      if (!q) return setHits([]);
+      // Operators: file:name, path:frag, tag:foo — otherwise full-text.
+      const op = q.match(/^(file|path|tag):(.*)$/i);
+      if (op) {
+        const kind = op[1].toLowerCase();
+        const term = op[2].trim().toLowerCase();
+        if (kind === "tag") {
+          setHits(await searchVault(vault, "#" + term));
+        } else {
+          setHits(
+            mdFiles
+              .filter(([name, path]) =>
+                (kind === "file" ? name : path).toLowerCase().includes(term)
+              )
+              .map(([name, path]) => ({ path, name, line: 0, text: path }))
+          );
+        }
+      } else {
+        setHits(await searchVault(vault, q));
+      }
     }, 220);
     return () => clearTimeout(h);
-  }, [search, side, vault]);
+  }, [search, side, vault, mdFiles]);
 
   // Load tags when the tag panel opens.
   useEffect(() => {
@@ -256,9 +369,41 @@ export default function App() {
     setGraph({ nodes, links });
   }, [vault]);
 
+  // Local graph: the active note plus its direct neighbours (out-links + backlinks).
+  const buildLocalGraph = useCallback(async () => {
+    if (!vault || !activeTab) return setGraph({ nodes: [], links: [] });
+    const files = await listMarkdownFiles(vault);
+    const center = activeTab.name.toLowerCase();
+    const idToPath = new Map(files.map(([n, p]) => [n.toLowerCase(), p]));
+    const nodeSet = new Set<string>([center]);
+    const links: GraphLink[] = [];
+    for (const [, path] of files) {
+      const content = await readFile(path);
+      const from = path.split("/").pop()!.replace(/\.md$/, "").toLowerCase();
+      const re = /\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(content))) {
+        const to = m[1].trim().toLowerCase();
+        if (!idToPath.has(to)) continue;
+        if (from === center || to === center) {
+          nodeSet.add(from);
+          nodeSet.add(to);
+          links.push({ source: from, target: to });
+        }
+      }
+    }
+    const nodes: GraphNode[] = [...nodeSet].map((id) => ({
+      id,
+      label: id,
+      path: idToPath.get(id) || "",
+    }));
+    setGraph({ nodes, links: links.filter((l) => l.source !== l.target) });
+  }, [vault, activeTab]);
+
   const openGraph = () => {
     setCenter("graph");
-    buildGraph();
+    if (graphMode === "local") buildLocalGraph();
+    else buildGraph();
   };
 
   // ---- File tree context menu actions ----
@@ -303,8 +448,8 @@ export default function App() {
         }
       }
     } else if (action === "delete") {
-      if (confirm(`Eliminare "${node.name}"?`)) {
-        await deletePath(node.path);
+      if (confirm(`Spostare "${node.name}" nel cestino (.trash)?`)) {
+        await deletePath(vault, node.path);
         closeTab(node.path);
         await refreshTree(vault);
       }
@@ -317,17 +462,28 @@ export default function App() {
     return () => window.removeEventListener("click", close);
   }, []);
 
-  // ⌘P / Ctrl+P → command palette
+  // Configurable global hotkeys.
   useEffect(() => {
+    const hk = settings.hotkeys;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p") {
+      if (matchHotkey(e, hk.palette)) {
         e.preventDefault();
         setPalette((p) => !p);
+      } else if (matchHotkey(e, hk.terminal)) {
+        e.preventDefault();
+        setShowTerminal((s) => !s);
+      } else if (matchHotkey(e, hk.daily)) {
+        e.preventDefault();
+        openDailyNote();
+      } else if (matchHotkey(e, hk.settings)) {
+        e.preventDefault();
+        setShowSettings(true);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings]);
 
   // Compute backlinks for the active note (which notes link to it).
   useEffect(() => {
@@ -460,6 +616,9 @@ export default function App() {
           >
             <Icon name="terminal" />
           </button>
+          <button title="Impostazioni" onClick={() => setShowSettings(true)}>
+            <Icon name="settings" />
+          </button>
           <button title="Apri altro vault" onClick={openVault}>
             <Icon name="folder" />
           </button>
@@ -486,6 +645,14 @@ export default function App() {
                   >
                     <Icon name="plus" size={16} />
                   </button>
+                  {templateFiles.length > 0 && (
+                    <button
+                      title="Nuova nota da template"
+                      onClick={() => setTemplatePicker(true)}
+                    >
+                      <Icon name="file" size={15} />
+                    </button>
+                  )}
                   <button title="Aggiorna" onClick={() => refreshTree(vault)}>
                     <Icon name="refresh" size={15} />
                   </button>
@@ -605,34 +772,101 @@ export default function App() {
                 </div>
               </div>
               <div className="editor-host">
-                <GraphView
-                  nodes={graph.nodes}
-                  links={graph.links}
-                  dark={dark}
-                  onOpen={openFile}
-                />
+                <div className="graph-host" style={{ position: "relative" }}>
+                  <div className="graph-toggle">
+                    <button
+                      className={graphMode === "global" ? "active" : ""}
+                      onClick={() => {
+                        setGraphMode("global");
+                        buildGraph();
+                      }}
+                    >
+                      Globale
+                    </button>
+                    <button
+                      className={graphMode === "local" ? "active" : ""}
+                      onClick={() => {
+                        setGraphMode("local");
+                        buildLocalGraph();
+                      }}
+                    >
+                      Locale
+                    </button>
+                  </div>
+                  <GraphView
+                    nodes={graph.nodes}
+                    links={graph.links}
+                    dark={dark}
+                    onOpen={openFile}
+                  />
+                </div>
               </div>
             </>
           ) : (
             <>
               <div className="tabbar">
-                {tabs.map((t) => (
+                <button
+                  className="navbtn"
+                  disabled={histIdxRef.current <= 0}
+                  title="Indietro"
+                  onClick={navBack}
+                >
+                  <Icon name="arrowLeft" size={15} />
+                </button>
+                <button
+                  className="navbtn"
+                  disabled={histIdxRef.current >= historyRef.current.length - 1}
+                  title="Avanti"
+                  onClick={navForward}
+                >
+                  <Icon name="arrowRight" size={15} />
+                </button>
+                {[...tabs]
+                  .sort(
+                    (a, b) =>
+                      (pinned.has(b.path) ? 1 : 0) - (pinned.has(a.path) ? 1 : 0)
+                  )
+                  .map((t) => (
                   <div
                     key={t.path}
                     className={"tab" + (t.path === activePath ? " active" : "")}
                     onClick={() => setActivePath(t.path)}
+                    onDoubleClick={() =>
+                      setPinned((p) => {
+                        const n = new Set(p);
+                        n.has(t.path) ? n.delete(t.path) : n.add(t.path);
+                        return n;
+                      })
+                    }
+                    title="Doppio click per fissare/sfissare"
                   >
                     {t.dirty && <span className="dirty">●</span>}
                     <span>{t.name}</span>
-                    <button
-                      className="close"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        closeTab(t.path);
-                      }}
-                    >
-                      <Icon name="x" size={13} />
-                    </button>
+                    {pinned.has(t.path) ? (
+                      <button
+                        className="pin"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPinned((p) => {
+                            const n = new Set(p);
+                            n.delete(t.path);
+                            return n;
+                          });
+                        }}
+                      >
+                        <Icon name="pin" size={12} />
+                      </button>
+                    ) : (
+                      <button
+                        className="close"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          closeTab(t.path);
+                        }}
+                      >
+                        <Icon name="x" size={13} />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -690,6 +924,7 @@ export default function App() {
                           content={activeTab.content}
                           vault={vault}
                           knownNotes={knownNotes}
+                          resolveNote={resolveNote}
                           onWikiClick={openWiki}
                           onTagClick={(tag) => {
                             setSide("search");
@@ -777,6 +1012,27 @@ export default function App() {
           files={mdFiles}
           onPick={openFile}
           onClose={() => setPalette(false)}
+        />
+      )}
+
+      {/* Template picker */}
+      {templatePicker && (
+        <CommandPalette
+          files={templateFiles}
+          onPick={newFromTemplate}
+          onClose={() => setTemplatePicker(false)}
+        />
+      )}
+
+      {/* Settings */}
+      {showSettings && (
+        <SettingsModal
+          settings={settings}
+          onSave={(s) => {
+            setSettings(s);
+            saveSettings(s);
+          }}
+          onClose={() => setShowSettings(false)}
         />
       )}
 
