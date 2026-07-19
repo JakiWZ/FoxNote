@@ -19,6 +19,7 @@ import Preview from "./components/Preview";
 import GraphView, { type GraphNode, type GraphLink } from "./components/GraphView";
 import TerminalPanel from "./components/TerminalPanel";
 import CommandPalette from "./components/CommandPalette";
+import Icon from "./components/Icon";
 import "./styles.css";
 
 interface Tab {
@@ -322,7 +323,10 @@ export default function App() {
     return (
       <div className="app">
         <div className="empty-state">
-          <h2>🦊 FoxNote</h2>
+          <div style={{ color: "var(--accent)" }}>
+            <Icon name="fox" size={56} />
+          </div>
+          <h2>FoxNote</h2>
           <p>Apri una cartella per iniziare il tuo vault.</p>
           <button onClick={openVault}>Apri cartella…</button>
         </div>
@@ -343,35 +347,35 @@ export default function App() {
               setCenter("editor");
             }}
           >
-            🗂
+            <Icon name="files" />
           </button>
           <button
             className={side === "search" ? "active" : ""}
             title="Cerca"
             onClick={() => setSide("search")}
           >
-            🔍
+            <Icon name="search" />
           </button>
           <button
             className={center === "graph" ? "active" : ""}
             title="Graph view"
             onClick={openGraph}
           >
-            🕸
+            <Icon name="graph" />
           </button>
           <div className="spacer" />
           <button title="Cambia tema" onClick={() => setDark((d) => !d)}>
-            {dark ? "☀️" : "🌙"}
+            <Icon name={dark ? "sun" : "moon"} />
           </button>
           <button
             className={showTerminal ? "active" : ""}
             title="Terminale"
             onClick={() => setShowTerminal((s) => !s)}
           >
-            ⌨️
+            <Icon name="terminal" />
           </button>
           <button title="Apri altro vault" onClick={openVault}>
-            📁
+            <Icon name="folder" />
           </button>
         </div>
 
@@ -394,10 +398,10 @@ export default function App() {
                       }
                     }}
                   >
-                    ＋
+                    <Icon name="plus" size={16} />
                   </button>
                   <button title="Aggiorna" onClick={() => refreshTree(vault)}>
-                    ⟳
+                    <Icon name="refresh" size={15} />
                   </button>
                 </div>
               </div>
@@ -456,7 +460,9 @@ export default function App() {
           {center === "graph" ? (
             <>
               <div className="tabbar">
-                <div className="tab active">🕸 Graph view</div>
+                <div className="tab active">
+                  <Icon name="graph" size={14} /> Graph view
+                </div>
               </div>
               <div className="editor-host">
                 <GraphView
@@ -485,7 +491,7 @@ export default function App() {
                         closeTab(t.path);
                       }}
                     >
-                      ×
+                      <Icon name="x" size={13} />
                     </button>
                   </div>
                 ))}
@@ -498,29 +504,29 @@ export default function App() {
                       className={mode === "live" ? "active" : ""}
                       onClick={() => setMode("live")}
                     >
-                      ✨ Live
+                      <Icon name="sparkles" size={14} /> Live
                     </button>
                     <button
                       className={mode === "source" ? "active" : ""}
                       onClick={() => setMode("source")}
                     >
-                      ✎ Sorgente
+                      <Icon name="pen" size={14} /> Sorgente
                     </button>
                     <button
                       className={mode === "split" ? "active" : ""}
                       onClick={() => setMode("split")}
                     >
-                      ◫ Split
+                      <Icon name="split" size={14} /> Split
                     </button>
                     <button
                       className={mode === "preview" ? "active" : ""}
                       onClick={() => setMode("preview")}
                     >
-                      👁 Anteprima
+                      <Icon name="eye" size={14} /> Anteprima
                     </button>
                     <span className="spacer" />
                     <button onClick={() => saveTab()} title="Salva (⌘S)">
-                      💾 Salva
+                      <Icon name="save" size={14} /> Salva
                     </button>
                   </div>
                   <div className="editor-host">
@@ -547,7 +553,7 @@ export default function App() {
                         {backlinks.length > 0 && (
                           <div className="backlinks">
                             <div className="backlinks-header">
-                              🔗 {backlinks.length} backlink
+                              <Icon name="link" size={13} /> {backlinks.length} backlink
                             </div>
                             {backlinks.map((b) => (
                               <div
@@ -596,7 +602,9 @@ export default function App() {
 
       {/* Status bar */}
       <div className="statusbar">
-        <span>🦊 FoxNote</span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "var(--accent)" }}>
+          <Icon name="fox" size={13} /> FoxNote
+        </span>
         <span>{mdFiles.length} note</span>
         {activeTab && (
           <span>
@@ -605,14 +613,14 @@ export default function App() {
           </span>
         )}
         <span className="spacer" style={{ flex: 1 }} />
-        <span className="clickable" onClick={() => setPalette(true)}>
-          ⌘P Apri nota
+        <span className="clickable statusitem" onClick={() => setPalette(true)}>
+          <Icon name="command" size={12} /> Apri nota
         </span>
         <span
-          className="clickable"
+          className="clickable statusitem"
           onClick={() => setShowTerminal((s) => !s)}
         >
-          ⌨️ Terminale
+          <Icon name="terminal" size={12} /> Terminale
         </span>
       </div>
 
@@ -642,18 +650,19 @@ export default function App() {
           }}
           onClick={(e) => e.stopPropagation()}
         >
-          {[
-            ["new-note", "＋ Nuova nota"],
-            ["new-folder", "📁 Nuova cartella"],
-            ["rename", "✎ Rinomina"],
-            ["delete", "🗑 Elimina"],
-          ].map(([action, label]) => (
+          {([
+            ["new-note", "plus", "Nuova nota"],
+            ["new-folder", "folder", "Nuova cartella"],
+            ["rename", "pen", "Rinomina"],
+            ["delete", "trash", "Elimina"],
+          ] as const).map(([action, icon, label]) => (
             <div
               key={action}
               className="tree-row"
+              style={{ gap: 8 }}
               onClick={() => runMenuAction(action)}
             >
-              {label}
+              <Icon name={icon} size={14} /> {label}
             </div>
           ))}
         </div>

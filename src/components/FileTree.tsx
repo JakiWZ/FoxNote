@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { FileNode } from "../lib/api";
+import Icon from "./Icon";
 
 interface Props {
   nodes: FileNode[];
@@ -32,8 +33,12 @@ function TreeItem({
             onContextMenu(node, e.clientX, e.clientY);
           }}
         >
-          <span className="twisty">{open ? "▾" : "▸"}</span>
-          <span className="icon">{open ? "📂" : "📁"}</span>
+          <span className="twisty">
+            <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
+          </span>
+          <span className="icon">
+            <Icon name={open ? "folderOpen" : "folder"} size={15} />
+          </span>
           <span>{node.name}</span>
         </div>
         {open && (
@@ -53,7 +58,6 @@ function TreeItem({
     );
   }
 
-  const isMd = node.name.endsWith(".md");
   return (
     <div className="tree-item">
       <div
@@ -65,7 +69,9 @@ function TreeItem({
         }}
       >
         <span className="twisty" />
-        <span className="icon">{isMd ? "📄" : "🗎"}</span>
+        <span className="icon">
+          <Icon name="file" size={14} />
+        </span>
         <span>{node.name.replace(/\.md$/, "")}</span>
       </div>
     </div>

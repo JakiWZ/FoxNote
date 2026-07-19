@@ -4,6 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import "@xterm/xterm/css/xterm.css";
+import Icon from "./Icon";
 import {
   terminalCreate,
   terminalWrite,
@@ -143,7 +144,8 @@ export default function TerminalPanel({
             className={"tt" + (t.id === activeId ? " active" : "")}
             onClick={() => setActiveId(t.id)}
           >
-            <span>▸ {t.title}</span>
+            <Icon name="terminal" size={13} />
+            <span>{t.title}</span>
             <button
               className="close"
               onClick={(e) => {
@@ -151,16 +153,16 @@ export default function TerminalPanel({
                 closeTab(t.id);
               }}
             >
-              ×
+              <Icon name="x" size={13} />
             </button>
           </div>
         ))}
         <button className="add" title="Nuovo terminale" onClick={addTab}>
-          +
+          <Icon name="plus" size={15} />
         </button>
         <span className="spacer" />
         <button className="hide" title="Nascondi pannello" onClick={onHide}>
-          ⌄
+          <Icon name="chevronDown" size={15} />
         </button>
       </div>
       <div className="terminal-instances">
