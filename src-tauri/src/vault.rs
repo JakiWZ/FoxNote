@@ -229,6 +229,140 @@ pub fn rename_note(root: String, from: String, new_name: String) -> Result<Strin
     Ok(to_path.to_string_lossy().to_string())
 }
 
+/// Rename a non-Markdown file (e.g. an image) and update its `![[embed]]`
+/// and `](path)` references across the vault. Returns the new path.
+#[tauri::command]
+pub fn rename_file(root: String, from: String, new_name: String) -> Result<String, String> {
+    let from_path = Path::new(&from);
+    let old_full = from_path.file_name().and_then(|s| s.to_str()).ok_or("Invalid name")?.to_string();
+    let parent = from_path.parent().ok_or("No parent")?;
+    let to_path = parent.join(&new_name);
+    if to_path.exists() {
+        return Err("Target already exists".into());
+    }
+    fs::rename(from_path, &to_path).map_err(|e| e.to_string())?;
+
+    let esc = regex::escape(&old_full);
+    let embed_re = regex::Regex::new(&format!(r"(?i)(!?\[\[){}(\]\]|\|)", esc)).map_err(|e| e.to_string())?;
+    let md_re = regex::Regex::new(&format!(r"(?i)(\]\()([^)]*/)?{}(\))", esc)).map_err(|e| e.to_string())?;
+    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) != Some("md") {
+            continue;
+        }
+        if let Ok(content) = fs::read_to_string(path) {
+            let step1 = embed_re.replace_all(&content, format!("${{1}}{new_name}${{2}}"));
+            let step2 = md_re.replace_all(&step1, format!("${{1}}${{2}}{new_name}${{3}}"));
+            if step2 != content {
+                let _ = fs::write(path, step2.as_ref());
+            }
+        }
+    }
+    Ok(to_path.to_string_lossy().to_string())
+}
+
+/// Move a file/folder to a new parent directory (drag & drop). Returns new path.
+#[tauri::command]
+pub fn move_path(from: String, to_dir: String) -> Result<String, String> {
+    let from_path = Path::new(&from);
+    let name = from_path.file_name().ok_or("Invalid name")?;
+    let dest = Path::new(&to_dir).join(name);
+    if dest == from_path {
+        return Ok(from.clone());
+    }
+    if dest.exists() {
+        return Err("Nella cartella esiste già un elemento con questo nome".into());
+    }
+    fs::rename(from_path, &dest).map_err(|e| e.to_string())?;
+    Ok(dest.to_string_lossy().to_string())
+}
+
+#[derive(Serialize)]
+pub struct TrashEntry {
+    name: String,
+    is_dir: bool,
+}
+
+#[tauri::command]
+pub fn list_trash(root: String) -> Result<Vec<TrashEntry>, String> {
+    let trash = Path::new(&root).join(".trash");
+    if !trash.is_dir() {
+        return Ok(vec![]);
+    }
+    let mut items = Vec::new();
+    for entry in fs::read_dir(&trash).map_err(|e| e.to_string())?.filter_map(|e| e.ok()) {
+        items.push(TrashEntry {
+            name: entry.file_name().to_string_lossy().to_string(),
+            is_dir: entry.path().is_dir(),
+        });
+    }
+    items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(items)
+}
+
+/// Restore a trashed item back to the vault root.
+#[tauri::command]
+pub fn restore_trash(root: String, name: String) -> Result<(), String> {
+    let src = Path::new(&root).join(".trash").join(&name);
+    // Strip the "N_" collision prefix added on delete, if present.
+    let restored_name = name.splitn(2, '_').nth(1).filter(|_| name.chars().next().map_or(false, |c| c.is_ascii_digit())).unwrap_or(&name);
+    let dest = Path::new(&root).join(restored_name);
+    if dest.exists() {
+        return Err("Esiste già un elemento con questo nome nel vault".into());
+    }
+    fs::rename(src, dest).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn delete_trash_item(root: String, name: String) -> Result<(), String> {
+    let p = Path::new(&root).join(".trash").join(&name);
+    if p.is_dir() {
+        fs::remove_dir_all(p).map_err(|e| e.to_string())
+    } else {
+        fs::remove_file(p).map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+pub fn empty_trash(root: String) -> Result<(), String> {
+    let trash = Path::new(&root).join(".trash");
+    if trash.is_dir() {
+        fs::remove_dir_all(&trash).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Unlinked mentions: lines that contain the note's name as plain text but not
+/// already as a `[[wikilink]]`.
+#[tauri::command]
+pub fn unlinked_mentions(root: String, name: String, exclude: String) -> Result<Vec<SearchHit>, String> {
+    let word_re = regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(&name))).map_err(|e| e.to_string())?;
+    let link_re = regex::Regex::new(&format!(r"(?i)\[\[[^\]]*{}[^\]]*\]\]", regex::escape(&name))).map_err(|e| e.to_string())?;
+    let mut hits = Vec::new();
+    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if path.to_string_lossy() == exclude { continue; }
+        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) { continue; }
+        if path.extension().and_then(|e| e.to_str()) != Some("md") { continue; }
+        if let Ok(content) = fs::read_to_string(path) {
+            for (i, line) in content.lines().enumerate() {
+                if word_re.is_match(line) && !link_re.is_match(line) {
+                    hits.push(SearchHit {
+                        path: path.to_string_lossy().to_string(),
+                        name: path.file_name().unwrap_or_default().to_string_lossy().to_string(),
+                        line: i + 1,
+                        text: line.trim().chars().take(200).collect(),
+                    });
+                }
+            }
+        }
+    }
+    Ok(hits)
+}
+
 /// All Markdown files as (name-without-ext, full-path) pairs — used for the
 /// graph view and [[wikilink]] resolution.
 #[tauri::command]

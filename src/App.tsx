@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import {
   listDir,
@@ -9,11 +9,14 @@ import {
   createFolder,
   renamePath,
   renameNote,
+  renameFile,
+  movePath,
   deletePath,
   watchVault,
   searchVault,
   listMarkdownFiles,
   collectTags,
+  unlinkedMentions,
   type FileNode,
   type SearchHit,
 } from "./lib/api";
@@ -24,6 +27,7 @@ import GraphView, { type GraphNode, type GraphLink } from "./components/GraphVie
 import TerminalPanel from "./components/TerminalPanel";
 import CommandPalette from "./components/CommandPalette";
 import SettingsModal from "./components/SettingsModal";
+import TrashModal from "./components/TrashModal";
 import Icon from "./components/Icon";
 import {
   loadSettings,
@@ -53,6 +57,7 @@ export default function App() {
   const [tree, setTree] = useState<FileNode[]>([]);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [pinned, setPinned] = useState<Set<string>>(new Set());
+  const [rightTab, setRightTab] = useState<Tab | null>(null);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [side, setSide] = useState<SidePanel>("files");
   const [center, setCenter] = useState<CenterView>("editor");
@@ -76,11 +81,27 @@ export default function App() {
   const [palette, setPalette] = useState(false);
   const [templatePicker, setTemplatePicker] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showTrash, setShowTrash] = useState(false);
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [sidebarW, setSidebarW] = useState(260);
   const [termH, setTermH] = useState(260);
   const [backlinks, setBacklinks] = useState<{ name: string; path: string }[]>([]);
+  const [unlinked, setUnlinked] = useState<SearchHit[]>([]);
   const [tags, setTags] = useState<[string, number][]>([]);
+  const [starred, setStarred] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("foxnote.starred") || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const toggleStar = (path: string) => {
+    setStarred((s) => {
+      const next = s.includes(path) ? s.filter((p) => p !== path) : [...s, path];
+      localStorage.setItem("foxnote.starred", JSON.stringify(next));
+      return next;
+    });
+  };
 
   const activeTab = tabs.find((t) => t.path === activePath) ?? null;
 
@@ -117,6 +138,18 @@ export default function App() {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
     localStorage.setItem(LS_THEME, dark ? "dark" : "light");
   }, [dark]);
+
+  // Apply the configurable accent colour as CSS variables.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--accent", settings.accent);
+    // Derive a translucent variant for hover/background tints.
+    const hex = settings.accent.replace("#", "");
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    root.style.setProperty("--accent-soft", `rgba(${r}, ${g}, ${b}, 0.15)`);
+  }, [settings.accent]);
 
   const refreshTree = useCallback(async (root: string) => {
     setTree(await listDir(root));
@@ -270,6 +303,41 @@ export default function App() {
     openFile(path);
   };
 
+  // Open the active note in a second, independent pane on the right.
+  const openInRightPane = async () => {
+    if (!activeTab) return;
+    setRightTab({ ...activeTab });
+  };
+  const saveRight = async () => {
+    if (!rightTab) return;
+    await writeFile(rightTab.path, rightTab.content);
+    setRightTab({ ...rightTab, dirty: false });
+    // Reflect the change in the left pane if the same note is open there.
+    setTabs((ts) =>
+      ts.map((t) =>
+        t.path === rightTab.path ? { ...t, content: rightTab.content, dirty: false } : t
+      )
+    );
+  };
+
+  // Export the active note. HTML writes a standalone file; PDF uses print.
+  const exportNote = async (fmt: "html" | "pdf") => {
+    if (!activeTab) return;
+    setMode("preview");
+    await new Promise((r) => setTimeout(r, 250));
+    if (fmt === "pdf") {
+      window.print();
+      return;
+    }
+    const inner = document.querySelector(".preview")?.innerHTML ?? "";
+    const doc = `<!doctype html><html><head><meta charset="utf-8"><title>${activeTab.name}</title><style>body{font-family:-apple-system,sans-serif;max-width:820px;margin:40px auto;padding:0 24px;line-height:1.7;color:#222}pre{background:#f4f4f4;padding:14px;border-radius:8px;overflow-x:auto}code{font-family:monospace}blockquote{border-left:3px solid #e07b39;padding-left:14px;color:#666}img{max-width:100%}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px 10px}</style></head><body>${inner}</body></html>`;
+    const path = await save({
+      defaultPath: `${activeTab.name}.html`,
+      filters: [{ name: "HTML", extensions: ["html"] }],
+    });
+    if (path) await writeFile(path, doc);
+  };
+
   const closeTab = (path: string) => {
     setTabs((ts) => {
       const next = ts.filter((t) => t.path !== path);
@@ -406,6 +474,25 @@ export default function App() {
     else buildGraph();
   };
 
+  // Move a file/folder into another directory (drag & drop).
+  const moveNode = async (from: string, toDir: string) => {
+    if (!vault) return;
+    try {
+      const newPath = await movePath(from, toDir);
+      setTabs((ts) =>
+        ts.map((t) =>
+          t.path === from
+            ? { ...t, path: newPath }
+            : t
+        )
+      );
+      setActivePath((p) => (p === from ? newPath : p));
+      await refreshTree(vault);
+    } catch (e) {
+      alert(String(e));
+    }
+  };
+
   // ---- File tree context menu actions ----
   const runMenuAction = async (action: string) => {
     if (!menu || !vault) return;
@@ -414,6 +501,10 @@ export default function App() {
       ? node.path
       : node.path.slice(0, node.path.lastIndexOf("/"));
     setMenu(null);
+    if (action === "star") {
+      toggleStar(node.path);
+      return;
+    }
     if (action === "new-note") {
       const name = prompt("Nome della nuova nota:");
       if (name) {
@@ -437,7 +528,7 @@ export default function App() {
           closeTab(node.path);
           await refreshTree(vault);
         }
-      } else {
+      } else if (cur.endsWith(".md")) {
         const curStem = cur.replace(/\.md$/, "");
         const name = prompt("Rinomina nota (i link verranno aggiornati):", curStem);
         if (name && name !== curStem) {
@@ -445,6 +536,13 @@ export default function App() {
           closeTab(node.path);
           await refreshTree(vault);
           openFile(newPath);
+        }
+      } else {
+        // Non-note file (e.g. image): update embeds/relative paths too.
+        const name = prompt("Rinomina file (embed e path verranno aggiornati):", cur);
+        if (name && name !== cur) {
+          await renameFile(vault, node.path, name);
+          await refreshTree(vault);
         }
       }
     } else if (action === "delete") {
@@ -517,6 +615,21 @@ export default function App() {
       cancelled = true;
     };
   }, [activePath, mdFiles]);
+
+  // Unlinked mentions: plain-text occurrences of the note name elsewhere.
+  useEffect(() => {
+    if (!activeTab || !vault) {
+      setUnlinked([]);
+      return;
+    }
+    let cancelled = false;
+    unlinkedMentions(vault, activeTab.name, activeTab.path)
+      .then((h) => !cancelled && setUnlinked(h))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activePath, vault, mdFiles]);
 
   // Generic horizontal/vertical drag-resize helper.
   const startDrag = (
@@ -616,6 +729,9 @@ export default function App() {
           >
             <Icon name="terminal" />
           </button>
+          <button title="Cestino" onClick={() => setShowTrash(true)}>
+            <Icon name="trash" />
+          </button>
           <button title="Impostazioni" onClick={() => setShowSettings(true)}>
             <Icon name="settings" />
           </button>
@@ -658,12 +774,40 @@ export default function App() {
                   </button>
                 </div>
               </div>
-              <div className="sidepanel-body">
+              <div
+                className="sidepanel-body"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  const from = e.dataTransfer.getData("text/foxnote-path");
+                  if (from) moveNode(from, vault);
+                }}
+              >
+                {starred.length > 0 && (
+                  <div className="starred-section">
+                    <div className="starred-header">
+                      <Icon name="pin" size={12} /> Preferiti
+                    </div>
+                    {starred.map((p) => (
+                      <div
+                        key={p}
+                        className={"tree-row" + (activePath === p ? " active" : "")}
+                        onClick={() => openFile(p)}
+                      >
+                        <span className="twisty" />
+                        <span className="icon">
+                          <Icon name="file" size={14} />
+                        </span>
+                        <span>{p.split("/").pop()!.replace(/\.md$/, "")}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <FileTree
                   nodes={tree}
                   activePath={activePath}
                   onOpen={openFile}
                   onContextMenu={(node, x, y) => setMenu({ node, x, y })}
+                  onMove={moveNode}
                 />
               </div>
             </>
@@ -899,6 +1043,18 @@ export default function App() {
                       <Icon name="eye" size={14} /> Anteprima
                     </button>
                     <span className="spacer" />
+                    <button
+                      onClick={openInRightPane}
+                      title="Apri la nota in un riquadro a lato"
+                    >
+                      <Icon name="split" size={14} /> A lato
+                    </button>
+                    <button onClick={() => exportNote("html")} title="Esporta HTML">
+                      ⤓ HTML
+                    </button>
+                    <button onClick={() => exportNote("pdf")} title="Esporta PDF (stampa)">
+                      ⤓ PDF
+                    </button>
                     <button onClick={() => saveTab()} title="Salva (⌘S)">
                       <Icon name="save" size={14} /> Salva
                     </button>
@@ -948,6 +1104,59 @@ export default function App() {
                             ))}
                           </div>
                         )}
+                        {unlinked.length > 0 && (
+                          <div className="backlinks">
+                            <div className="backlinks-header">
+                              {unlinked.length} menzioni non collegate
+                            </div>
+                            {unlinked.map((h, i) => (
+                              <div
+                                key={i}
+                                className="search-hit"
+                                onClick={() => openFile(h.path)}
+                              >
+                                <div className="file">
+                                  {h.name.replace(/\.md$/, "")} : {h.line}
+                                </div>
+                                <div className="snippet">{h.text}</div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {rightTab && (
+                      <div
+                        className="editor-pane"
+                        style={{ borderLeft: "1px solid var(--border)" }}
+                      >
+                        <div className="editor-toolbar">
+                          <span style={{ fontSize: 12, color: "var(--text-muted)", padding: "4px 8px" }}>
+                            {rightTab.dirty && (
+                              <span className="dirty">● </span>
+                            )}
+                            {rightTab.name}
+                          </span>
+                          <span className="spacer" />
+                          <button onClick={saveRight} title="Salva (⌘S)">
+                            <Icon name="save" size={14} /> Salva
+                          </button>
+                          <button onClick={() => setRightTab(null)} title="Chiudi riquadro">
+                            <Icon name="x" size={14} />
+                          </button>
+                        </div>
+                        <Editor
+                          key={"right-" + rightTab.path}
+                          path={rightTab.path}
+                          content={rightTab.content}
+                          dark={dark}
+                          live
+                          getNoteNames={() => mdFiles.map(([n]) => n)}
+                          onChange={(v) =>
+                            setRightTab((r) => (r ? { ...r, content: v, dirty: true } : r))
+                          }
+                          onSave={saveRight}
+                        />
                       </div>
                     )}
                   </div>
@@ -1024,6 +1233,15 @@ export default function App() {
         />
       )}
 
+      {/* Trash */}
+      {showTrash && (
+        <TrashModal
+          vault={vault}
+          onChanged={() => refreshTree(vault)}
+          onClose={() => setShowTrash(false)}
+        />
+      )}
+
       {/* Settings */}
       {showSettings && (
         <SettingsModal
@@ -1056,6 +1274,7 @@ export default function App() {
           {([
             ["new-note", "plus", "Nuova nota"],
             ["new-folder", "folder", "Nuova cartella"],
+            ["star", "pin", menu && starred.includes(menu.node.path) ? "Rimuovi preferito" : "Aggiungi preferito"],
             ["rename", "pen", "Rinomina"],
             ["delete", "trash", "Elimina"],
           ] as const).map(([action, icon, label]) => (

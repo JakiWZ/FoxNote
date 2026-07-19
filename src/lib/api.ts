@@ -25,6 +25,23 @@ export const renamePath = (from: string, to: string) =>
   invoke<void>("rename_path", { from, to });
 export const renameNote = (root: string, from: string, newName: string) =>
   invoke<string>("rename_note", { root, from, newName });
+export const renameFile = (root: string, from: string, newName: string) =>
+  invoke<string>("rename_file", { root, from, newName });
+export const movePath = (from: string, toDir: string) =>
+  invoke<string>("move_path", { from, toDir });
+
+export interface TrashEntry {
+  name: string;
+  is_dir: boolean;
+}
+export const listTrash = (root: string) => invoke<TrashEntry[]>("list_trash", { root });
+export const restoreTrash = (root: string, name: string) =>
+  invoke<void>("restore_trash", { root, name });
+export const deleteTrashItem = (root: string, name: string) =>
+  invoke<void>("delete_trash_item", { root, name });
+export const emptyTrash = (root: string) => invoke<void>("empty_trash", { root });
+export const unlinkedMentions = (root: string, name: string, exclude: string) =>
+  invoke<SearchHit[]>("unlinked_mentions", { root, name, exclude });
 export const deletePath = (root: string, path: string) =>
   invoke<void>("delete_path", { root, path });
 export const watchVault = (path: string) => invoke<void>("watch_vault", { path });

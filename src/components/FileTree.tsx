@@ -7,6 +7,7 @@ interface Props {
   activePath: string | null;
   onOpen: (path: string) => void;
   onContextMenu: (node: FileNode, x: number, y: number) => void;
+  onMove: (from: string, toDir: string) => void;
 }
 
 function TreeItem({
@@ -14,19 +15,39 @@ function TreeItem({
   activePath,
   onOpen,
   onContextMenu,
+  onMove,
 }: {
   node: FileNode;
   activePath: string | null;
   onOpen: (p: string) => void;
   onContextMenu: (n: FileNode, x: number, y: number) => void;
+  onMove: (from: string, toDir: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [dropTarget, setDropTarget] = useState(false);
 
   if (node.is_dir) {
     return (
       <div className="tree-item">
         <div
-          className="tree-row"
+          className={"tree-row" + (dropTarget ? " drop-target" : "")}
+          draggable
+          onDragStart={(e) => {
+            e.stopPropagation();
+            e.dataTransfer.setData("text/foxnote-path", node.path);
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDropTarget(true);
+          }}
+          onDragLeave={() => setDropTarget(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setDropTarget(false);
+            const from = e.dataTransfer.getData("text/foxnote-path");
+            if (from && from !== node.path) onMove(from, node.path);
+          }}
           onClick={() => setOpen((o) => !o)}
           onContextMenu={(e) => {
             e.preventDefault();
@@ -50,6 +71,7 @@ function TreeItem({
                 activePath={activePath}
                 onOpen={onOpen}
                 onContextMenu={onContextMenu}
+                onMove={onMove}
               />
             ))}
           </div>
@@ -62,6 +84,11 @@ function TreeItem({
     <div className="tree-item">
       <div
         className={"tree-row" + (activePath === node.path ? " active" : "")}
+        draggable
+        onDragStart={(e) => {
+          e.stopPropagation();
+          e.dataTransfer.setData("text/foxnote-path", node.path);
+        }}
         onClick={() => onOpen(node.path)}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -78,7 +105,13 @@ function TreeItem({
   );
 }
 
-export default function FileTree({ nodes, activePath, onOpen, onContextMenu }: Props) {
+export default function FileTree({
+  nodes,
+  activePath,
+  onOpen,
+  onContextMenu,
+  onMove,
+}: Props) {
   if (nodes.length === 0) {
     return <div className="tree-empty">Cartella vuota</div>;
   }
@@ -91,6 +124,7 @@ export default function FileTree({ nodes, activePath, onOpen, onContextMenu }: P
           activePath={activePath}
           onOpen={onOpen}
           onContextMenu={onContextMenu}
+          onMove={onMove}
         />
       ))}
     </>

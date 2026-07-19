@@ -100,6 +100,22 @@ function sliceHeading(src: string, heading: string): string {
   return out.join("\n");
 }
 
+// Extract the paragraph/line tagged with a `^blockid` marker.
+function sliceBlock(src: string, blockId: string): string {
+  const lines = src.split("\n");
+  const marker = "^" + blockId.trim();
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trimEnd().endsWith(marker)) {
+      // Include the contiguous paragraph the block belongs to.
+      let start = i;
+      while (start > 0 && lines[start - 1].trim() !== "") start--;
+      const para = lines.slice(start, i + 1).join("\n");
+      return para.replace(new RegExp("\\s*\\^" + blockId.trim() + "\\s*$"), "");
+    }
+  }
+  return src;
+}
+
 function transformCallouts(src: string): string {
   const lines = src.split("\n");
   const out: string[] = [];
@@ -183,7 +199,12 @@ export default function Preview({
         const c = await resolveNote(name);
         if (c != null) {
           const clean = stripFrontMatter(c);
-          resolved.set(token, heading ? sliceHeading(clean, heading) : clean);
+          const slice = heading
+            ? heading.startsWith("^")
+              ? sliceBlock(clean, heading.slice(1))
+              : sliceHeading(clean, heading)
+            : clean;
+          resolved.set(token, slice);
         }
       }
       src = src.replace(embedRe, (tok, name) => {

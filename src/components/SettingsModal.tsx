@@ -57,6 +57,19 @@ export default function SettingsModal({ settings, onSave, onClose }: Props) {
         </section>
 
         <section>
+          <h3>Aspetto</h3>
+          <div className="hotkey-row">
+            <span>Colore accento</span>
+            <input
+              type="color"
+              value={draft.accent}
+              onChange={(e) => setDraft({ ...draft, accent: e.target.value })}
+              style={{ width: 48, height: 30, padding: 2, cursor: "pointer" }}
+            />
+          </div>
+        </section>
+
+        <section>
           <h3>Scorciatoie</h3>
           {(Object.keys(HOTKEY_LABELS) as (keyof Hotkeys)[]).map((action) => (
             <div className="hotkey-row" key={action}>

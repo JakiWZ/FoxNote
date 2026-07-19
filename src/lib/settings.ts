@@ -10,12 +10,14 @@ export interface Hotkeys {
 export interface Settings {
   dailyFolder: string; // relative to vault, "" = root
   templateFolder: string; // relative to vault
+  accent: string; // accent colour (hex)
   hotkeys: Hotkeys;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   dailyFolder: "",
   templateFolder: "templates",
+  accent: "#e07b39",
   hotkeys: {
     palette: "mod+p",
     save: "mod+s",
