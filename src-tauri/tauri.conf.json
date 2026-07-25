@@ -26,12 +26,28 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "category": "Utility",
+    "shortDescription": "Editor di note locale in stile Obsidian",
+    "longDescription": "FoxNote è un editor di note markdown locale con vault, wikilink, grafo, kanban, canvas e terminale integrato.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "section": "utils"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/JakiWZ/FoxNote/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ0NzMwNjhGQTE2M0YyQjYKUldTMjhtT2hqd1p6MUVwOWFTbGRTZVZmWkhnNEx6d3ZCUlo1cCtrM2YrdXpEOFNFQWQvQzFkUTcK"
+    }
   }
 }
