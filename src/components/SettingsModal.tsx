@@ -10,11 +10,15 @@ import {
   ACCENT_PRESETS,
 } from "../lib/settings";
 import Icon, { type IconName } from "./Icon";
+import CryptoSettings from "./CryptoSettings";
 
 interface Props {
   settings: Settings;
   onSave: (s: Settings) => void;
   onClose: () => void;
+  /** Serve alla sezione Crittografia, che lavora sul vault aperto. */
+  vault?: string | null;
+  onCryptoChanged?: () => void;
 }
 
 const HOTKEY_LABELS: Record<keyof Hotkeys, string> = {
@@ -25,13 +29,20 @@ const HOTKEY_LABELS: Record<keyof Hotkeys, string> = {
   settings: "Apri impostazioni",
 };
 
-type Category = "generale" | "aspetto" | "editor" | "git" | "scorciatoie";
+type Category =
+  | "generale"
+  | "aspetto"
+  | "editor"
+  | "git"
+  | "crittografia"
+  | "scorciatoie";
 
 const CATEGORIES: { id: Category; label: string; icon: IconName }[] = [
   { id: "generale", label: "Generale", icon: "folder" },
   { id: "aspetto", label: "Aspetto", icon: "sun" },
   { id: "editor", label: "Editor", icon: "pen" },
   { id: "git", label: "Git", icon: "branch" },
+  { id: "crittografia", label: "Crittografia", icon: "lock" },
   { id: "scorciatoie", label: "Scorciatoie", icon: "command" },
 ];
 
@@ -56,7 +67,13 @@ function Row({
   );
 }
 
-export default function SettingsModal({ settings, onSave, onClose }: Props) {
+export default function SettingsModal({
+  settings,
+  onSave,
+  onClose,
+  vault = null,
+  onCryptoChanged,
+}: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [capturing, setCapturing] = useState<keyof Hotkeys | null>(null);
   const [cat, setCat] = useState<Category>("generale");
@@ -108,6 +125,10 @@ export default function SettingsModal({ settings, onSave, onClose }: Props) {
                   />
                 </Row>
               </section>
+            )}
+
+            {cat === "crittografia" && (
+              <CryptoSettings vault={vault} onChanged={onCryptoChanged} />
             )}
 
             {cat === "aspetto" && (

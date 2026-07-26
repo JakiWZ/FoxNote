@@ -108,6 +108,35 @@ export const savePastedImage = (
   dataBase64: string
 ) => invoke<string>("save_pasted_image", { root, dir, ext, dataBase64 });
 
+// ---- Cifratura (opzionale, nota per nota) ----
+// La chiave vive solo in memoria nel backend: qui passano password e percorsi,
+// mai chiavi. read_file/write_file cifrano e decifrano da soli, quindi il resto
+// dell'app non ha bisogno di sapere che una nota è cifrata.
+export interface CryptoStatus {
+  has_keyfile: boolean;
+  unlocked: boolean;
+}
+export const cryptoStatus = (root: string) =>
+  invoke<CryptoStatus>("crypto_status", { root });
+/** Attiva la cifratura sul vault: crea il keyfile e sblocca. Non cifra nessuna nota. */
+export const cryptoInit = (root: string, password: string) =>
+  invoke<void>("crypto_init", { root, password });
+/** `false` = password errata. Nessun altro dettaglio, di proposito. */
+export const cryptoUnlock = (root: string, password: string) =>
+  invoke<boolean>("crypto_unlock", { root, password });
+export const cryptoLock = () => invoke<void>("crypto_lock");
+export const cryptoChangePassword = (
+  root: string,
+  oldPassword: string,
+  newPassword: string
+) => invoke<void>("crypto_change_password", { root, oldPassword, newPassword });
+export const cryptoNoteEncrypted = (path: string) =>
+  invoke<boolean>("crypto_note_encrypted", { path });
+export const cryptoEncryptNote = (root: string, path: string) =>
+  invoke<void>("crypto_encrypt_note", { root, path });
+export const cryptoDecryptNote = (root: string, path: string) =>
+  invoke<void>("crypto_decrypt_note", { root, path });
+
 // Terminal
 export const terminalCreate = (id: string, cols: number, rows: number, cwd?: string) =>
   invoke<void>("terminal_create", { id, cols, rows, cwd });

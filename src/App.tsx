@@ -3,6 +3,11 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import {
   allowVaultAssets,
+  cryptoDecryptNote,
+  cryptoEncryptNote,
+  cryptoLock,
+  cryptoNoteEncrypted,
+  cryptoStatus,
   dirExists,
   gitIsRepo,
   gitStatus,
@@ -44,6 +49,7 @@ import type { GraphNode, GraphLink } from "./components/GraphView";
 import type { CanvasData } from "./components/Canvas";
 import CommandPalette, { type Command } from "./components/CommandPalette";
 import SettingsModal from "./components/SettingsModal";
+import UnlockPanel from "./components/UnlockPanel";
 import TrashModal from "./components/TrashModal";
 import Welcome, { HelpPanel } from "./components/Welcome";
 import Icon from "./components/Icon";
@@ -99,6 +105,8 @@ export default function App() {
   // The vault is chosen on the startup screen; it is only set once we know the
   // folder still exists, so a moved or unplugged vault can't break the app.
   const [vault, setVault] = useState<string | null>(null);
+  /** Il vault ha la cifratura attiva ma non è ancora sbloccato in questa sessione. */
+  const [needsUnlock, setNeedsUnlock] = useState(false);
   const [vaults, setVaults] = useState<RecentVault[]>(() => loadVaults());
   const [missingVault, setMissingVault] = useState<string | null>(null);
   const [bootstrapped, setBootstrapped] = useState(false);
@@ -436,6 +444,13 @@ export default function App() {
     setVault(path);
     setTabs([]);
     setActivePath(null);
+    // The session key belongs to the vault we are leaving: drop it, then ask
+    // for this vault's password if it has encryption turned on.
+    void cryptoLock().catch(() => {});
+    setNeedsUnlock(false);
+    void cryptoStatus(path)
+      .then((s) => setNeedsUnlock(s.has_keyfile && !s.unlocked))
+      .catch(() => {});
   }, []);
 
   const openVault = async () => {
@@ -530,7 +545,15 @@ export default function App() {
         setActivePath(path);
         return;
       }
-      const content = await readFile(path);
+      // Una nota cifrata a vault bloccato fallisce qui: va detto, non ignorato.
+      let content: string;
+      try {
+        content = await readFile(path);
+      } catch (e) {
+        notify(String(e));
+        if (await cryptoNoteEncrypted(path).catch(() => false)) setNeedsUnlock(true);
+        return;
+      }
       const name = path.split("/").pop()!.replace(/\.md$/, "");
       let finalContent = content;
       let dirty = false;
@@ -553,7 +576,7 @@ export default function App() {
       setTabs((ts) => [...ts, { path, name, content: finalContent, dirty }]);
       setActivePath(path);
     },
-    [tabs, pushHistory, askConfirm]
+    [tabs, pushHistory, askConfirm, notify]
   );
 
   const navBack = () => {
@@ -1027,6 +1050,26 @@ export default function App() {
             await refreshTree(vault);
           }
         }
+      } else if (action === "crypt") {
+        // La cifratura è per singola nota: nessuna nota cambia stato da sola.
+        const already = await cryptoNoteEncrypted(node.path);
+        if (already) {
+          if (
+            await askConfirm(
+              `Togliere la cifratura da "${node.name}"? Il contenuto tornerà leggibile sul disco.`
+            )
+          ) {
+            await cryptoDecryptNote(vault, node.path);
+          }
+        } else if (
+          await askConfirm(
+            `Cifrare "${node.name}"? Senza la password del vault non sarà più recuperabile, nemmeno da te.`
+          )
+        ) {
+          await cryptoEncryptNote(vault, node.path);
+        }
+        closeTab(node.path);
+        await refreshTree(vault);
       } else if (action === "delete") {
         if (await askConfirm(`Spostare "${node.name}" nel cestino (.trash)?`)) {
           await deletePath(vault, node.path);
@@ -2027,6 +2070,11 @@ export default function App() {
             saveSettings(s);
           }}
           onClose={() => setShowSettings(false)}
+          vault={vault}
+          onCryptoChanged={() => {
+            setNeedsUnlock(false);
+            if (vault) void refreshTree(vault);
+          }}
         />
       )}
 
@@ -2052,6 +2100,7 @@ export default function App() {
             ["new-folder", "folder", "Nuova cartella"],
             ["star", "pin", menu && starred.includes(menu.node.path) ? "Rimuovi preferito" : "Aggiungi preferito"],
             ["rename", "pen", "Rinomina"],
+            ["crypt", "lock", "Cifra / decifra"],
             ["delete", "trash", "Elimina"],
           ] as const).map(([action, icon, label]) => (
             <div
@@ -2064,6 +2113,18 @@ export default function App() {
             </div>
           ))}
         </div>
+      )}
+
+      {/* Unlock screen for a vault that has encryption turned on */}
+      {needsUnlock && vault && (
+        <UnlockPanel
+          vault={vault}
+          onUnlocked={() => {
+            setNeedsUnlock(false);
+            void refreshTree(vault);
+          }}
+          onSkip={() => setNeedsUnlock(false)}
+        />
       )}
 
       {/* Help / shortcuts reference */}

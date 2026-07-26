@@ -40,7 +40,8 @@ export type IconName =
   | "task"
   | "undo"
   | "redo"
-  | "settings";
+  | "settings"
+  | "lock";
 
 const paths: Record<IconName, JSX.Element> = {
   files: <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z" />,
@@ -145,6 +146,12 @@ const paths: Record<IconName, JSX.Element> = {
   // Open-ended wrench at 45°: C-shaped jaw plus a straight handle.
   settings: (
     <path d="M15.4 4.6a4.5 4.5 0 0 0-5.9 5.9l-6 6a2 2 0 0 0 2.8 2.8l6-6a4.5 4.5 0 0 0 5.9-5.9l-2.7 2.7-2.8-2.8Z" />
+  ),
+  lock: (
+    <>
+      <rect x="4" y="10" width="16" height="10" rx="2" />
+      <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+    </>
   ),
 };
 

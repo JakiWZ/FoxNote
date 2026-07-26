@@ -1,0 +1,193 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
+import CryptoSettings from "./CryptoSettings";
+import UnlockPanel from "./UnlockPanel";
+
+/** Stand in for the Rust side: `handlers` maps command name → return value. */
+function mockCrypto(handlers: Record<string, unknown>) {
+  const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+    if (cmd in handlers) {
+      const v = handlers[cmd];
+      if (v instanceof Error) throw v;
+      return v;
+    }
+    return null;
+  });
+  return calls;
+}
+
+const SPENTA = { has_keyfile: false, unlocked: false };
+const SBLOCCATO = { has_keyfile: true, unlocked: true };
+
+afterEach(() => clearMocks());
+
+describe("Impostazioni · Crittografia — il confronto fra le due scelte", () => {
+  it("shows both options side by side, not a single switch", async () => {
+    mockCrypto({ crypto_status: SPENTA });
+    render(<CryptoSettings vault="/v" />);
+    expect(await screen.findByText(/In chiaro/)).toBeTruthy();
+    expect(screen.getByText("Cifrata")).toBeTruthy();
+  });
+
+  it("lists the drawbacks of encrypting, not only its benefits", async () => {
+    mockCrypto({ crypto_status: SPENTA });
+    render(<CryptoSettings vault="/v" />);
+    await screen.findByText(/In chiaro/);
+    // Il difetto grosso va scritto senza attenuazioni.
+    expect(screen.getByText(/note perse per sempre/i)).toBeTruthy();
+    expect(screen.getByText(/Illeggibile fuori da FoxNote/i)).toBeTruthy();
+    expect(screen.getByText(/Ricerca solo a vault sbloccato/i)).toBeTruthy();
+    expect(screen.getByText(/Git non mostra più differenze utili/i)).toBeTruthy();
+  });
+
+  it("lists the drawbacks of staying in the clear too", async () => {
+    mockCrypto({ crypto_status: SPENTA });
+    render(<CryptoSettings vault="/v" />);
+    await screen.findByText(/In chiaro/);
+    expect(screen.getByText(/Chi legge il disco legge tutto/i)).toBeTruthy();
+    expect(screen.getByText(/Backup e sync vedono il testo/i)).toBeTruthy();
+  });
+
+  it("explains what encryption does not protect against", async () => {
+    mockCrypto({ crypto_status: SPENTA });
+    render(<CryptoSettings vault="/v" />);
+    expect(await screen.findByText(/computer già compromesso/i)).toBeTruthy();
+  });
+});
+
+describe("Impostazioni · Crittografia — attivazione", () => {
+  it("refuses to activate until the password is typed twice and matches", async () => {
+    mockCrypto({ crypto_status: SPENTA });
+    render(<CryptoSettings vault="/v" />);
+    const attiva = await screen.findByRole("button", { name: /attiva la cifratura/i });
+    expect((attiva as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "segreta" } });
+    expect((attiva as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("Ripeti la password"), {
+      target: { value: "sbagliata" },
+    });
+    expect((attiva as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/non coincidono/i)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Ripeti la password"), {
+      target: { value: "segreta" },
+    });
+    expect((attiva as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("does not touch the vault before the button is pressed", async () => {
+    const calls = mockCrypto({ crypto_status: SPENTA });
+    render(<CryptoSettings vault="/v" />);
+    await screen.findByRole("button", { name: /attiva la cifratura/i });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "segreta" } });
+    fireEvent.change(screen.getByLabelText("Ripeti la password"), {
+      target: { value: "segreta" },
+    });
+    expect(calls.some((c) => c.cmd === "crypto_init")).toBe(false);
+  });
+
+  it("sends crypto_init on the open vault when pressed", async () => {
+    const calls = mockCrypto({ crypto_status: SPENTA, crypto_init: null });
+    render(<CryptoSettings vault="/mio/vault" />);
+    await screen.findByRole("button", { name: /attiva la cifratura/i });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "segreta" } });
+    fireEvent.change(screen.getByLabelText("Ripeti la password"), {
+      target: { value: "segreta" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /attiva la cifratura/i }));
+
+    await waitFor(() => expect(calls.some((c) => c.cmd === "crypto_init")).toBe(true));
+    const call = calls.find((c) => c.cmd === "crypto_init")!;
+    expect(call.args.root).toBe("/mio/vault");
+    expect(call.args.password).toBe("segreta");
+  });
+
+  it("says the password cannot be recovered before it is chosen", async () => {
+    mockCrypto({ crypto_status: SPENTA });
+    render(<CryptoSettings vault="/v" />);
+    expect(await screen.findByText(/Se perdi la password/i)).toBeTruthy();
+    expect(screen.getByText(/Non esiste alcun recupero/i)).toBeTruthy();
+  });
+
+  it("promises that no existing note gets encrypted without consent", async () => {
+    mockCrypto({ crypto_status: SPENTA });
+    render(<CryptoSettings vault="/v" />);
+    expect(await screen.findByText(/Nessuna nota esistente viene/i)).toBeTruthy();
+  });
+});
+
+describe("Impostazioni · Crittografia — cambio password", () => {
+  it("requires the current password and the new one twice", async () => {
+    mockCrypto({ crypto_status: SBLOCCATO });
+    render(<CryptoSettings vault="/v" />);
+    const cambia = await screen.findByRole("button", { name: /cambia password/i });
+    expect((cambia as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("Password attuale"), {
+      target: { value: "vecchia" },
+    });
+    fireEvent.change(screen.getByLabelText("Nuova password"), {
+      target: { value: "nuova" },
+    });
+    expect((cambia as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("Ripeti la nuova password"), {
+      target: { value: "nuova" },
+    });
+    expect((cambia as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("says the change does not re-encrypt the notes", async () => {
+    mockCrypto({ crypto_status: SBLOCCATO });
+    render(<CryptoSettings vault="/v" />);
+    expect(await screen.findByText(/le note non vengono ricifrate/i)).toBeTruthy();
+  });
+});
+
+describe("UnlockPanel", () => {
+  it("sends crypto_unlock with the vault and the typed password", async () => {
+    const calls = mockCrypto({ crypto_unlock: true });
+    let unlocked = false;
+    render(
+      <UnlockPanel vault="/mio/vault" onUnlocked={() => (unlocked = true)} onSkip={() => {}} />
+    );
+    fireEvent.change(screen.getByLabelText("Password del vault"), {
+      target: { value: "apriti" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^sblocca$/i }));
+
+    await waitFor(() => expect(unlocked).toBe(true));
+    const call = calls.find((c) => c.cmd === "crypto_unlock")!;
+    expect(call.args.root).toBe("/mio/vault");
+    expect(call.args.password).toBe("apriti");
+  });
+
+  it("stays locked and says so when the password is wrong", async () => {
+    mockCrypto({ crypto_unlock: false });
+    let unlocked = false;
+    render(
+      <UnlockPanel vault="/v" onUnlocked={() => (unlocked = true)} onSkip={() => {}} />
+    );
+    fireEvent.change(screen.getByLabelText("Password del vault"), {
+      target: { value: "sbagliata" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^sblocca$/i }));
+
+    expect(await screen.findByText(/password errata/i)).toBeTruthy();
+    expect(unlocked).toBe(false);
+  });
+
+  it("lets the user carry on locked, and says what that costs", () => {
+    let skipped = false;
+    mockCrypto({});
+    render(<UnlockPanel vault="/v" onUnlocked={() => {}} onSkip={() => (skipped = true)} />);
+    expect(screen.getByText(/le note in chiaro restano usabili/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /continua bloccato/i }));
+    expect(skipped).toBe(true);
+  });
+});

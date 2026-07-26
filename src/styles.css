@@ -1128,3 +1128,42 @@ body {
   box-shadow: 0 3px 12px rgba(0,0,0,0.25);
 }
 .canvas-minimap-node { position: absolute; border-radius: 2px; opacity: 0.8; }
+
+/* ---- Crittografia (Impostazioni) ----
+   I due riquadri stanno affiancati perché la scelta è un compromesso: pregi e
+   difetti vanno letti insieme, non uno dopo l'altro. */
+.crypto-compare {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;
+}
+@media (max-width: 900px) { .crypto-compare { grid-template-columns: 1fr; } }
+.crypto-choice { padding: 14px 16px; }
+.crypto-choice h4 {
+  font-size: 13px; font-weight: 600; color: var(--text); margin: 0 0 10px;
+  display: flex; align-items: center; gap: 7px;
+}
+.crypto-tag {
+  font-size: 10px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--text-muted); border: 1px solid var(--border);
+  border-radius: 4px; padding: 1px 5px; font-weight: 500;
+}
+.crypto-choice ul { list-style: none; margin: 0; padding: 0; }
+.crypto-choice li {
+  font-size: 12px; line-height: 1.5; color: var(--text-muted);
+  display: flex; gap: 7px; padding: 3px 0;
+}
+.crypto-choice li span { font-family: var(--font-mono); flex-shrink: 0; width: 9px; }
+.crypto-choice li.pro span { color: var(--accent); }
+.crypto-choice li.contro span { color: var(--danger); }
+.crypto-why {
+  font-size: 12px; line-height: 1.55; color: var(--text-muted);
+  margin: 0 0 14px; padding-left: 10px; border-left: 2px solid var(--border);
+}
+.crypto-warning { color: var(--danger); font-weight: 600; }
+.crypto-error { font-size: 12px; color: var(--danger); margin: 10px 0 0; }
+.crypto-ok { font-size: 12px; color: var(--accent); margin: 10px 0 0; }
+.unlock-panel { width: 420px; }
+.unlock-panel h3 {
+  display: flex; align-items: center; gap: 8px; margin-top: 0;
+  text-transform: none; font-size: 15px; letter-spacing: 0; color: var(--text);
+}
+.unlock-panel input { width: 100%; margin-top: 12px; }
