@@ -27,7 +27,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use argon2::Argon2;
 use base64::Engine;
 use chacha20poly1305::aead::rand_core::RngCore;
-use chacha20poly1305::aead::{Aead, OsRng};
+use chacha20poly1305::aead::{Aead, OsRng, Payload};
 use chacha20poly1305::{Key, KeyInit, XChaCha20Poly1305, XNonce};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -36,7 +36,8 @@ use zeroize::Zeroizing;
 /// La sonda è sul contenuto, non sul nome del file, così l'estensione resta `.md`
 /// e nulla nel resto dell'app deve sapere della cifratura.
 const MAGIC: &[u8] = b"FOXENC";
-const VERSION: u8 = 1;
+/// La versione con cui si **scrive** oggi. Le precedenti restano leggibili.
+const VERSION: u8 = 2;
 const HEADER_LEN: usize = MAGIC.len() + 1;
 const NONCE_LEN: usize = 24;
 pub(crate) const KEY_LEN: usize = 32;
@@ -107,6 +108,30 @@ struct Session {
     active: Option<String>,
 }
 
+/// Ordina le chiavi aperte con l'attiva per prima: si cifra con la prima e si
+/// legge provandole tutte.
+fn key_set(keys: &HashMap<String, Zeroizing<[u8; KEY_LEN]>>, active: &str) -> KeySet {
+    let mut out = KeySet::new();
+    if let Some(k) = keys.get(active) {
+        out.push(SessionKey { id: id_bytes(active), key: k.clone() });
+    }
+    out.extend(
+        keys.iter()
+            .filter(|(id, _)| id.as_str() != active)
+            .map(|(id, k)| SessionKey { id: id_bytes(id), key: k.clone() }),
+    );
+    out
+}
+
+/// Converte l'id esadecimale del keyfile nei 16 byte che finiscono nella busta.
+fn id_bytes(hex: &str) -> [u8; KEY_ID_LEN] {
+    let mut out = [0u8; KEY_ID_LEN];
+    for (i, slot) in out.iter_mut().enumerate() {
+        *slot = u8::from_str_radix(hex.get(i * 2..i * 2 + 2).unwrap_or("00"), 16).unwrap_or(0);
+    }
+    out
+}
+
 #[derive(Serialize)]
 pub struct CryptoStatus {
     has_keyfile: bool,
@@ -139,16 +164,35 @@ fn cipher(key: &[u8; KEY_LEN]) -> XChaCha20Poly1305 {
 
 /// Cifra `plain` con `key` e `nonce`. Il tag Poly1305 è in coda al ciphertext.
 fn seal(key: &[u8; KEY_LEN], nonce: &[u8; NONCE_LEN], plain: &[u8]) -> Result<Vec<u8>, String> {
-    cipher(key)
-        .encrypt(XNonce::from_slice(nonce), plain)
-        .map_err(|_| "Cifratura non riuscita".to_string())
+    seal_aad(key, nonce, plain, &[])
 }
 
 /// L'inverso di `seal`. Fallisce se il tag non torna: è il punto dell'AEAD, e
 /// l'errore è volutamente generico — non deve dire *perché* non torna.
 fn open(key: &[u8; KEY_LEN], nonce: &[u8; NONCE_LEN], ct: &[u8]) -> Result<Vec<u8>, String> {
+    open_aad(key, nonce, ct, &[])
+}
+
+/// Come `seal`, ma autentica anche `aad`, che resta in chiaro.
+fn seal_aad(
+    key: &[u8; KEY_LEN],
+    nonce: &[u8; NONCE_LEN],
+    plain: &[u8],
+    aad: &[u8],
+) -> Result<Vec<u8>, String> {
     cipher(key)
-        .decrypt(XNonce::from_slice(nonce), ct)
+        .encrypt(XNonce::from_slice(nonce), Payload { msg: plain, aad })
+        .map_err(|_| "Cifratura non riuscita".to_string())
+}
+
+fn open_aad(
+    key: &[u8; KEY_LEN],
+    nonce: &[u8; NONCE_LEN],
+    ct: &[u8],
+    aad: &[u8],
+) -> Result<Vec<u8>, String> {
+    cipher(key)
+        .decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad })
         .map_err(|_| "Dati cifrati non validi o password errata".to_string())
 }
 
@@ -188,7 +232,61 @@ fn envelope_version(bytes: &[u8]) -> Option<u8> {
 
 /// Le versioni di busta che questa build sa leggere **e** riscrivere.
 /// Aggiungere qui, mai togliere.
-const SUPPORTED_VERSIONS: &[u8] = &[1];
+const SUPPORTED_VERSIONS: &[u8] = &[1, 2];
+
+/// Dimensione di un blocco nel formato v2. Come `StringV1` di Joplin.
+const CHUNK_SIZE: usize = 64 * 1024;
+
+/// Byte fissi della busta v2, prima dei blocchi:
+/// magic(6) + versione(1) + id chiave(16) + numero blocchi(4) + nonce base(24).
+const V2_HEADER_LEN: usize = HEADER_LEN + KEY_ID_LEN + 4 + NONCE_LEN;
+
+/// L'identificatore di chiave dichiarato dalla busta, se il formato ce l'ha.
+fn envelope_key_id(bytes: &[u8]) -> Option<[u8; KEY_ID_LEN]> {
+    if envelope_version(bytes)? != 2 || bytes.len() < V2_HEADER_LEN {
+        return None;
+    }
+    let mut id = [0u8; KEY_ID_LEN];
+    id.copy_from_slice(&bytes[HEADER_LEN..HEADER_LEN + KEY_ID_LEN]);
+    Some(id)
+}
+
+/// Il nonce del blocco `i`: prefisso casuale della busta, ultimi 4 byte usati
+/// come contatore. Il prefisso è nuovo a ogni salvataggio, quindi nessun nonce
+/// viene mai riusato con la stessa chiave.
+fn block_nonce(base: &[u8; NONCE_LEN], i: u32) -> [u8; NONCE_LEN] {
+    let mut n = *base;
+    n[NONCE_LEN - 4..].copy_from_slice(&i.to_be_bytes());
+    n
+}
+
+/// I dati autenticati ma non cifrati che accompagnano ogni blocco.
+///
+/// Blocchi indipendenti aprono un buco che il blocco unico non aveva: ognuno
+/// autentica se stesso, quindi si potrebbero riordinare, duplicare o
+/// **troncare** senza che nessun tag se ne accorga. Chi para cosa, verificato
+/// una mutazione alla volta:
+///
+/// - **riordino e duplicazione**: li ferma già il nonce, che dipende dalla
+///   posizione del blocco. L'indice qui è ridondanza voluta, non il meccanismo
+///   principale: serve se un domani la derivazione del nonce cambia.
+/// - **rimozione di blocchi in coda**: la ferma il confronto fra i blocchi
+///   trovati e il totale dichiarato, in `decrypt_v2`.
+/// - **rimozione + totale corretto nell'intestazione**: questo lo ferma solo
+///   l'AAD, perché i tag dei blocchi rimasti sarebbero tutti ancora validi.
+///   È l'attacco per cui l'AAD esiste davvero.
+///
+/// Joplin i blocchi li ha ma non li lega così; è il punto in cui conviene non
+/// copiarlo.
+fn block_aad(key_id: &[u8; KEY_ID_LEN], index: u32, total: u32) -> Vec<u8> {
+    let mut aad = Vec::with_capacity(HEADER_LEN + KEY_ID_LEN + 8);
+    aad.extend_from_slice(MAGIC);
+    aad.push(2);
+    aad.extend_from_slice(key_id);
+    aad.extend_from_slice(&index.to_be_bytes());
+    aad.extend_from_slice(&total.to_be_bytes());
+    aad
+}
 
 /// True se la busta è di una versione che sappiamo gestire.
 ///
@@ -202,31 +300,129 @@ pub fn is_supported(bytes: &[u8]) -> bool {
 /// Trasforma il testo di una nota nella sua busta cifrata.
 /// Il nonce è casuale a ogni scrittura: cifrare due volte lo stesso testo
 /// produce byte diversi.
-pub fn encrypt_text(key: &[u8; KEY_LEN], text: &str) -> Result<Vec<u8>, String> {
-    let mut nonce = [0u8; NONCE_LEN];
-    random_bytes(&mut nonce);
-    let ct = seal(key, &nonce, text.as_bytes())?;
-    let mut out = Vec::with_capacity(HEADER_LEN + NONCE_LEN + ct.len());
+pub fn encrypt_text(sk: &SessionKey, text: &str) -> Result<Vec<u8>, String> {
+    let data = text.as_bytes();
+    let total: u32 = data
+        .chunks(CHUNK_SIZE)
+        .count()
+        .try_into()
+        .map_err(|_| "Nota troppo grande".to_string())?;
+
+    let mut base = [0u8; NONCE_LEN];
+    random_bytes(&mut base);
+
+    let mut out = Vec::with_capacity(V2_HEADER_LEN + data.len() + 16 * total as usize);
     out.extend_from_slice(MAGIC);
     out.push(VERSION);
-    out.extend_from_slice(&nonce);
-    out.extend_from_slice(&ct);
+    out.extend_from_slice(&sk.id);
+    out.extend_from_slice(&total.to_be_bytes());
+    out.extend_from_slice(&base);
+
+    for (i, chunk) in data.chunks(CHUNK_SIZE).enumerate() {
+        let i = i as u32;
+        let ct = seal_aad(
+            &sk.key,
+            &block_nonce(&base, i),
+            chunk,
+            &block_aad(&sk.id, i, total),
+        )?;
+        let len: u32 = ct.len().try_into().map_err(|_| "Blocco troppo grande".to_string())?;
+        out.extend_from_slice(&len.to_be_bytes());
+        out.extend_from_slice(&ct);
+    }
     Ok(out)
 }
 
-/// Le master key aperte in questa sessione, l'attiva per prima.
-pub type KeySet = Vec<Zeroizing<[u8; KEY_LEN]>>;
+/// Un blocco della busta v2, già individuato ma non ancora decifrato.
+struct Block {
+    index: u32,
+    ct: Vec<u8>,
+}
 
-/// Decifra provando ogni chiave disponibile.
+/// Scorre l'intestazione e i blocchi di una busta v2 senza decifrare nulla.
+fn parse_v2(bytes: &[u8]) -> Result<([u8; KEY_ID_LEN], [u8; NONCE_LEN], u32, Vec<Block>), String> {
+    if bytes.len() < V2_HEADER_LEN {
+        return Err("Nota cifrata danneggiata".into());
+    }
+    let mut key_id = [0u8; KEY_ID_LEN];
+    key_id.copy_from_slice(&bytes[HEADER_LEN..HEADER_LEN + KEY_ID_LEN]);
+    let n_off = HEADER_LEN + KEY_ID_LEN;
+    let total = u32::from_be_bytes(bytes[n_off..n_off + 4].try_into().unwrap());
+    let mut base = [0u8; NONCE_LEN];
+    base.copy_from_slice(&bytes[n_off + 4..V2_HEADER_LEN]);
+
+    let mut blocks = Vec::with_capacity(total as usize);
+    let mut pos = V2_HEADER_LEN;
+    let mut index = 0u32;
+    while pos < bytes.len() {
+        if pos + 4 > bytes.len() {
+            return Err("Nota cifrata troncata".into());
+        }
+        let len = u32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+        pos += 4;
+        if pos + len > bytes.len() {
+            return Err("Nota cifrata troncata".into());
+        }
+        blocks.push(Block { index, ct: bytes[pos..pos + len].to_vec() });
+        pos += len;
+        index += 1;
+    }
+    Ok((key_id, base, total, blocks))
+}
+
+fn decrypt_v2(key: &[u8; KEY_LEN], bytes: &[u8]) -> Result<String, String> {
+    let (key_id, base, total, blocks) = parse_v2(bytes)?;
+    // Il numero di blocchi trovati deve corrispondere a quello dichiarato:
+    // è la prima difesa contro il troncamento, prima ancora dei tag.
+    if blocks.len() as u32 != total {
+        return Err("Nota cifrata troncata".into());
+    }
+    let mut plain = Vec::new();
+    for b in &blocks {
+        plain.extend_from_slice(&open_aad(
+            key,
+            &block_nonce(&base, b.index),
+            &b.ct,
+            &block_aad(&key_id, b.index, total),
+        )?);
+    }
+    String::from_utf8(plain).map_err(|_| "Nota cifrata danneggiata".to_string())
+}
+
+/// Una master key aperta, col suo identificatore.
+#[derive(Clone)]
+pub struct SessionKey {
+    pub id: [u8; KEY_ID_LEN],
+    pub key: Zeroizing<[u8; KEY_LEN]>,
+}
+
+/// Le master key aperte in questa sessione, **l'attiva per prima**.
+pub type KeySet = Vec<SessionKey>;
+
+/// Decifra scegliendo la chiave giusta.
 ///
-/// Una nota cifrata prima di una rotazione nomina una chiave che non è più
-/// quella attiva, e nel formato v1 non la nomina affatto: si prova finché una
-/// autentica. Le chiavi sono poche e il tag scarta subito quelle sbagliate,
-/// quindi il costo è trascurabile.
+/// Una busta v2 dice quale chiave l'ha cifrata, quindi si va diretti. Una v1
+/// non lo dice, e le note cifrate prima di una rotazione possono nominare una
+/// chiave che non è più l'attiva: si prova finché una autentica. Le chiavi sono
+/// poche e il tag scarta subito quelle sbagliate, quindi il costo è nullo.
 pub fn decrypt_any(keys: &KeySet, bytes: &[u8]) -> Result<String, String> {
-    let mut last = "Il vault è bloccato".to_string();
-    for k in keys {
-        match decrypt_text(k, bytes) {
+    if keys.is_empty() {
+        return Err("Il vault è bloccato".into());
+    }
+    // Se la busta nomina una chiave, quella per prima.
+    if let Some(id) = envelope_key_id(bytes) {
+        if let Some(sk) = keys.iter().find(|sk| sk.id == id) {
+            return decrypt_text(&sk.key, bytes);
+        }
+        return Err(
+            "Questa nota è cifrata con una chiave che non è in questo vault: \
+             serve il keyfile con cui è stata scritta."
+                .into(),
+        );
+    }
+    let mut last = "Nota cifrata non apribile".to_string();
+    for sk in keys {
+        match decrypt_text(&sk.key, bytes) {
             Ok(text) => return Ok(text),
             Err(e) => last = e,
         }
@@ -243,6 +439,7 @@ pub fn decrypt_any(keys: &KeySet, bytes: &[u8]) -> Result<String, String> {
 pub fn decrypt_text(key: &[u8; KEY_LEN], bytes: &[u8]) -> Result<String, String> {
     match envelope_version(bytes) {
         Some(1) => decrypt_v1(key, bytes),
+        Some(2) => decrypt_v2(key, bytes),
         Some(v) => Err(format!(
             "Nota cifrata in formato v{v}: è stata scritta da una versione più \
              recente di FoxNote. Aggiorna l'app per aprirla."
@@ -259,6 +456,46 @@ fn decrypt_v1(key: &[u8; KEY_LEN], bytes: &[u8]) -> Result<String, String> {
     nonce.copy_from_slice(&bytes[HEADER_LEN..HEADER_LEN + NONCE_LEN]);
     let plain = open(key, &nonce, &bytes[HEADER_LEN + NONCE_LEN..])?;
     String::from_utf8(plain).map_err(|_| "Nota cifrata danneggiata".to_string())
+}
+
+/// Recupera quanto è possibile da una nota v2 danneggiata.
+///
+/// `decrypt_text` su una nota corrotta fallisce e basta, ed è giusto così:
+/// mostrare una nota silenziosamente monca sarebbe peggio del fallimento.
+/// Questo invece è un atto esplicito dell'utente, che accetta di vedere un
+/// testo con dei buchi — ed è il motivo per cui i blocchi esistono: con la
+/// busta unica del formato v1 un solo bit girato faceva perdere tutta la nota,
+/// qui se ne perdono al massimo 64 KB.
+pub fn recover_text(keys: &KeySet, bytes: &[u8]) -> Result<String, String> {
+    if envelope_version(bytes) != Some(2) {
+        return Err("Il recupero parziale funziona solo sulle note in formato v2".into());
+    }
+    let (key_id, base, total, blocks) = parse_v2(bytes)?;
+    let sk = keys
+        .iter()
+        .find(|sk| sk.id == key_id)
+        .ok_or("Nessuna chiave di questo vault apre la nota")?;
+
+    let mut out = String::new();
+    let mut persi = 0;
+    for b in &blocks {
+        match open_aad(
+            &sk.key,
+            &block_nonce(&base, b.index),
+            &b.ct,
+            &block_aad(&key_id, b.index, total),
+        ) {
+            Ok(p) => out.push_str(&String::from_utf8_lossy(&p)),
+            Err(_) => {
+                persi += 1;
+                out.push_str(&format!("\n⟨blocco {} illeggibile⟩\n", b.index + 1));
+            }
+        }
+    }
+    if persi == 0 && blocks.len() as u32 != total {
+        out.push_str("\n⟨la nota è troncata: mancano dei blocchi⟩\n");
+    }
+    Ok(out)
 }
 
 // ---- Keyfile ----
@@ -507,25 +744,20 @@ impl CryptoState {
         s.active = None;
     }
 
-    /// La chiave con cui cifrare le note nuove, se il vault è sbloccato.
-    pub fn key(&self) -> Option<Zeroizing<[u8; KEY_LEN]>> {
+    /// Le chiavi aperte, **l'attiva per prima**: si cifra con la prima e si
+    /// legge provandole tutte, perché una nota può essere anteriore a una
+    /// rotazione e nominare una chiave che non è più quella attiva.
+    pub fn keys(&self) -> KeySet {
         let s = self.inner.lock().unwrap();
-        s.active.as_ref().and_then(|a| s.keys.get(a).cloned())
+        match s.active.as_ref() {
+            Some(a) => key_set(&s.keys, a),
+            None => KeySet::new(),
+        }
     }
 
-    /// L'insieme delle chiavi aperte: serve a *leggere* note cifrate con una
-    /// chiave che non è più quella attiva.
-    pub fn keys(&self) -> Vec<Zeroizing<[u8; KEY_LEN]>> {
+    fn unlocked(&self) -> bool {
         let s = self.inner.lock().unwrap();
-        // L'attiva per prima: è quella che aprirà quasi tutte le note.
-        let mut out: Vec<_> = s.active.as_ref().and_then(|a| s.keys.get(a).cloned()).into_iter().collect();
-        out.extend(
-            s.keys
-                .iter()
-                .filter(|(id, _)| Some(*id) != s.active.as_ref())
-                .map(|(_, k)| k.clone()),
-        );
-        out
+        s.active.as_ref().is_some_and(|a| s.keys.contains_key(a))
     }
 
     fn key_count(&self) -> usize {
@@ -539,7 +771,7 @@ impl CryptoState {
 pub fn crypto_status(root: String, state: tauri::State<'_, CryptoState>) -> CryptoStatus {
     CryptoStatus {
         has_keyfile: keyfile_path(&root).exists(),
-        unlocked: state.key().is_some(),
+        unlocked: state.unlocked(),
         key_count: state.key_count(),
     }
 }
@@ -648,15 +880,16 @@ pub fn crypto_encrypt_note(
     path: String,
     state: tauri::State<'_, CryptoState>,
 ) -> Result<(), String> {
-    let key = state.key().ok_or("Il vault è bloccato")?;
+    let keys = state.keys();
+    let sk = keys.first().ok_or("Il vault è bloccato")?;
     crate::vault::assert_within(Path::new(&root), Path::new(&path))?;
     let bytes = fs::read(&path).map_err(|e| e.to_string())?;
     if is_encrypted(&bytes) {
         return Ok(()); // già cifrata: non ricifrare, sarebbe solo rumore su git
     }
     let text = String::from_utf8(bytes).map_err(|_| "La nota non è testo".to_string())?;
-    let sealed = encrypt_text(&key, &text)?;
-    fs::write(&path, sealed).map_err(|e| e.to_string())
+    let sealed = encrypt_text(sk, &text)?;
+    crate::vault::write_atomic(Path::new(&path), &sealed)
 }
 
 #[tauri::command]
@@ -665,14 +898,14 @@ pub fn crypto_decrypt_note(
     path: String,
     state: tauri::State<'_, CryptoState>,
 ) -> Result<(), String> {
-    let key = state.key().ok_or("Il vault è bloccato")?;
+    let keys = state.keys();
     crate::vault::assert_within(Path::new(&root), Path::new(&path))?;
     let bytes = fs::read(&path).map_err(|e| e.to_string())?;
     if !is_encrypted(&bytes) {
         return Ok(());
     }
-    let text = decrypt_text(&key, &bytes)?;
-    fs::write(&path, text).map_err(|e| e.to_string())
+    let text = decrypt_any(&keys, &bytes)?;
+    crate::vault::write_atomic(Path::new(&path), text.as_bytes())
 }
 
 #[cfg(test)]
@@ -695,6 +928,14 @@ mod tests {
         )
     }
 
+    /// L'id di prova: le buste v2 lo scrivono e `decrypt_any` lo cerca.
+    const TEST_ID: [u8; KEY_ID_LEN] = [0xAB; KEY_ID_LEN];
+
+    /// Impacchetta una chiave grezza nella forma che serve per cifrare.
+    fn sk(key: [u8; KEY_LEN]) -> SessionKey {
+        SessionKey { id: TEST_ID, key: Zeroizing::new(key) }
+    }
+
     fn key_of(root: &str, password: &str) -> [u8; KEY_LEN] {
         *unwrap_master(root, password).unwrap().unwrap()
     }
@@ -713,7 +954,7 @@ mod tests {
         let key = key_of(&root, "password-del-fixture");
         fs::write(
             dir.join("nota-v1.bin"),
-            encrypt_text(&key, &fixture_plaintext()).unwrap(),
+            encrypt_text(&sk(key), &fixture_plaintext()).unwrap(),
         )
         .unwrap();
     }
@@ -727,7 +968,7 @@ mod tests {
     fn encrypt_then_decrypt_returns_the_exact_same_text() {
         let key = [7u8; KEY_LEN];
         let text = tricky_content();
-        let sealed = encrypt_text(&key, &text).unwrap();
+        let sealed = encrypt_text(&sk(key), &text).unwrap();
         assert_eq!(
             decrypt_text(&key, &sealed).unwrap(),
             text,
@@ -738,7 +979,7 @@ mod tests {
     #[test]
     fn the_ciphertext_does_not_contain_the_plaintext() {
         let key = [9u8; KEY_LEN];
-        let sealed = encrypt_text(&key, "parola d'ordine segretissima").unwrap();
+        let sealed = encrypt_text(&sk(key), "parola d'ordine segretissima").unwrap();
         let needle = b"segretissima";
         assert!(
             !sealed.windows(needle.len()).any(|w| w == needle),
@@ -751,7 +992,7 @@ mod tests {
         // È il punto dell'AEAD: se il tag non protegge, la cifratura non serve a
         // niente. Si prova sia sul corpo sia sul tag in coda.
         let key = [3u8; KEY_LEN];
-        let sealed = encrypt_text(&key, "contenuto autentico").unwrap();
+        let sealed = encrypt_text(&sk(key), "contenuto autentico").unwrap();
 
         let mut body = sealed.clone();
         let mid = HEADER_LEN + NONCE_LEN + 2;
@@ -770,15 +1011,15 @@ mod tests {
 
     #[test]
     fn a_different_key_cannot_read_the_note() {
-        let sealed = encrypt_text(&[1u8; KEY_LEN], "roba mia").unwrap();
+        let sealed = encrypt_text(&sk([1u8; KEY_LEN]), "roba mia").unwrap();
         assert!(decrypt_text(&[2u8; KEY_LEN], &sealed).is_err());
     }
 
     #[test]
     fn every_write_uses_a_fresh_nonce() {
         let key = [5u8; KEY_LEN];
-        let a = encrypt_text(&key, "stesso identico testo").unwrap();
-        let b = encrypt_text(&key, "stesso identico testo").unwrap();
+        let a = encrypt_text(&sk(key), "stesso identico testo").unwrap();
+        let b = encrypt_text(&sk(key), "stesso identico testo").unwrap();
         assert_ne!(a, b, "due cifrature dello stesso testo sono uguali");
         assert_ne!(
             a[HEADER_LEN..HEADER_LEN + NONCE_LEN],
@@ -868,7 +1109,7 @@ mod tests {
         init_keyfile(&root, "vecchia").unwrap();
 
         let text = tricky_content();
-        let sealed = encrypt_text(&key_of(&root, "vecchia"), &text).unwrap();
+        let sealed = encrypt_text(&sk(key_of(&root, "vecchia")), &text).unwrap();
 
         rewrap(&root, "vecchia", "nuova").unwrap();
 
@@ -883,6 +1124,161 @@ mod tests {
         );
     }
 
+    // ---- Formato v2 a blocchi ----
+
+    /// Un testo abbastanza lungo da occupare più di un blocco da 64 KB.
+    fn testo_multiblocco() -> String {
+        let mut s = String::new();
+        for i in 0..4000 {
+            s.push_str(&format!("Riga {i} con accenti àèì ed emoji 🦊 per fare volume.\n"));
+        }
+        assert!(s.len() > CHUNK_SIZE * 2, "il fixture non riempie due blocchi");
+        s
+    }
+
+    #[test]
+    fn a_long_note_is_split_into_blocks_and_comes_back_whole() {
+        let k = sk([11u8; KEY_LEN]);
+        let testo = testo_multiblocco();
+        let busta = encrypt_text(&k, &testo).unwrap();
+
+        assert_eq!(envelope_version(&busta), Some(2));
+        let (_, _, total, blocks) = parse_v2(&busta).unwrap();
+        assert!(total >= 3, "atteso più di un blocco, trovati {total}");
+        assert_eq!(blocks.len() as u32, total);
+
+        assert_eq!(decrypt_text(&k.key, &busta).unwrap(), testo);
+    }
+
+    #[test]
+    fn the_envelope_names_the_key_that_encrypted_it() {
+        let k = sk([12u8; KEY_LEN]);
+        let busta = encrypt_text(&k, "roba").unwrap();
+        assert_eq!(envelope_key_id(&busta), Some(TEST_ID));
+
+        // Con la chiave giusta si apre, con un'altra il vault dice che non ce l'ha.
+        assert_eq!(decrypt_any(&vec![k.clone()], &busta).unwrap(), "roba");
+        let altra = SessionKey { id: [0xCD; KEY_ID_LEN], key: Zeroizing::new([13u8; KEY_LEN]) };
+        let err = decrypt_any(&vec![altra], &busta).unwrap_err();
+        assert!(err.contains("non è in questo vault"), "{err}");
+    }
+
+    #[test]
+    fn reordering_the_blocks_is_detected() {
+        // È il buco che i blocchi indipendenti aprirebbero senza i dati
+        // associati: ogni blocco autentica se stesso, quindi scambiarli di
+        // posto passerebbe inosservato. L'indice legato nell'AAD lo impedisce.
+        let k = sk([14u8; KEY_LEN]);
+        let busta = encrypt_text(&k, &testo_multiblocco()).unwrap();
+        let (_, base, total, blocks) = parse_v2(&busta).unwrap();
+        assert!(total >= 2);
+
+        let mut scambiata = busta[..V2_HEADER_LEN].to_vec();
+        let mut ordine: Vec<&Block> = blocks.iter().collect();
+        ordine.swap(0, 1);
+        for b in ordine {
+            scambiata.extend_from_slice(&(b.ct.len() as u32).to_be_bytes());
+            scambiata.extend_from_slice(&b.ct);
+        }
+        let _ = base;
+        assert!(
+            decrypt_text(&k.key, &scambiata).is_err(),
+            "blocchi riordinati accettati"
+        );
+    }
+
+    #[test]
+    fn truncating_the_note_is_detected() {
+        // Togliere gli ultimi blocchi lascerebbe tutti i tag validi: è il
+        // totale dichiarato e legato nell'AAD a smascherarlo.
+        let k = sk([15u8; KEY_LEN]);
+        let busta = encrypt_text(&k, &testo_multiblocco()).unwrap();
+        let (_, _, total, blocks) = parse_v2(&busta).unwrap();
+        assert!(total >= 3);
+
+        let mut tronca = busta[..V2_HEADER_LEN].to_vec();
+        for b in blocks.iter().take(total as usize - 1) {
+            tronca.extend_from_slice(&(b.ct.len() as u32).to_be_bytes());
+            tronca.extend_from_slice(&b.ct);
+        }
+        assert!(decrypt_text(&k.key, &tronca).is_err(), "nota troncata accettata");
+    }
+
+    #[test]
+    fn truncating_and_fixing_the_header_count_is_still_detected() {
+        // L'attacco serio: si tolgono gli ultimi blocchi *e* si corregge il
+        // totale dichiarato, così il conteggio torna. Qui i tag dei blocchi
+        // rimasti sarebbero ancora tutti validi — è solo il totale legato
+        // nell'AAD a non tornare più. Questo è ciò che l'AAD compra davvero.
+        let k = sk([19u8; KEY_LEN]);
+        let busta = encrypt_text(&k, &testo_multiblocco()).unwrap();
+        let (_, _, total, blocks) = parse_v2(&busta).unwrap();
+        assert!(total >= 3);
+
+        let rimasti = total - 1;
+        let mut tronca = busta[..V2_HEADER_LEN].to_vec();
+        // riscrive il totale nell'intestazione perché combaci
+        let off = HEADER_LEN + KEY_ID_LEN;
+        tronca[off..off + 4].copy_from_slice(&rimasti.to_be_bytes());
+        for b in blocks.iter().take(rimasti as usize) {
+            tronca.extend_from_slice(&(b.ct.len() as u32).to_be_bytes());
+            tronca.extend_from_slice(&b.ct);
+        }
+
+        assert!(
+            decrypt_text(&k.key, &tronca).is_err(),
+            "troncamento con totale corretto accettato"
+        );
+    }
+
+    #[test]
+    fn every_block_uses_a_different_nonce() {
+        let k = sk([16u8; KEY_LEN]);
+        let busta = encrypt_text(&k, &testo_multiblocco()).unwrap();
+        let (_, base, total, _) = parse_v2(&busta).unwrap();
+        let nonces: std::collections::HashSet<_> =
+            (0..total).map(|i| block_nonce(&base, i)).collect();
+        assert_eq!(nonces.len(), total as usize, "nonce riusato fra blocchi");
+    }
+
+    #[test]
+    fn a_damaged_block_only_costs_that_block() {
+        // Il guadagno dei blocchi: con la busta unica del v1 un bit girato
+        // faceva perdere tutta la nota, qui si perdono 64 KB e il resto torna.
+        let k = sk([17u8; KEY_LEN]);
+        let testo = testo_multiblocco();
+        let mut busta = encrypt_text(&k, &testo).unwrap();
+        let (_, _, total, _) = parse_v2(&busta).unwrap();
+        assert!(total >= 3);
+
+        // Guasta un byte dentro il primo blocco.
+        busta[V2_HEADER_LEN + 10] ^= 0x01;
+
+        // La lettura normale rifiuta: una nota monca non va mostrata di nascosto.
+        assert!(decrypt_text(&k.key, &busta).is_err());
+
+        // Il recupero esplicito invece restituisce tutto il resto.
+        let recuperato = recover_text(&vec![k.clone()], &busta).unwrap();
+        assert!(recuperato.contains("blocco 1 illeggibile"), "buco non segnalato");
+        assert!(
+            recuperato.contains("Riga 3999"),
+            "i blocchi integri non sono stati recuperati"
+        );
+        assert!(
+            recuperato.len() > testo.len() / 2,
+            "recuperato troppo poco: {} su {}",
+            recuperato.len(),
+            testo.len()
+        );
+    }
+
+    #[test]
+    fn an_empty_note_round_trips() {
+        let k = sk([18u8; KEY_LEN]);
+        let busta = encrypt_text(&k, "").unwrap();
+        assert_eq!(decrypt_text(&k.key, &busta).unwrap(), "");
+    }
+
     // ---- Più chiavi e rotazione ----
 
     #[test]
@@ -893,9 +1289,12 @@ mod tests {
         let root = dir.to_string_lossy().to_string();
         init_keyfile(&root, "pw").unwrap();
 
-        let vecchia = key_of(&root, "pw");
+        // Si cifra con la chiave vera del vault, id compreso: è quello che
+        // la busta v2 scrive e che dopo la rotazione dovrà ancora ritrovare.
+        let (k0, a0) = unwrap_all(&root, "pw").unwrap().unwrap();
+        let vecchia = *k0.get(&a0).unwrap().clone();
         let testo = tricky_content();
-        let nota_prima = encrypt_text(&vecchia, &testo).unwrap();
+        let nota_prima = encrypt_text(&key_set(&k0, &a0)[0], &testo).unwrap();
 
         let nuovo_id = rotate_key(&root, "pw").unwrap();
 
@@ -903,11 +1302,7 @@ mod tests {
         assert_eq!(active, nuovo_id, "la chiave nuova non è quella attiva");
         assert_eq!(keys.len(), 2, "la chiave vecchia è stata buttata via");
 
-        let set: KeySet = {
-            let mut v = vec![keys.get(&active).unwrap().clone()];
-            v.extend(keys.iter().filter(|(k, _)| **k != active).map(|(_, k)| k.clone()));
-            v
-        };
+        let set = key_set(&keys, &active);
         assert_eq!(
             decrypt_any(&set, &nota_prima).unwrap(),
             testo,
@@ -925,19 +1320,15 @@ mod tests {
         let dir = tempdir("rotazione e password");
         let root = dir.to_string_lossy().to_string();
         init_keyfile(&root, "prima").unwrap();
-        let vecchia = key_of(&root, "prima");
-        let nota = encrypt_text(&vecchia, "roba di prima").unwrap();
+        let (k0, a0) = unwrap_all(&root, "prima").unwrap().unwrap();
+        let nota = encrypt_text(&key_set(&k0, &a0)[0], "roba di prima").unwrap();
 
         rotate_key(&root, "prima").unwrap();
         rewrap(&root, "prima", "dopo").unwrap();
 
         let (keys, active) = unwrap_all(&root, "dopo").unwrap().unwrap();
         assert_eq!(keys.len(), 2, "una chiave si è persa nel cambio password");
-        let set: KeySet = {
-            let mut v = vec![keys.get(&active).unwrap().clone()];
-            v.extend(keys.iter().filter(|(k, _)| **k != active).map(|(_, k)| k.clone()));
-            v
-        };
+        let set = key_set(&keys, &active);
         assert_eq!(decrypt_any(&set, &nota).unwrap(), "roba di prima");
     }
 
@@ -952,17 +1343,14 @@ mod tests {
         assert_eq!(active, LEGACY_KEY_ID, "la chiave v1 non ha l'id convenzionale");
 
         let bytes = fs::read(dir.join("nota-v1.bin")).unwrap();
-        let set: KeySet = vec![keys.get(&active).unwrap().clone()];
+        let set = key_set(&keys, &active);
         assert_eq!(decrypt_any(&set, &bytes).unwrap(), fixture_plaintext());
     }
 
     #[test]
     fn decrypt_any_gives_up_cleanly_when_no_key_fits() {
-        let sealed = encrypt_text(&[1u8; KEY_LEN], "roba").unwrap();
-        let sbagliate: KeySet = vec![
-            Zeroizing::new([2u8; KEY_LEN]),
-            Zeroizing::new([3u8; KEY_LEN]),
-        ];
+        let sealed = encrypt_text(&sk([1u8; KEY_LEN]), "roba").unwrap();
+        let sbagliate: KeySet = vec![sk([2u8; KEY_LEN]), sk([3u8; KEY_LEN])];
         assert!(decrypt_any(&sbagliate, &sealed).is_err());
         assert!(decrypt_any(&Vec::new(), &sealed).is_err(), "vault bloccato");
     }
@@ -1012,7 +1400,7 @@ mod tests {
 
         let note = dir.join("Nota con spazi e àccenti.md");
         let text = tricky_content();
-        fs::write(&note, encrypt_text(&key, &text).unwrap()).unwrap();
+        fs::write(&note, encrypt_text(&sk(key), &text).unwrap()).unwrap();
 
         let bytes = fs::read(&note).unwrap();
         assert!(is_encrypted(&bytes));

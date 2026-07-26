@@ -97,7 +97,7 @@ fn tmp_path(path: &Path) -> Result<PathBuf, String> {
     Ok(parent.join(format!(".{name}.foxnote-tmp")))
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
 
     let tmp = tmp_path(path)?;
@@ -207,7 +207,7 @@ fn read_file_keyed(path: &str, keys: &KeySet) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     if crypto::is_encrypted(&bytes) {
         let key = keys.first().ok_or("Nota cifrata: sblocca il vault per aprirla")?;
-        return crypto::decrypt_text(key, &bytes);
+        return crypto::decrypt_any(keys, &bytes);
     }
     String::from_utf8(bytes).map_err(|e| e.to_string())
 }
@@ -880,9 +880,15 @@ mod tests {
 
     const TEST_KEY: [u8; KEY_LEN] = [42u8; KEY_LEN];
 
+    /// L'id della chiave di prova: le buste v2 lo scrivono e la lettura lo cerca.
+    const TEST_ID: [u8; crypto::KEY_ID_LEN] = [0xAB; crypto::KEY_ID_LEN];
+
     /// Vault sbloccato, con la sola chiave di prova.
     fn test_keys() -> KeySet {
-        vec![zeroize::Zeroizing::new(TEST_KEY)]
+        vec![crypto::SessionKey {
+            id: TEST_ID,
+            key: zeroize::Zeroizing::new(TEST_KEY),
+        }]
     }
 
     /// Vault bloccato: nessuna chiave in sessione.
@@ -892,7 +898,7 @@ mod tests {
 
     /// Scrive una nota già cifrata su disco.
     fn write_encrypted(path: &Path, text: &str) {
-        fs::write(path, crypto::encrypt_text(&TEST_KEY, text).unwrap()).unwrap();
+        fs::write(path, crypto::encrypt_text(&test_keys()[0], text).unwrap()).unwrap();
     }
 
     #[test]
@@ -1099,7 +1105,7 @@ mod tests {
         let raw = fs::read(&linker).unwrap();
         assert!(crypto::is_encrypted(&raw), "la nota collegata è stata decifrata");
         assert_eq!(
-            crypto::decrypt_text(&TEST_KEY, &raw).unwrap(),
+            crypto::decrypt_any(&test_keys(), &raw).unwrap(),
             "vedi [[nuovo bersaglio]] per i dettagli\n",
             "il wikilink non è stato aggiornato dentro la nota cifrata"
         );
