@@ -1,0 +1,49 @@
+// WebDriverIO against the built Tauri binary, driven by tauri-driver.
+// Linux and Windows only — see README.md.
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const projectRoot = resolve(__dirname, "..");
+const binary = join(
+  projectRoot,
+  "src-tauri/target/release",
+  process.platform === "win32" ? "foxnote-app.exe" : "foxnote-app"
+);
+
+let driver: ChildProcess | null = null;
+/** Throwaway vault so the tests never touch the user's notes. */
+export let sandboxVault = "";
+
+export const config: WebdriverIO.Config = {
+  specs: ["./*.e2e.ts"],
+  maxInstances: 1,
+  capabilities: [
+    {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      "tauri:options": { application: binary } as any,
+      browserName: "wry",
+    },
+  ],
+  reporters: ["spec"],
+  framework: "mocha",
+  mochaOpts: { ui: "bdd", timeout: 60_000 },
+
+  onPrepare: () => {
+    if (process.platform === "darwin") {
+      throw new Error(
+        "I test e2e non girano su macOS: manca un WebDriver per WKWebView. Vedi e2e/README.md."
+      );
+    }
+    // Fail loudly if the app was never built, instead of timing out later.
+    spawnSync("cargo", ["--version"], { stdio: "ignore" });
+    sandboxVault = mkdtempSync(join(tmpdir(), "foxnote-e2e-"));
+    driver = spawn("tauri-driver", [], { stdio: [null, process.stdout, process.stderr] });
+  },
+
+  onComplete: () => {
+    driver?.kill();
+    if (sandboxVault) rmSync(sandboxVault, { recursive: true, force: true });
+  },
+};

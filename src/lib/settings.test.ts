@@ -1,0 +1,115 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  saveSettings,
+  eventToHotkey,
+  matchHotkey,
+  fontStack,
+} from "./settings";
+
+beforeEach(() => localStorage.clear());
+
+describe("loadSettings", () => {
+  it("returns the defaults when nothing is stored", () => {
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it("keeps a stored value while filling in the rest from defaults", () => {
+    // A settings file written by an older build lacks the newer keys; those
+    // must come from the defaults instead of ending up undefined.
+    saveSettings({ ...DEFAULT_SETTINGS, accent: "#123456" });
+    localStorage.setItem(
+      "foxnote.settings",
+      JSON.stringify({ accent: "#123456", dailyFolder: "giornaliere" })
+    );
+    const s = loadSettings();
+    expect(s.accent).toBe("#123456");
+    expect(s.dailyFolder).toBe("giornaliere");
+    expect(s.editorFont).toBe(DEFAULT_SETTINGS.editorFont);
+    expect(s.gitAutoCommitMinutes).toBe(DEFAULT_SETTINGS.gitAutoCommitMinutes);
+  });
+
+  it("merges hotkeys instead of replacing the whole block", () => {
+    localStorage.setItem(
+      "foxnote.settings",
+      JSON.stringify({ hotkeys: { save: "mod+alt+s" } })
+    );
+    const s = loadSettings();
+    expect(s.hotkeys.save).toBe("mod+alt+s");
+    expect(s.hotkeys.palette).toBe(DEFAULT_SETTINGS.hotkeys.palette);
+  });
+
+  it("falls back to the defaults on corrupt JSON", () => {
+    localStorage.setItem("foxnote.settings", "{rotto");
+    expect(() => loadSettings()).not.toThrow();
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
+  });
+});
+
+describe("theme migration", () => {
+  it("adopts the theme from the old standalone key", () => {
+    // The theme used to live under its own key; a user who had picked light
+    // must not be silently flipped back to dark.
+    localStorage.setItem("foxnote.theme", "light");
+    expect(loadSettings().theme).toBe("light");
+  });
+
+  it("does not override a theme already stored in settings", () => {
+    localStorage.setItem("foxnote.theme", "light");
+    localStorage.setItem("foxnote.settings", JSON.stringify({ theme: "auto" }));
+    expect(loadSettings().theme).toBe("auto");
+  });
+
+  it("ignores a nonsense legacy value", () => {
+    localStorage.setItem("foxnote.theme", "banana");
+    expect(loadSettings().theme).toBe(DEFAULT_SETTINGS.theme);
+  });
+});
+
+describe("git automation defaults", () => {
+  it("ships every automation switched off", () => {
+    // These write history and can push notes to a remote: they must never be
+    // on unless the user turned them on.
+    const s = loadSettings();
+    expect(s.gitAutoCommitMinutes).toBe(0);
+    expect(s.gitCommitOnIdle).toBe(false);
+    expect(s.gitPushAfterCommit).toBe(false);
+    expect(s.gitPullOnStartup).toBe(false);
+  });
+
+  it("does not open the last vault automatically by default", () => {
+    expect(loadSettings().autoOpenLastVault).toBe(false);
+  });
+});
+
+describe("hotkeys", () => {
+  const key = (init: Partial<KeyboardEventInit> & { key: string }) =>
+    new KeyboardEvent("keydown", init);
+
+  it("normalises cmd and ctrl to the same modifier", () => {
+    expect(eventToHotkey(key({ key: "s", metaKey: true }))).toBe("mod+s");
+    expect(eventToHotkey(key({ key: "s", ctrlKey: true }))).toBe("mod+s");
+  });
+
+  it("keeps modifiers in a stable order", () => {
+    expect(eventToHotkey(key({ key: "d", metaKey: true, shiftKey: true }))).toBe(
+      "mod+shift+d"
+    );
+  });
+
+  it("matches a stored hotkey", () => {
+    expect(matchHotkey(key({ key: "p", metaKey: true }), "mod+p")).toBe(true);
+    expect(matchHotkey(key({ key: "p" }), "mod+p")).toBe(false);
+  });
+});
+
+describe("fontStack", () => {
+  it("quotes a font name containing spaces", () => {
+    expect(fontStack("JetBrains Mono")).toContain('"JetBrains Mono"');
+  });
+
+  it("always keeps a monospace fallback", () => {
+    expect(fontStack("Georgia")).toContain("monospace");
+  });
+});
