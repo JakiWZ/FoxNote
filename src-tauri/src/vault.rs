@@ -6,6 +6,43 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use walkdir::WalkDir;
 
+use crate::crypto::{self, CryptoState, KEY_LEN};
+
+/// Read a note as text, transparently decrypting it when it is an encrypted
+/// note and the vault is unlocked. Returns the text plus whether it was
+/// encrypted on disk.
+///
+/// `None` means "cannot be read as text here": a binary file, or an encrypted
+/// note while the vault is locked. The vault-wide scans below simply skip
+/// those, which is why search and tags cover encrypted notes only when unlocked.
+fn read_note(path: &Path, key: Option<&[u8; KEY_LEN]>) -> Option<(String, bool)> {
+    let bytes = fs::read(path).ok()?;
+    if crypto::is_encrypted(&bytes) {
+        return key.and_then(|k| crypto::decrypt_text(k, &bytes).ok()).map(|t| (t, true));
+    }
+    String::from_utf8(bytes).ok().map(|t| (t, false))
+}
+
+/// Write note text back, keeping the file in whatever state it was in.
+///
+/// This is the guard that matters: a note that is encrypted on disk must never
+/// silently turn back into plain text just because something rewrote its
+/// wikilinks or autosaved it.
+fn write_note(path: &Path, text: &str, encrypted: bool, key: Option<&[u8; KEY_LEN]>) -> Result<(), String> {
+    if encrypted {
+        let key = key.ok_or("Il vault è bloccato: la nota cifrata non può essere salvata")?;
+        let sealed = crypto::encrypt_text(key, text)?;
+        fs::write(path, sealed).map_err(|e| e.to_string())
+    } else {
+        fs::write(path, text).map_err(|e| e.to_string())
+    }
+}
+
+/// True when the file on disk is currently an encrypted note.
+fn is_encrypted_on_disk(path: &Path) -> bool {
+    fs::read(path).map(|b| crypto::is_encrypted(&b)).unwrap_or(false)
+}
+
 #[derive(Serialize)]
 pub struct FileNode {
     name: String,
@@ -82,19 +119,45 @@ pub fn list_dir(path: String) -> Result<Vec<FileNode>, String> {
     Ok(build_tree(&dir))
 }
 
+/// Read a note. Encryption is handled here rather than in the frontend, so the
+/// rest of the app never has to know a note is encrypted: the file keeps its
+/// `.md` name and this returns its plain text.
 #[tauri::command]
-pub fn read_file(path: String) -> Result<String, String> {
-    fs::read_to_string(&path).map_err(|e| e.to_string())
+pub fn read_file(path: String, state: tauri::State<'_, CryptoState>) -> Result<String, String> {
+    read_file_keyed(&path, state.key().as_deref())
 }
 
+fn read_file_keyed(path: &str, key: Option<&[u8; KEY_LEN]>) -> Result<String, String> {
+    reject_traversal(path)?;
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    if crypto::is_encrypted(&bytes) {
+        let key = key.ok_or("Nota cifrata: sblocca il vault per aprirla")?;
+        return crypto::decrypt_text(key, &bytes);
+    }
+    String::from_utf8(bytes).map_err(|e| e.to_string())
+}
+
+/// Write a note, preserving its encrypted/plain state. An existing encrypted
+/// note is re-encrypted; anything else is written as plain text. That way the
+/// debounced autosave keeps working without knowing anything about encryption,
+/// and no note is ever downgraded to plaintext by accident.
 #[tauri::command]
-pub fn write_file(path: String, content: String) -> Result<(), String> {
-    reject_traversal(&path)?;
-    safe_name(Path::new(&path).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
-    if let Some(parent) = Path::new(&path).parent() {
+pub fn write_file(
+    path: String,
+    content: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<(), String> {
+    write_file_keyed(&path, &content, state.key().as_deref())
+}
+
+fn write_file_keyed(path: &str, content: &str, key: Option<&[u8; KEY_LEN]>) -> Result<(), String> {
+    reject_traversal(path)?;
+    safe_name(Path::new(path).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
+    let p = Path::new(path);
+    if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    fs::write(&path, content).map_err(|e| e.to_string())
+    write_note(p, content, is_encrypted_on_disk(p), key)
 }
 
 #[tauri::command]
@@ -177,7 +240,21 @@ pub struct SearchHit {
 
 /// Full-text search across every Markdown file in the vault (case-insensitive).
 #[tauri::command]
-pub fn search_vault(root: String, query: String) -> Result<Vec<SearchHit>, String> {
+pub fn search_vault(
+    root: String,
+    query: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<Vec<SearchHit>, String> {
+    // Encrypted notes are searchable only while the vault is unlocked — that is
+    // the cost of encryption, stated as such in the settings screen.
+    search_vault_keyed(&root, &query, state.key().as_deref())
+}
+
+fn search_vault_keyed(
+    root: &str,
+    query: &str,
+    key: Option<&[u8; KEY_LEN]>,
+) -> Result<Vec<SearchHit>, String> {
     let query_lc = query.to_lowercase();
     if query_lc.trim().is_empty() {
         return Ok(vec![]);
@@ -191,7 +268,7 @@ pub fn search_vault(root: String, query: String) -> Result<Vec<SearchHit>, Strin
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
-        if let Ok(content) = fs::read_to_string(path) {
+        if let Some((content, _)) = read_note(path, key) {
             for (i, line) in content.lines().enumerate() {
                 if line.to_lowercase().contains(&query_lc) {
                     hits.push(SearchHit {
@@ -213,7 +290,17 @@ pub fn search_vault(root: String, query: String) -> Result<Vec<SearchHit>, Strin
 /// Collect all `#tags` across the vault with their occurrence counts,
 /// sorted by frequency then name.
 #[tauri::command]
-pub fn collect_tags(root: String) -> Result<Vec<(String, usize)>, String> {
+pub fn collect_tags(
+    root: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<Vec<(String, usize)>, String> {
+    collect_tags_keyed(&root, state.key().as_deref())
+}
+
+fn collect_tags_keyed(
+    root: &str,
+    key: Option<&[u8; KEY_LEN]>,
+) -> Result<Vec<(String, usize)>, String> {
     use std::collections::HashMap;
     let re = regex::Regex::new(r"(?:^|\s)#([A-Za-z0-9_][\w/-]*)").map_err(|e| e.to_string())?;
     let mut counts: HashMap<String, usize> = HashMap::new();
@@ -225,7 +312,7 @@ pub fn collect_tags(root: String) -> Result<Vec<(String, usize)>, String> {
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
-        if let Ok(content) = fs::read_to_string(path) {
+        if let Some((content, _)) = read_note(path, key) {
             for line in content.lines() {
                 // Skip Markdown ATX headings ("# Title").
                 if line.trim_start().starts_with("# ") {
@@ -246,7 +333,21 @@ pub fn collect_tags(root: String) -> Result<Vec<(String, usize)>, String> {
 /// (with optional `|alias`, `#heading`) across the vault to the new name.
 /// Returns the new full path.
 #[tauri::command]
-pub fn rename_note(root: String, from: String, new_name: String) -> Result<String, String> {
+pub fn rename_note(
+    root: String,
+    from: String,
+    new_name: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<String, String> {
+    rename_note_keyed(&root, &from, &new_name, state.key().as_deref())
+}
+
+fn rename_note_keyed(
+    root: &str,
+    from: &str,
+    new_name: &str,
+    key: Option<&[u8; KEY_LEN]>,
+) -> Result<String, String> {
     safe_name(new_name.trim_end_matches(".md"))?;
     let from_path = Path::new(&from);
     let old_stem = from_path
@@ -266,7 +367,10 @@ pub fn rename_note(root: String, from: String, new_name: String) -> Result<Strin
     let escaped = regex::escape(&old_stem);
     let re = regex::Regex::new(&format!(r"(?i)(!?\[\[){}(\]\]|\||#)", escaped))
         .map_err(|e| e.to_string())?;
-    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+    // The link rewrite must go through read_note/write_note: writing the result
+    // with a plain fs::write would silently decrypt every encrypted note that
+    // happens to link to the renamed one.
+    for entry in WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
         let path = entry.path();
         if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
             continue;
@@ -274,10 +378,10 @@ pub fn rename_note(root: String, from: String, new_name: String) -> Result<Strin
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
-        if let Ok(content) = fs::read_to_string(path) {
+        if let Some((content, was_encrypted)) = read_note(path, key) {
             let replaced = re.replace_all(&content, format!("${{1}}{new_stem}${{2}}"));
             if replaced != content {
-                let _ = fs::write(path, replaced.as_ref());
+                let _ = write_note(path, replaced.as_ref(), was_encrypted, key);
             }
         }
     }
@@ -287,8 +391,22 @@ pub fn rename_note(root: String, from: String, new_name: String) -> Result<Strin
 /// Rename a non-Markdown file (e.g. an image) and update its `![[embed]]`
 /// and `](path)` references across the vault. Returns the new path.
 #[tauri::command]
-pub fn rename_file(root: String, from: String, new_name: String) -> Result<String, String> {
-    safe_name(&new_name)?;
+pub fn rename_file(
+    root: String,
+    from: String,
+    new_name: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<String, String> {
+    rename_file_keyed(&root, &from, &new_name, state.key().as_deref())
+}
+
+fn rename_file_keyed(
+    root: &str,
+    from: &str,
+    new_name: &str,
+    key: Option<&[u8; KEY_LEN]>,
+) -> Result<String, String> {
+    safe_name(new_name)?;
     let from_path = Path::new(&from);
     let old_full = from_path.file_name().and_then(|s| s.to_str()).ok_or("Invalid name")?.to_string();
     let parent = from_path.parent().ok_or("No parent")?;
@@ -301,7 +419,7 @@ pub fn rename_file(root: String, from: String, new_name: String) -> Result<Strin
     let esc = regex::escape(&old_full);
     let embed_re = regex::Regex::new(&format!(r"(?i)(!?\[\[){}(\]\]|\|)", esc)).map_err(|e| e.to_string())?;
     let md_re = regex::Regex::new(&format!(r"(?i)(\]\()([^)]*/)?{}(\))", esc)).map_err(|e| e.to_string())?;
-    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+    for entry in WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
         let path = entry.path();
         if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
             continue;
@@ -309,11 +427,11 @@ pub fn rename_file(root: String, from: String, new_name: String) -> Result<Strin
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
-        if let Ok(content) = fs::read_to_string(path) {
+        if let Some((content, was_encrypted)) = read_note(path, key) {
             let step1 = embed_re.replace_all(&content, format!("${{1}}{new_name}${{2}}"));
             let step2 = md_re.replace_all(&step1, format!("${{1}}${{2}}{new_name}${{3}}"));
             if step2 != content {
-                let _ = fs::write(path, step2.as_ref());
+                let _ = write_note(path, step2.as_ref(), was_encrypted, key);
             }
         }
     }
@@ -362,7 +480,7 @@ fn safe_name(name: &str) -> Result<(), String> {
 }
 
 /// Verify that `child` resolves inside `base` (defends against traversal).
-fn assert_within(base: &Path, child: &Path) -> Result<(), String> {
+pub(crate) fn assert_within(base: &Path, child: &Path) -> Result<(), String> {
     let base = base.canonicalize().map_err(|e| e.to_string())?;
     let child = child.canonicalize().map_err(|e| e.to_string())?;
     if child.starts_with(&base) {
@@ -437,7 +555,21 @@ pub fn empty_trash(root: String) -> Result<(), String> {
 /// Unlinked mentions: lines that contain the note's name as plain text but not
 /// already as a `[[wikilink]]`.
 #[tauri::command]
-pub fn unlinked_mentions(root: String, name: String, exclude: String) -> Result<Vec<SearchHit>, String> {
+pub fn unlinked_mentions(
+    root: String,
+    name: String,
+    exclude: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<Vec<SearchHit>, String> {
+    unlinked_mentions_keyed(&root, &name, &exclude, state.key().as_deref())
+}
+
+fn unlinked_mentions_keyed(
+    root: &str,
+    name: &str,
+    exclude: &str,
+    key: Option<&[u8; KEY_LEN]>,
+) -> Result<Vec<SearchHit>, String> {
     let word_re = regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(&name))).map_err(|e| e.to_string())?;
     let link_re = regex::Regex::new(&format!(r"(?i)\[\[[^\]]*{}[^\]]*\]\]", regex::escape(&name))).map_err(|e| e.to_string())?;
     let mut hits = Vec::new();
@@ -446,7 +578,7 @@ pub fn unlinked_mentions(root: String, name: String, exclude: String) -> Result<
         if path.to_string_lossy() == exclude { continue; }
         if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) { continue; }
         if path.extension().and_then(|e| e.to_str()) != Some("md") { continue; }
-        if let Ok(content) = fs::read_to_string(path) {
+        if let Some((content, _)) = read_note(path, key) {
             for (i, line) in content.lines().enumerate() {
                 if word_re.is_match(line) && !link_re.is_match(line) {
                     hits.push(SearchHit {
@@ -584,8 +716,8 @@ mod tests {
         let file = sub.join("nota con spazi.md");
         let content = tricky_content();
 
-        write_file(file.to_string_lossy().into(), content.clone()).unwrap();
-        let back = read_file(file.to_string_lossy().into()).unwrap();
+        write_file_keyed(&file.to_string_lossy(), &content, None).unwrap();
+        let back = read_file_keyed(&file.to_string_lossy(), None).unwrap();
         assert_eq!(back, content, "il contenuto è cambiato durante il giro");
     }
 
@@ -596,10 +728,11 @@ mod tests {
         let content = tricky_content();
         fs::write(&file, &content).unwrap();
 
-        let new_path = rename_note(
-            dir.to_string_lossy().into(),
-            file.to_string_lossy().into(),
-            "nuovo nome".into(),
+        let new_path = rename_note_keyed(
+            &dir.to_string_lossy(),
+            &file.to_string_lossy(),
+            "nuovo nome",
+            None,
         )
         .unwrap();
 
@@ -653,11 +786,7 @@ mod tests {
         let keep = dir.join("intatta.md");
         fs::write(&keep, "non toccarmi").unwrap();
 
-        write_file(
-            dir.join("nuova.md").to_string_lossy().into(),
-            "contenuto".into(),
-        )
-        .unwrap();
+        write_file_keyed(&dir.join("nuova.md").to_string_lossy(), "contenuto", None).unwrap();
 
         assert_eq!(fs::read_to_string(&keep).unwrap(), "non toccarmi");
     }
@@ -672,15 +801,159 @@ mod tests {
         assert!(!outside.exists(), "è stato creato un file fuori dal vault");
     }
 
+    // ---- Cifratura: le note cifrate non devono mai tornare in chiaro da sole ----
+
+    const TEST_KEY: [u8; KEY_LEN] = [42u8; KEY_LEN];
+
+    /// Scrive una nota già cifrata su disco.
+    fn write_encrypted(path: &Path, text: &str) {
+        fs::write(path, crypto::encrypt_text(&TEST_KEY, text).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn an_encrypted_note_round_trips_through_read_and_write() {
+        let dir = tempdir("enc_roundtrip");
+        let file = dir.join("segreta.md");
+        let content = tricky_content();
+        write_encrypted(&file, &content);
+
+        let back = read_file_keyed(&file.to_string_lossy(), Some(&TEST_KEY)).unwrap();
+        assert_eq!(back, content, "il contenuto è cambiato durante il giro");
+    }
+
+    #[test]
+    fn saving_an_encrypted_note_leaves_it_encrypted() {
+        // La regressione che conta: l'autosave passa da write_file e non sa
+        // nulla della cifratura, quindi è write_file a dover preservare lo stato.
+        let dir = tempdir("enc_stays_enc");
+        let file = dir.join("segreta.md");
+        write_encrypted(&file, "prima versione");
+
+        write_file_keyed(&file.to_string_lossy(), "seconda versione", Some(&TEST_KEY)).unwrap();
+
+        let raw = fs::read(&file).unwrap();
+        assert!(crypto::is_encrypted(&raw), "la nota è tornata in chiaro");
+        assert!(
+            !raw.windows(7).any(|w| w == b"seconda"),
+            "il testo in chiaro si legge nel file"
+        );
+        assert_eq!(
+            read_file_keyed(&file.to_string_lossy(), Some(&TEST_KEY)).unwrap(),
+            "seconda versione"
+        );
+    }
+
+    #[test]
+    fn a_plain_note_stays_plain() {
+        let dir = tempdir("plain_stays_plain");
+        let file = dir.join("normale.md");
+        write_file_keyed(&file.to_string_lossy(), "testo normale", Some(&TEST_KEY)).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "testo normale");
+    }
+
+    #[test]
+    fn reading_an_encrypted_note_while_locked_yields_nothing() {
+        let dir = tempdir("locked_read");
+        let file = dir.join("segreta.md");
+        write_encrypted(&file, "parola segreta");
+
+        let err = read_file_keyed(&file.to_string_lossy(), None).unwrap_err();
+        assert!(
+            !err.contains("parola"),
+            "l'errore lascia trapelare il contenuto: {err}"
+        );
+    }
+
+    #[test]
+    fn saving_an_encrypted_note_while_locked_fails_instead_of_clobbering_it() {
+        // Peggio che rifiutare il salvataggio sarebbe riscrivere la nota in
+        // chiaro, o sostituirla con testo illeggibile: il file resta com'era.
+        let dir = tempdir("locked_write");
+        let file = dir.join("segreta.md");
+        write_encrypted(&file, "contenuto originale");
+        let before = fs::read(&file).unwrap();
+
+        assert!(write_file_keyed(&file.to_string_lossy(), "sovrascrittura", None).is_err());
+        assert_eq!(fs::read(&file).unwrap(), before, "la nota è stata alterata");
+    }
+
+    #[test]
+    fn search_and_tags_cover_encrypted_notes_only_when_unlocked() {
+        let dir = tempdir("enc_search");
+        write_encrypted(&dir.join("segreta.md"), "riga con ago nel pagliaio\n#riservato\n");
+        fs::write(dir.join("chiara.md"), "nessun ago qui, ma #pubblico\n").unwrap();
+        let root = dir.to_string_lossy().to_string();
+
+        let locked = search_vault_keyed(&root, "ago nel pagliaio", None).unwrap();
+        assert!(locked.is_empty(), "la ricerca legge le note cifrate da bloccata");
+        let unlocked = search_vault_keyed(&root, "ago nel pagliaio", Some(&TEST_KEY)).unwrap();
+        assert_eq!(unlocked.len(), 1, "la ricerca non trova la nota cifrata da sbloccata");
+
+        let tags_locked = collect_tags_keyed(&root, None).unwrap();
+        assert!(!tags_locked.iter().any(|(t, _)| t == "riservato"));
+        let tags_unlocked = collect_tags_keyed(&root, Some(&TEST_KEY)).unwrap();
+        assert!(tags_unlocked.iter().any(|(t, _)| t == "riservato"));
+        // La nota in chiaro si vede in entrambi i casi.
+        assert!(tags_locked.iter().any(|(t, _)| t == "pubblico"));
+    }
+
+    #[test]
+    fn renaming_a_note_does_not_decrypt_the_notes_that_link_to_it() {
+        // L'insidia: la riscrittura dei wikilink rilegge e riscrive ogni nota
+        // del vault. Con una fs::write diretta decifrerebbe tutto in silenzio.
+        let dir = tempdir("rename_keeps_enc");
+        let target = dir.join("bersaglio.md");
+        fs::write(&target, "sono io").unwrap();
+        let linker = dir.join("collegata.md");
+        write_encrypted(&linker, "vedi [[bersaglio]] per i dettagli\n");
+
+        rename_note_keyed(
+            &dir.to_string_lossy(),
+            &target.to_string_lossy(),
+            "nuovo bersaglio",
+            Some(&TEST_KEY),
+        )
+        .unwrap();
+
+        let raw = fs::read(&linker).unwrap();
+        assert!(crypto::is_encrypted(&raw), "la nota collegata è stata decifrata");
+        assert_eq!(
+            crypto::decrypt_text(&TEST_KEY, &raw).unwrap(),
+            "vedi [[nuovo bersaglio]] per i dettagli\n",
+            "il wikilink non è stato aggiornato dentro la nota cifrata"
+        );
+    }
+
+    #[test]
+    fn renaming_while_locked_leaves_encrypted_notes_untouched() {
+        let dir = tempdir("rename_locked");
+        let target = dir.join("bersaglio.md");
+        fs::write(&target, "sono io").unwrap();
+        let linker = dir.join("collegata.md");
+        write_encrypted(&linker, "vedi [[bersaglio]]\n");
+        let before = fs::read(&linker).unwrap();
+
+        rename_note_keyed(
+            &dir.to_string_lossy(),
+            &target.to_string_lossy(),
+            "nuovo bersaglio",
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(fs::read(&linker).unwrap(), before, "la nota cifrata è stata alterata");
+    }
+
     #[test]
     fn rename_note_rejects_a_name_that_escapes_the_vault() {
         let dir = tempdir("rename_escape");
         let file = dir.join("nota.md");
         fs::write(&file, "x").unwrap();
-        assert!(rename_note(
-            dir.to_string_lossy().into(),
-            file.to_string_lossy().into(),
-            "../fuori".into(),
+        assert!(rename_note_keyed(
+            &dir.to_string_lossy(),
+            &file.to_string_lossy(),
+            "../fuori",
+            None,
         )
         .is_err());
         assert!(file.exists(), "la nota originale è sparita");
