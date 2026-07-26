@@ -1,0 +1,348 @@
+// Git integration, done the way obsidian-git does it on desktop: by calling the
+// system `git` binary rather than bundling a JS reimplementation. That keeps the
+// app small and inherits the user's existing SSH keys, credential helper and
+// GPG signing — the app never handles credentials itself.
+use std::path::PathBuf;
+use std::process::Command;
+
+use serde::Serialize;
+
+/// A GUI app launched from the Dock does NOT inherit the shell's PATH, so a bare
+/// `Command::new("git")` can miss a Homebrew-only install. Look in the usual
+/// places first, then fall back to whatever PATH we do have.
+fn git_binary() -> Option<PathBuf> {
+    let candidates = [
+        "/opt/homebrew/bin/git", // Apple Silicon Homebrew
+        "/usr/local/bin/git",    // Intel Homebrew
+        "/usr/bin/git",          // macOS / most Linux
+        "/bin/git",
+    ];
+    for c in candidates {
+        let p = PathBuf::from(c);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    // Last resort: let the OS resolve it from whatever PATH exists.
+    Command::new("git")
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|_| PathBuf::from("git"))
+}
+
+/// Run a git subcommand inside `root`, returning stdout on success.
+fn run(root: &str, args: &[&str]) -> Result<String, String> {
+    let bin = git_binary().ok_or_else(|| {
+        "git non trovato. Installalo (per esempio con `brew install git`) e riapri FoxNote."
+            .to_string()
+    })?;
+    let out = Command::new(bin)
+        .args(args)
+        .current_dir(root)
+        .output()
+        .map_err(|e| format!("Impossibile eseguire git: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).to_string())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if err.is_empty() {
+            format!("git {} è fallito", args.join(" "))
+        } else {
+            err
+        })
+    }
+}
+
+#[derive(Serialize)]
+pub struct GitAvailability {
+    pub available: bool,
+    pub version: String,
+    pub path: String,
+}
+
+#[tauri::command]
+pub fn git_available() -> GitAvailability {
+    match git_binary() {
+        Some(bin) => {
+            let version = Command::new(&bin)
+                .arg("--version")
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default();
+            GitAvailability {
+                available: true,
+                version,
+                path: bin.to_string_lossy().to_string(),
+            }
+        }
+        None => GitAvailability {
+            available: false,
+            version: String::new(),
+            path: String::new(),
+        },
+    }
+}
+
+#[tauri::command]
+pub fn git_is_repo(root: String) -> bool {
+    run(&root, &["rev-parse", "--is-inside-work-tree"])
+        .map(|s| s.trim() == "true")
+        .unwrap_or(false)
+}
+
+#[derive(Serialize)]
+pub struct GitFile {
+    pub path: String,
+    /// Index (staged) status letter from porcelain v1; ' ' when unstaged only.
+    pub staged: String,
+    /// Work-tree status letter; ' ' when fully staged.
+    pub unstaged: String,
+    /// Untracked files are reported as "??" by porcelain.
+    pub untracked: bool,
+    /// Set for renames, where porcelain also reports the original path.
+    pub original: Option<String>,
+}
+
+/// Parse `git status --porcelain=v1 -z`.
+///
+/// The NUL-separated form is used deliberately: with the default format git
+/// quotes and escapes paths containing spaces or non-ASCII characters, which is
+/// exactly the case here (the user's vault is "cartella senza nome 3").
+/// Records are `XY <path>\0`, and a rename adds a second `\0<original>` field.
+pub fn parse_status(raw: &str) -> Vec<GitFile> {
+    let mut files = Vec::new();
+    let mut parts = raw.split('\0');
+    while let Some(entry) = parts.next() {
+        if entry.len() < 3 {
+            continue;
+        }
+        let bytes: Vec<char> = entry.chars().collect();
+        let staged = bytes[0];
+        let unstaged = bytes[1];
+        let path: String = entry.chars().skip(3).collect();
+        if path.is_empty() {
+            continue;
+        }
+        // Renames/copies carry the original path in the following record.
+        let original = if staged == 'R' || staged == 'C' {
+            parts.next().map(|s| s.to_string())
+        } else {
+            None
+        };
+        files.push(GitFile {
+            path,
+            staged: staged.to_string(),
+            unstaged: unstaged.to_string(),
+            untracked: staged == '?' && unstaged == '?',
+            original,
+        });
+    }
+    files
+}
+
+#[tauri::command]
+pub fn git_status(root: String) -> Result<Vec<GitFile>, String> {
+    let raw = run(&root, &["status", "--porcelain=v1", "-z"])?;
+    Ok(parse_status(&raw))
+}
+
+#[derive(Serialize)]
+pub struct GitBranch {
+    pub name: String,
+    pub ahead: u32,
+    pub behind: u32,
+    pub upstream: Option<String>,
+}
+
+#[tauri::command]
+pub fn git_branch(root: String) -> Result<GitBranch, String> {
+    let name = run(&root, &["rev-parse", "--abbrev-ref", "HEAD"])?
+        .trim()
+        .to_string();
+    // No upstream yet (fresh repo or unpublished branch) is normal, not an error.
+    let upstream = run(&root, &["rev-parse", "--abbrev-ref", "@{upstream}"])
+        .ok()
+        .map(|s| s.trim().to_string());
+    let (mut ahead, mut behind) = (0, 0);
+    if upstream.is_some() {
+        if let Ok(counts) = run(&root, &["rev-list", "--left-right", "--count", "@{upstream}...HEAD"])
+        {
+            let mut it = counts.split_whitespace();
+            behind = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+            ahead = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        }
+    }
+    Ok(GitBranch { name, ahead, behind, upstream })
+}
+
+#[tauri::command]
+pub fn git_stage(root: String, paths: Vec<String>) -> Result<(), String> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut args = vec!["add", "--"];
+    args.extend(paths.iter().map(|s| s.as_str()));
+    run(&root, &args).map(|_| ())
+}
+
+#[tauri::command]
+pub fn git_unstage(root: String, paths: Vec<String>) -> Result<(), String> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut args = vec!["restore", "--staged", "--"];
+    args.extend(paths.iter().map(|s| s.as_str()));
+    run(&root, &args).map(|_| ())
+}
+
+#[tauri::command]
+pub fn git_commit(root: String, message: String) -> Result<String, String> {
+    if message.trim().is_empty() {
+        return Err("Il messaggio di commit non può essere vuoto.".into());
+    }
+    run(&root, &["commit", "-m", &message])
+}
+
+#[tauri::command]
+pub fn git_pull(root: String) -> Result<String, String> {
+    run(&root, &["pull", "--rebase=false"])
+}
+
+#[tauri::command]
+pub fn git_push(root: String) -> Result<String, String> {
+    // Never force-push: that can destroy history on the remote.
+    run(&root, &["push"])
+}
+
+#[derive(Serialize)]
+pub struct GitCommit {
+    pub hash: String,
+    pub author: String,
+    pub date: String,
+    pub message: String,
+}
+
+/// Parse the output of `git log` with our custom record/field separators.
+/// Using unit separators avoids breaking on commit messages that contain
+/// newlines, pipes or any other character a naive split would trip over.
+pub fn parse_log(raw: &str) -> Vec<GitCommit> {
+    raw.split('\u{1e}')
+        .filter(|r| !r.trim().is_empty())
+        .filter_map(|record| {
+            let f: Vec<&str> = record.trim_start_matches('\n').split('\u{1f}').collect();
+            if f.len() < 4 {
+                return None;
+            }
+            Some(GitCommit {
+                hash: f[0].to_string(),
+                author: f[1].to_string(),
+                date: f[2].to_string(),
+                message: f[3].to_string(),
+            })
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn git_log(root: String, limit: u32) -> Result<Vec<GitCommit>, String> {
+    let fmt = "--pretty=format:%h\u{1f}%an\u{1f}%ar\u{1f}%s\u{1e}";
+    let n = format!("-{limit}");
+    let raw = run(&root, &["log", &n, fmt])?;
+    Ok(parse_log(&raw))
+}
+
+#[tauri::command]
+pub fn git_diff(root: String, path: String, staged: bool) -> Result<String, String> {
+    let mut args = vec!["diff"];
+    if staged {
+        args.push("--staged");
+    }
+    args.push("--");
+    args.push(&path);
+    run(&root, &args)
+}
+
+#[tauri::command]
+pub fn git_init(root: String) -> Result<String, String> {
+    run(&root, &["init"])
+}
+
+#[tauri::command]
+pub fn git_set_remote(root: String, url: String) -> Result<(), String> {
+    if url.trim().is_empty() {
+        return Err("L'URL del remote non può essere vuoto.".into());
+    }
+    // Replace an existing origin rather than failing on the second attempt.
+    if run(&root, &["remote", "get-url", "origin"]).is_ok() {
+        run(&root, &["remote", "set-url", "origin", &url]).map(|_| ())
+    } else {
+        run(&root, &["remote", "add", "origin", &url]).map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_paths_containing_spaces() {
+        // The real vault is "cartella senza nome 3": spaces must survive intact.
+        let raw = " M cartella senza nome 3/nota.md\0?? nuova nota.md\0";
+        let files = parse_status(raw);
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].path, "cartella senza nome 3/nota.md");
+        assert_eq!(files[0].unstaged, "M");
+        assert!(!files[0].untracked);
+        assert_eq!(files[1].path, "nuova nota.md");
+        assert!(files[1].untracked);
+    }
+
+    #[test]
+    fn separates_staged_from_unstaged() {
+        let raw = "M  staged.md\0 M unstaged.md\0MM entrambi.md\0";
+        let files = parse_status(raw);
+        assert_eq!(files[0].staged, "M");
+        assert_eq!(files[0].unstaged, " ");
+        assert_eq!(files[1].staged, " ");
+        assert_eq!(files[1].unstaged, "M");
+        assert_eq!(files[2].staged, "M");
+        assert_eq!(files[2].unstaged, "M");
+    }
+
+    #[test]
+    fn keeps_the_original_path_of_a_rename() {
+        let raw = "R  nuovo nome.md\0vecchio nome.md\0 M altro.md\0";
+        let files = parse_status(raw);
+        assert_eq!(files.len(), 2, "the rename's second field is not a file");
+        assert_eq!(files[0].path, "nuovo nome.md");
+        assert_eq!(files[0].original.as_deref(), Some("vecchio nome.md"));
+        assert_eq!(files[1].path, "altro.md");
+    }
+
+    #[test]
+    fn ignores_empty_status_output() {
+        assert!(parse_status("").is_empty());
+        assert!(parse_status("\0").is_empty());
+    }
+
+    #[test]
+    fn parses_log_records() {
+        let raw = "abc123\u{1f}Jaki\u{1f}2 ore fa\u{1f}Primo commit\u{1e}\
+                   def456\u{1f}Jaki\u{1f}3 giorni fa\u{1f}Secondo commit\u{1e}";
+        let commits = parse_log(raw);
+        assert_eq!(commits.len(), 2);
+        assert_eq!(commits[0].hash, "abc123");
+        assert_eq!(commits[0].message, "Primo commit");
+        assert_eq!(commits[1].date, "3 giorni fa");
+    }
+
+    #[test]
+    fn survives_a_commit_message_with_odd_characters() {
+        let raw = "abc\u{1f}Jaki\u{1f}ora\u{1f}fix: gestisce | pipe e \"virgolette\"\u{1e}";
+        let commits = parse_log(raw);
+        assert_eq!(commits[0].message, "fix: gestisce | pipe e \"virgolette\"");
+    }
+}
