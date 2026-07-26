@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import {
+  allowVaultAssets,
   dirExists,
   gitIsRepo,
   gitStatus,
@@ -426,6 +427,9 @@ export default function App() {
 
   /** Switch to a vault folder, recording it in the recent list. */
   const useVault = useCallback((path: string) => {
+    // Grant the asset protocol access to this folder only; without it local
+    // images and PDFs cannot load, and a broader scope would expose the disk.
+    void allowVaultAssets(path).catch(() => {});
     localStorage.setItem(LS_VAULT, path);
     setVaults(rememberVault(path));
     setMissingVault(null);

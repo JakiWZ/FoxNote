@@ -7,3 +7,15 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+
+  # Dipendenze del frontend.
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  # Dipendenze Rust del backend.
+  - package-ecosystem: "cargo"
+    directory: "/src-tauri"
+    schedule:
+      interval: "weekly"

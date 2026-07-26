@@ -8,6 +8,7 @@ import katex from "katex";
 import "katex/dist/katex.min.css";
 import mermaid from "mermaid";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { resolveEmbed } from "../lib/embeds";
 
 interface Props {
@@ -193,7 +194,7 @@ function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
       r.provider
     )}</div><a class="embed-card-link" href="${escapeAttr(
       r.href
-    )}" target="_blank" rel="noreferrer">${escapeAttr(
+    )}" rel="noreferrer">${escapeAttr(
       r.href
     )}</a><div class="embed-card-note">Questo servizio non permette l'incorporamento: apri il link.</div></div>`;
   });
@@ -399,6 +400,17 @@ export default function Preview({
       onTagClick(tag.getAttribute("data-tag") || "");
       return;
     }
+    // Any http(s) link opens in the system browser. Letting the webview
+    // navigate away would put a remote page where the app used to be, which is
+    // the shape of Obsidian's window.open RCE; other schemes are ignored.
+    const link = el.closest("a[href]") as HTMLAnchorElement | null;
+    if (link && !link.classList.contains("wikilink") && !link.classList.contains("tag")) {
+      const href = link.getAttribute("href") || "";
+      e.preventDefault();
+      if (/^https?:\/\//i.test(href)) void openUrl(href).catch(() => {});
+      return;
+    }
+
     // Unknown-domain embed: nothing is loaded until this is clicked.
     const load = el.closest("button.embed-load") as HTMLElement | null;
     if (load) {

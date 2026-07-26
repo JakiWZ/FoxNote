@@ -30,6 +30,7 @@ pub fn run() {
             git::git_init,
             git::git_set_remote,
             // vault
+            vault::allow_vault_assets,
             vault::dir_exists,
             vault::list_dir,
             vault::read_file,

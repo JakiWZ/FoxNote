@@ -16,6 +16,9 @@ export interface SearchHit {
 }
 
 export const dirExists = (path: string) => invoke<boolean>("dir_exists", { path });
+/** Widen the asset protocol to exactly this vault, so images and PDFs load. */
+export const allowVaultAssets = (root: string) =>
+  invoke<void>("allow_vault_assets", { root });
 
 // ---- Git (calls the system binary; credentials stay with git itself) ----
 export interface GitAvailability {

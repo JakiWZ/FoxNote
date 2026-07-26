@@ -48,6 +48,24 @@ fn build_tree(dir: &Path) -> Vec<FileNode> {
     nodes
 }
 
+/// Grant the asset protocol access to exactly this vault folder.
+///
+/// The scope starts empty and is widened only to the folder the user picked,
+/// never to $HOME or a broad glob: serving arbitrary local paths over a custom
+/// protocol is what allowed Obsidian's `app://local/<path>` file-exfiltration
+/// bug (fixed in 1.2.8), and the same shape would apply here.
+#[tauri::command]
+pub fn allow_vault_assets(app: tauri::AppHandle, root: String) -> Result<(), String> {
+    use tauri::Manager;
+    let dir = PathBuf::from(&root);
+    if !dir.is_dir() {
+        return Err(format!("Non è una cartella: {root}"));
+    }
+    app.asset_protocol_scope()
+        .allow_directory(&dir, true)
+        .map_err(|e| e.to_string())
+}
+
 /// True when the path is an existing directory. Used by the startup picker so a
 /// vault on a moved folder or an unplugged drive doesn't open into a broken state.
 #[tauri::command]
