@@ -18,9 +18,11 @@
 // smette di essere un rischio da sorvegliare). Joplin usa PBKDF2 + AES-GCM per
 // un vincolo suo — la Web Crypto API — che qui non esiste, perché si cifra in Rust.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use argon2::Argon2;
 use base64::Engine;
@@ -45,10 +47,27 @@ const SALT_LEN: usize = 16;
 /// nell'albero né nella ricerca.
 const KEYFILE: &str = ".foxnote-key";
 
-/// Contenuto del keyfile. **Non contiene né la password né la master key in
-/// chiaro**: solo il sale della derivazione e la master key avvolta.
-/// Il campo `v` esiste per poter cambiare algoritmo in futuro senza rendere
-/// illeggibile ciò che è già stato cifrato.
+/// Lunghezza dell'identificatore di una master key.
+pub(crate) const KEY_ID_LEN: usize = 16;
+
+/// Una master key avvolta, con il suo identificatore.
+///
+/// L'identificatore serve a sapere *quale* chiave ha cifrato una nota, ed è
+/// quello che rende possibile ruotare la chiave del vault senza ricifrare
+/// niente: le note vecchie continuano a nominare la chiave vecchia, che resta
+/// nel keyfile. Joplin fa esattamente così, ed è il motivo per cui riesce a
+/// cambiare chiave su archivi enormi.
+#[derive(Serialize, Deserialize, Clone)]
+struct WrappedKey {
+    id: String,
+    created: String,
+    salt: String,
+    nonce: String,
+    wrapped: String,
+}
+
+/// Contenuto del keyfile v2. **Non contiene né la password né le master key in
+/// chiaro**: solo i sali della derivazione e le chiavi avvolte.
 #[derive(Serialize, Deserialize)]
 struct KeyFile {
     v: u32,
@@ -56,22 +75,44 @@ struct KeyFile {
     m: u32,
     t: u32,
     p: u32,
+    /// La chiave con cui si cifra da adesso in poi.
+    active: String,
+    /// Tutte le chiavi mai usate: servono a leggere le note vecchie.
+    keys: Vec<WrappedKey>,
+}
+
+/// Il keyfile v1: una chiave sola, senza identificatore. Si legge ancora, e si
+/// migra in memoria alla struttura nuova.
+#[derive(Deserialize)]
+struct KeyFileV1 {
+    v: u32,
+    kdf: String,
     salt: String,
     nonce: String,
     wrapped: String,
 }
 
-/// La master key vive solo qui, in memoria, per la durata della sessione.
-/// `Zeroizing` la azzera quando viene rilasciata.
+/// Le master key vivono solo qui, in memoria, per la durata della sessione.
+/// `Zeroizing` le azzera quando vengono rilasciate.
 #[derive(Default)]
 pub struct CryptoState {
-    key: Mutex<Option<Zeroizing<[u8; KEY_LEN]>>>,
+    inner: Mutex<Session>,
+}
+
+#[derive(Default)]
+struct Session {
+    /// id esadecimale → chiave in chiaro. Tutte quelle che il keyfile conteneva.
+    keys: HashMap<String, Zeroizing<[u8; KEY_LEN]>>,
+    /// L'id con cui cifrare le note nuove.
+    active: Option<String>,
 }
 
 #[derive(Serialize)]
 pub struct CryptoStatus {
     has_keyfile: bool,
     unlocked: bool,
+    /// Quante master key contiene il vault: >1 dopo una rotazione.
+    key_count: usize,
 }
 
 fn b64(bytes: &[u8]) -> String {
@@ -173,6 +214,26 @@ pub fn encrypt_text(key: &[u8; KEY_LEN], text: &str) -> Result<Vec<u8>, String> 
     Ok(out)
 }
 
+/// Le master key aperte in questa sessione, l'attiva per prima.
+pub type KeySet = Vec<Zeroizing<[u8; KEY_LEN]>>;
+
+/// Decifra provando ogni chiave disponibile.
+///
+/// Una nota cifrata prima di una rotazione nomina una chiave che non è più
+/// quella attiva, e nel formato v1 non la nomina affatto: si prova finché una
+/// autentica. Le chiavi sono poche e il tag scarta subito quelle sbagliate,
+/// quindi il costo è trascurabile.
+pub fn decrypt_any(keys: &KeySet, bytes: &[u8]) -> Result<String, String> {
+    let mut last = "Il vault è bloccato".to_string();
+    for k in keys {
+        match decrypt_text(k, bytes) {
+            Ok(text) => return Ok(text),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
 /// L'inverso di `encrypt_text`, che smista sulla versione dichiarata dalla busta.
 ///
 /// Ogni versione mai scritta deve restare leggibile per sempre: è il motivo per
@@ -202,67 +263,84 @@ fn decrypt_v1(key: &[u8; KEY_LEN], bytes: &[u8]) -> Result<String, String> {
 
 // ---- Keyfile ----
 
+/// Legge il keyfile, migrando in memoria quello v1 alla forma nuova.
+/// Il file su disco resta v1 finché non c'è motivo di riscriverlo.
 fn read_keyfile(root: &str) -> Result<KeyFile, String> {
     let raw = fs::read_to_string(keyfile_path(root))
         .map_err(|_| "Questo vault non ha la cifratura attiva".to_string())?;
-    let kf: KeyFile = serde_json::from_str(&raw).map_err(|_| "Keyfile danneggiato".to_string())?;
-    if kf.v != 1 || kf.kdf != "argon2id" {
+
+    // v2: l'elenco di chiavi.
+    if let Ok(kf) = serde_json::from_str::<KeyFile>(&raw) {
+        if kf.v == 2 && kf.kdf == "argon2id" {
+            return Ok(kf);
+        }
+    }
+    // v1: chiave sola, senza identificatore. Le si assegna l'id convenzionale
+    // di sotto, che è lo stesso che le note v1 non nominano.
+    let old: KeyFileV1 =
+        serde_json::from_str(&raw).map_err(|_| "Keyfile danneggiato".to_string())?;
+    if old.v != 1 || old.kdf != "argon2id" {
         return Err("Keyfile scritto da una versione più recente di FoxNote".into());
     }
-    Ok(kf)
+    let (m, t, p) = default_params();
+    Ok(KeyFile {
+        v: 2,
+        kdf: "argon2id".into(),
+        m,
+        t,
+        p,
+        active: LEGACY_KEY_ID.into(),
+        keys: vec![WrappedKey {
+            id: LEGACY_KEY_ID.into(),
+            created: "0".into(),
+            salt: old.salt,
+            nonce: old.nonce,
+            wrapped: old.wrapped,
+        }],
+    })
 }
 
-/// Avvolge `master` con una KEK derivata da `password` e scrive il keyfile.
-/// Sale e nonce sono nuovi a ogni chiamata, anche quando la password non cambia.
-fn write_keyfile(root: &str, password: &str, master: &[u8; KEY_LEN]) -> Result<(), String> {
+/// L'identificatore dato alla chiave che arriva da un keyfile v1, che un
+/// identificatore non ce l'aveva.
+const LEGACY_KEY_ID: &str = "00000000000000000000000000000000";
+
+fn now_unix() -> String {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_else(|_| "0".into())
+}
+
+/// Avvolge una master key con una KEK derivata dalla password.
+/// Sale e nonce sono nuovi a ogni chiamata, anche a parità di password.
+fn wrap_key(
+    id: &str,
+    created: &str,
+    password: &str,
+    master: &[u8; KEY_LEN],
+) -> Result<WrappedKey, String> {
     let mut salt = [0u8; SALT_LEN];
     random_bytes(&mut salt);
     let mut nonce = [0u8; NONCE_LEN];
     random_bytes(&mut nonce);
     let kek = derive_kek(password, &salt)?;
-    let wrapped = seal(&kek, &nonce, master.as_slice())?;
-    let (m, t, p) = default_params();
-    let kf = KeyFile {
-        v: 1,
-        kdf: "argon2id".into(),
-        m,
-        t,
-        p,
+    Ok(WrappedKey {
+        id: id.to_string(),
+        created: created.to_string(),
         salt: b64(&salt),
         nonce: b64(&nonce),
-        wrapped: b64(&wrapped),
-    };
-    let json = serde_json::to_string_pretty(&kf).map_err(|e| e.to_string())?;
-    fs::write(keyfile_path(root), json).map_err(|e| e.to_string())
+        wrapped: b64(&seal(&kek, &nonce, master.as_slice())?),
+    })
 }
 
-/// Crea la cifratura per il vault: master key casuale, avvolta con la password.
-/// **Non cifra nessuna nota**: quella è una scelta che l'utente fa nota per nota.
-pub fn init_keyfile(root: &str, password: &str) -> Result<(), String> {
-    if password.is_empty() {
-        return Err("La password non può essere vuota".into());
-    }
-    if keyfile_path(root).exists() {
-        return Err("La cifratura è già attiva su questo vault".into());
-    }
-    if !Path::new(root).is_dir() {
-        return Err("Il vault non esiste".into());
-    }
-    let mut master = Zeroizing::new([0u8; KEY_LEN]);
-    random_bytes(master.as_mut());
-    write_keyfile(root, password, &master)
-}
-
-/// Ricava la master key dalla password. `Ok(None)` significa **password errata**
-/// e nient'altro: non si distingue da un tentativo qualunque.
-pub fn unwrap_master(
-    root: &str,
+/// Apre una chiave avvolta. `Ok(None)` = password errata, senza altri dettagli.
+fn unwrap_key(
+    wk: &WrappedKey,
     password: &str,
 ) -> Result<Option<Zeroizing<[u8; KEY_LEN]>>, String> {
-    let kf = read_keyfile(root)?;
-    let salt = unb64(&kf.salt)?;
-    let nonce_raw = unb64(&kf.nonce)?;
-    let wrapped = unb64(&kf.wrapped)?;
+    let salt = unb64(&wk.salt)?;
+    let nonce_raw = unb64(&wk.nonce)?;
+    let wrapped = unb64(&wk.wrapped)?;
     if nonce_raw.len() != NONCE_LEN {
         return Err("Keyfile danneggiato".into());
     }
@@ -280,34 +358,178 @@ pub fn unwrap_master(
     Ok(Some(master))
 }
 
-/// Cambia la password riavvolgendo **solo** la master key: le note non vengono
+fn write_keyfile(root: &str, kf: &KeyFile) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(kf).map_err(|e| e.to_string())?;
+    fs::write(keyfile_path(root), json).map_err(|e| e.to_string())
+}
+
+fn new_key_id() -> String {
+    let mut id = [0u8; KEY_ID_LEN];
+    random_bytes(&mut id);
+    id.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Crea la cifratura per il vault: master key casuale, avvolta con la password.
+/// **Non cifra nessuna nota**: quella è una scelta che l'utente fa nota per nota.
+pub fn init_keyfile(root: &str, password: &str) -> Result<(), String> {
+    if password.is_empty() {
+        return Err("La password non può essere vuota".into());
+    }
+    if keyfile_path(root).exists() {
+        return Err("La cifratura è già attiva su questo vault".into());
+    }
+    if !Path::new(root).is_dir() {
+        return Err("Il vault non esiste".into());
+    }
+    let mut master = Zeroizing::new([0u8; KEY_LEN]);
+    random_bytes(master.as_mut());
+    let id = new_key_id();
+    let (m, t, p) = default_params();
+    let kf = KeyFile {
+        v: 2,
+        kdf: "argon2id".into(),
+        m,
+        t,
+        p,
+        active: id.clone(),
+        keys: vec![wrap_key(&id, &now_unix(), password, &master)?],
+    };
+    write_keyfile(root, &kf)
+}
+
+/// Apre **tutte** le chiavi del vault con la password. `Ok(None)` = password
+/// errata. Le chiavi vecchie servono a leggere le note cifrate prima di una
+/// rotazione: è per questo che non si buttano via.
+pub fn unwrap_all(
+    root: &str,
+    password: &str,
+) -> Result<Option<(HashMap<String, Zeroizing<[u8; KEY_LEN]>>, String)>, String> {
+    let kf = read_keyfile(root)?;
+    let mut keys = HashMap::new();
+    for wk in &kf.keys {
+        match unwrap_key(wk, password)? {
+            Some(k) => {
+                keys.insert(wk.id.clone(), k);
+            }
+            // Una chiave che non si apre con questa password non è
+            // necessariamente un errore fatale: la si salta e si va avanti,
+            // così una chiave rovinata non rende inaccessibili le altre.
+            None => continue,
+        }
+    }
+    if keys.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some((keys, kf.active)))
+}
+
+/// La master key attiva, per chi deve solo cifrare. Comoda nei test.
+pub fn unwrap_master(
+    root: &str,
+    password: &str,
+) -> Result<Option<Zeroizing<[u8; KEY_LEN]>>, String> {
+    Ok(unwrap_all(root, password)?.and_then(|(keys, active)| keys.get(&active).cloned()))
+}
+
+/// Cambia la password riavvolgendo **tutte** le chiavi: le note non vengono
 /// toccate, ed è esattamente il motivo per cui esiste il doppio livello.
 pub fn rewrap(root: &str, old_password: &str, new_password: &str) -> Result<(), String> {
     if new_password.is_empty() {
         return Err("La nuova password non può essere vuota".into());
     }
-    let Some(master) = unwrap_master(root, old_password)? else {
+    let Some((keys, active)) = unwrap_all(root, old_password)? else {
         return Err("Password attuale errata".into());
     };
-    write_keyfile(root, new_password, &master)
+    let old = read_keyfile(root)?;
+    let mut wrapped = Vec::with_capacity(keys.len());
+    for wk in &old.keys {
+        if let Some(k) = keys.get(&wk.id) {
+            wrapped.push(wrap_key(&wk.id, &wk.created, new_password, k)?);
+        }
+    }
+    let (m, t, p) = default_params();
+    write_keyfile(
+        root,
+        &KeyFile { v: 2, kdf: "argon2id".into(), m, t, p, active, keys: wrapped },
+    )
+}
+
+/// Aggiunge una master key nuova e la rende attiva, **senza toccare le note**:
+/// quelle vecchie continuano a nominare la chiave vecchia, che resta nel
+/// keyfile e continua ad aprirle. È la rotazione che Joplin permette e che
+/// senza identificatore nella busta sarebbe impossibile.
+pub fn rotate_key(root: &str, password: &str) -> Result<String, String> {
+    let Some((keys, _)) = unwrap_all(root, password)? else {
+        return Err("Password errata".into());
+    };
+    let mut old = read_keyfile(root)?;
+    let mut master = Zeroizing::new([0u8; KEY_LEN]);
+    random_bytes(master.as_mut());
+    let id = new_key_id();
+    // Riavvolge le esistenti con la stessa password e aggiunge la nuova.
+    let mut wrapped = Vec::with_capacity(old.keys.len() + 1);
+    for wk in old.keys.drain(..) {
+        if keys.contains_key(&wk.id) {
+            wrapped.push(wk);
+        }
+    }
+    wrapped.push(wrap_key(&id, &now_unix(), password, &master)?);
+    let (m, t, p) = default_params();
+    write_keyfile(
+        root,
+        &KeyFile {
+            v: 2,
+            kdf: "argon2id".into(),
+            m,
+            t,
+            p,
+            active: id.clone(),
+            keys: wrapped,
+        },
+    )?;
+    Ok(id)
 }
 
 // ---- Stato di sessione ----
 
 impl CryptoState {
-    fn store(&self, key: Zeroizing<[u8; KEY_LEN]>) {
-        *self.key.lock().unwrap() = Some(key);
+    fn store(&self, keys: HashMap<String, Zeroizing<[u8; KEY_LEN]>>, active: String) {
+        let mut s = self.inner.lock().unwrap();
+        s.keys = keys;
+        s.active = Some(active);
     }
 
-    /// Azzera la chiave: `Zeroizing` sovrascrive la memoria quando il valore
-    /// sostituito viene rilasciato.
+    /// Azzera le chiavi: `Zeroizing` sovrascrive la memoria quando i valori
+    /// sostituiti vengono rilasciati.
     fn clear(&self) {
-        *self.key.lock().unwrap() = None;
+        let mut s = self.inner.lock().unwrap();
+        s.keys.clear();
+        s.active = None;
     }
 
-    /// Copia della master key di sessione, se il vault è sbloccato.
+    /// La chiave con cui cifrare le note nuove, se il vault è sbloccato.
     pub fn key(&self) -> Option<Zeroizing<[u8; KEY_LEN]>> {
-        self.key.lock().unwrap().clone()
+        let s = self.inner.lock().unwrap();
+        s.active.as_ref().and_then(|a| s.keys.get(a).cloned())
+    }
+
+    /// L'insieme delle chiavi aperte: serve a *leggere* note cifrate con una
+    /// chiave che non è più quella attiva.
+    pub fn keys(&self) -> Vec<Zeroizing<[u8; KEY_LEN]>> {
+        let s = self.inner.lock().unwrap();
+        // L'attiva per prima: è quella che aprirà quasi tutte le note.
+        let mut out: Vec<_> = s.active.as_ref().and_then(|a| s.keys.get(a).cloned()).into_iter().collect();
+        out.extend(
+            s.keys
+                .iter()
+                .filter(|(id, _)| Some(*id) != s.active.as_ref())
+                .map(|(_, k)| k.clone()),
+        );
+        out
+    }
+
+    fn key_count(&self) -> usize {
+        self.inner.lock().unwrap().keys.len()
     }
 }
 
@@ -318,6 +540,7 @@ pub fn crypto_status(root: String, state: tauri::State<'_, CryptoState>) -> Cryp
     CryptoStatus {
         has_keyfile: keyfile_path(&root).exists(),
         unlocked: state.key().is_some(),
+        key_count: state.key_count(),
     }
 }
 
@@ -329,8 +552,8 @@ pub fn crypto_init(
 ) -> Result<(), String> {
     init_keyfile(&root, &password)?;
     // Sbloccare subito evita di chiedere la password appena dopo averla scelta.
-    match unwrap_master(&root, &password)? {
-        Some(master) => state.store(master),
+    match unwrap_all(&root, &password)? {
+        Some((keys, active)) => state.store(keys, active),
         None => return Err("Cifratura creata ma non apribile: keyfile danneggiato".into()),
     }
     Ok(())
@@ -343,9 +566,9 @@ pub fn crypto_unlock(
     password: String,
     state: tauri::State<'_, CryptoState>,
 ) -> Result<bool, String> {
-    match unwrap_master(&root, &password)? {
-        Some(master) => {
-            state.store(master);
+    match unwrap_all(&root, &password)? {
+        Some((keys, active)) => {
+            state.store(keys, active);
             Ok(true)
         }
         None => Ok(false),
@@ -365,10 +588,40 @@ pub fn crypto_change_password(
     state: tauri::State<'_, CryptoState>,
 ) -> Result<(), String> {
     rewrap(&root, &old_password, &new_password)?;
-    match unwrap_master(&root, &new_password)? {
-        Some(master) => state.store(master),
+    match unwrap_all(&root, &new_password)? {
+        Some((keys, active)) => state.store(keys, active),
         None => return Err("Password cambiata ma il keyfile non si riapre".into()),
     }
+    Ok(())
+}
+
+/// Aggiunge una master key e la rende attiva. Le note già cifrate **non
+/// vengono toccate**: restano leggibili con la chiave precedente, che resta nel
+/// keyfile. Serve quando si sospetta che una chiave sia stata esposta.
+#[tauri::command]
+pub fn crypto_rotate_key(
+    root: String,
+    password: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<(), String> {
+    rotate_key(&root, &password)?;
+    match unwrap_all(&root, &password)? {
+        Some((keys, active)) => state.store(keys, active),
+        None => return Err("Chiave ruotata ma il keyfile non si riapre".into()),
+    }
+    Ok(())
+}
+
+/// Salva una copia del keyfile altrove. Il keyfile è oggi un punto singolo di
+/// rottura: se si corrompe, le note cifrate sono perse anche sapendo la
+/// password. La copia va protetta quanto il vault.
+#[tauri::command]
+pub fn crypto_export_keyfile(root: String, dest: String) -> Result<(), String> {
+    let src = keyfile_path(&root);
+    if !src.exists() {
+        return Err("Questo vault non ha la cifratura attiva".into());
+    }
+    fs::copy(&src, &dest).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -628,6 +881,90 @@ mod tests {
             text,
             "dopo il cambio password la nota non si legge più"
         );
+    }
+
+    // ---- Più chiavi e rotazione ----
+
+    #[test]
+    fn rotating_the_key_leaves_the_old_notes_readable() {
+        // È tutto il punto del multi-chiave: si cambia la chiave con cui si
+        // cifra da adesso in poi, senza ricifrare niente di ciò che c'è già.
+        let dir = tempdir("rotazione");
+        let root = dir.to_string_lossy().to_string();
+        init_keyfile(&root, "pw").unwrap();
+
+        let vecchia = key_of(&root, "pw");
+        let testo = tricky_content();
+        let nota_prima = encrypt_text(&vecchia, &testo).unwrap();
+
+        let nuovo_id = rotate_key(&root, "pw").unwrap();
+
+        let (keys, active) = unwrap_all(&root, "pw").unwrap().unwrap();
+        assert_eq!(active, nuovo_id, "la chiave nuova non è quella attiva");
+        assert_eq!(keys.len(), 2, "la chiave vecchia è stata buttata via");
+
+        let set: KeySet = {
+            let mut v = vec![keys.get(&active).unwrap().clone()];
+            v.extend(keys.iter().filter(|(k, _)| **k != active).map(|(_, k)| k.clone()));
+            v
+        };
+        assert_eq!(
+            decrypt_any(&set, &nota_prima).unwrap(),
+            testo,
+            "dopo la rotazione le note vecchie non si leggono più"
+        );
+
+        // E la chiave attiva è davvero diversa da prima.
+        assert_ne!(*keys.get(&active).unwrap().as_ref(), vecchia);
+    }
+
+    #[test]
+    fn notes_survive_a_password_change_after_a_rotation() {
+        // Il cambio password deve riavvolgere *tutte* le chiavi, non solo
+        // l'attiva: altrimenti le note pre-rotazione diventano illeggibili.
+        let dir = tempdir("rotazione e password");
+        let root = dir.to_string_lossy().to_string();
+        init_keyfile(&root, "prima").unwrap();
+        let vecchia = key_of(&root, "prima");
+        let nota = encrypt_text(&vecchia, "roba di prima").unwrap();
+
+        rotate_key(&root, "prima").unwrap();
+        rewrap(&root, "prima", "dopo").unwrap();
+
+        let (keys, active) = unwrap_all(&root, "dopo").unwrap().unwrap();
+        assert_eq!(keys.len(), 2, "una chiave si è persa nel cambio password");
+        let set: KeySet = {
+            let mut v = vec![keys.get(&active).unwrap().clone()];
+            v.extend(keys.iter().filter(|(k, _)| **k != active).map(|(_, k)| k.clone()));
+            v
+        };
+        assert_eq!(decrypt_any(&set, &nota).unwrap(), "roba di prima");
+    }
+
+    #[test]
+    fn a_v1_keyfile_is_migrated_and_keeps_working() {
+        // Il keyfile del fixture è v1: deve aprirsi, ricevere l'id
+        // convenzionale, e la sua nota deve restare leggibile.
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let root = dir.to_string_lossy().to_string();
+        let (keys, active) = unwrap_all(&root, "password-del-fixture").unwrap().unwrap();
+        assert_eq!(keys.len(), 1);
+        assert_eq!(active, LEGACY_KEY_ID, "la chiave v1 non ha l'id convenzionale");
+
+        let bytes = fs::read(dir.join("nota-v1.bin")).unwrap();
+        let set: KeySet = vec![keys.get(&active).unwrap().clone()];
+        assert_eq!(decrypt_any(&set, &bytes).unwrap(), fixture_plaintext());
+    }
+
+    #[test]
+    fn decrypt_any_gives_up_cleanly_when_no_key_fits() {
+        let sealed = encrypt_text(&[1u8; KEY_LEN], "roba").unwrap();
+        let sbagliate: KeySet = vec![
+            Zeroizing::new([2u8; KEY_LEN]),
+            Zeroizing::new([3u8; KEY_LEN]),
+        ];
+        assert!(decrypt_any(&sbagliate, &sealed).is_err());
+        assert!(decrypt_any(&Vec::new(), &sealed).is_err(), "vault bloccato");
     }
 
     #[test]

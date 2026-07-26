@@ -61,6 +61,8 @@ pub fn run() {
             crypto::crypto_unlock,
             crypto::crypto_lock,
             crypto::crypto_change_password,
+            crypto::crypto_rotate_key,
+            crypto::crypto_export_keyfile,
             crypto::crypto_note_encrypted,
             crypto::crypto_encrypt_note,
             crypto::crypto_decrypt_note,

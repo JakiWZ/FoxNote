@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use walkdir::WalkDir;
 
-use crate::crypto::{self, CryptoState, KEY_LEN};
+use crate::crypto::{self, CryptoState, KeySet, KEY_LEN};
 
 /// Read a note as text, transparently decrypting it when it is an encrypted
 /// note and the vault is unlocked. Returns the text plus whether it was
@@ -15,13 +15,13 @@ use crate::crypto::{self, CryptoState, KEY_LEN};
 /// `None` means "cannot be read as text here": a binary file, or an encrypted
 /// note while the vault is locked. The vault-wide scans below simply skip
 /// those, which is why search and tags cover encrypted notes only when unlocked.
-fn read_note(path: &Path, key: Option<&[u8; KEY_LEN]>) -> Option<(String, NoteState)> {
+fn read_note(path: &Path, keys: &KeySet) -> Option<(String, NoteState)> {
     let bytes = fs::read(path).ok()?;
     if crypto::is_encrypted(&bytes) {
         // Le buste di versione sconosciuta non si decifrano: `decrypt_text`
         // fallisce e la nota viene saltata, che è quello che vogliamo.
-        return key
-            .and_then(|k| crypto::decrypt_text(k, &bytes).ok())
+        return crypto::decrypt_any(keys, &bytes)
+            .ok()
             .map(|t| (t, NoteState::Encrypted));
     }
     String::from_utf8(bytes).ok().map(|t| (t, NoteState::Plain))
@@ -56,18 +56,16 @@ fn note_state(path: &Path) -> NoteState {
 /// E una busta di versione sconosciuta non va riscritta **affatto** — nemmeno
 /// ricifrandola nel formato che conosciamo, perché il contenuto originale
 /// andrebbe perso lo stesso. Meglio rifiutare il salvataggio e dirlo.
-fn write_note(
-    path: &Path,
-    text: &str,
-    state: NoteState,
-    key: Option<&[u8; KEY_LEN]>,
-) -> Result<(), String> {
+fn write_note(path: &Path, text: &str, state: NoteState, keys: &KeySet) -> Result<(), String> {
     match state {
         NoteState::UnknownVersion => Err("Questa nota è stata scritta da una versione più \
              recente di FoxNote: aggiorna l'app invece di sovrascriverla."
             .into()),
         NoteState::Encrypted => {
-            let key = key.ok_or("Il vault è bloccato: la nota cifrata non può essere salvata")?;
+            // La prima è l'attiva: si cifra sempre con quella.
+            let key = keys
+                .first()
+                .ok_or("Il vault è bloccato: la nota cifrata non può essere salvata")?;
             let sealed = crypto::encrypt_text(key, text)?;
             write_atomic(path, &sealed)
         }
@@ -201,14 +199,14 @@ pub fn list_dir(path: String) -> Result<Vec<FileNode>, String> {
 /// `.md` name and this returns its plain text.
 #[tauri::command]
 pub fn read_file(path: String, state: tauri::State<'_, CryptoState>) -> Result<String, String> {
-    read_file_keyed(&path, state.key().as_deref())
+    read_file_keyed(&path, &state.keys())
 }
 
-fn read_file_keyed(path: &str, key: Option<&[u8; KEY_LEN]>) -> Result<String, String> {
+fn read_file_keyed(path: &str, keys: &KeySet) -> Result<String, String> {
     reject_traversal(path)?;
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     if crypto::is_encrypted(&bytes) {
-        let key = key.ok_or("Nota cifrata: sblocca il vault per aprirla")?;
+        let key = keys.first().ok_or("Nota cifrata: sblocca il vault per aprirla")?;
         return crypto::decrypt_text(key, &bytes);
     }
     String::from_utf8(bytes).map_err(|e| e.to_string())
@@ -224,17 +222,17 @@ pub fn write_file(
     content: String,
     state: tauri::State<'_, CryptoState>,
 ) -> Result<(), String> {
-    write_file_keyed(&path, &content, state.key().as_deref())
+    write_file_keyed(&path, &content, &state.keys())
 }
 
-fn write_file_keyed(path: &str, content: &str, key: Option<&[u8; KEY_LEN]>) -> Result<(), String> {
+fn write_file_keyed(path: &str, content: &str, keys: &KeySet) -> Result<(), String> {
     reject_traversal(path)?;
     safe_name(Path::new(path).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
     let p = Path::new(path);
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    write_note(p, content, note_state(p), key)
+    write_note(p, content, note_state(p), keys)
 }
 
 #[tauri::command]
@@ -324,13 +322,13 @@ pub fn search_vault(
 ) -> Result<Vec<SearchHit>, String> {
     // Encrypted notes are searchable only while the vault is unlocked — that is
     // the cost of encryption, stated as such in the settings screen.
-    search_vault_keyed(&root, &query, state.key().as_deref())
+    search_vault_keyed(&root, &query, &state.keys())
 }
 
 fn search_vault_keyed(
     root: &str,
     query: &str,
-    key: Option<&[u8; KEY_LEN]>,
+    keys: &KeySet,
 ) -> Result<Vec<SearchHit>, String> {
     let query_lc = query.to_lowercase();
     if query_lc.trim().is_empty() {
@@ -345,7 +343,7 @@ fn search_vault_keyed(
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
-        if let Some((content, _)) = read_note(path, key) {
+        if let Some((content, _)) = read_note(path, keys) {
             for (i, line) in content.lines().enumerate() {
                 if line.to_lowercase().contains(&query_lc) {
                     hits.push(SearchHit {
@@ -371,12 +369,12 @@ pub fn collect_tags(
     root: String,
     state: tauri::State<'_, CryptoState>,
 ) -> Result<Vec<(String, usize)>, String> {
-    collect_tags_keyed(&root, state.key().as_deref())
+    collect_tags_keyed(&root, &state.keys())
 }
 
 fn collect_tags_keyed(
     root: &str,
-    key: Option<&[u8; KEY_LEN]>,
+    keys: &KeySet,
 ) -> Result<Vec<(String, usize)>, String> {
     use std::collections::HashMap;
     let re = regex::Regex::new(r"(?:^|\s)#([A-Za-z0-9_][\w/-]*)").map_err(|e| e.to_string())?;
@@ -389,7 +387,7 @@ fn collect_tags_keyed(
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
-        if let Some((content, _)) = read_note(path, key) {
+        if let Some((content, _)) = read_note(path, keys) {
             for line in content.lines() {
                 // Skip Markdown ATX headings ("# Title").
                 if line.trim_start().starts_with("# ") {
@@ -416,14 +414,14 @@ pub fn rename_note(
     new_name: String,
     state: tauri::State<'_, CryptoState>,
 ) -> Result<String, String> {
-    rename_note_keyed(&root, &from, &new_name, state.key().as_deref())
+    rename_note_keyed(&root, &from, &new_name, &state.keys())
 }
 
 fn rename_note_keyed(
     root: &str,
     from: &str,
     new_name: &str,
-    key: Option<&[u8; KEY_LEN]>,
+    keys: &KeySet,
 ) -> Result<String, String> {
     safe_name(new_name.trim_end_matches(".md"))?;
     let from_path = Path::new(&from);
@@ -455,10 +453,10 @@ fn rename_note_keyed(
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
-        if let Some((content, state)) = read_note(path, key) {
+        if let Some((content, state)) = read_note(path, keys) {
             let replaced = re.replace_all(&content, format!("${{1}}{new_stem}${{2}}"));
             if replaced != content {
-                let _ = write_note(path, replaced.as_ref(), state, key);
+                let _ = write_note(path, replaced.as_ref(), state, keys);
             }
         }
     }
@@ -474,14 +472,14 @@ pub fn rename_file(
     new_name: String,
     state: tauri::State<'_, CryptoState>,
 ) -> Result<String, String> {
-    rename_file_keyed(&root, &from, &new_name, state.key().as_deref())
+    rename_file_keyed(&root, &from, &new_name, &state.keys())
 }
 
 fn rename_file_keyed(
     root: &str,
     from: &str,
     new_name: &str,
-    key: Option<&[u8; KEY_LEN]>,
+    keys: &KeySet,
 ) -> Result<String, String> {
     safe_name(new_name)?;
     let from_path = Path::new(&from);
@@ -504,11 +502,11 @@ fn rename_file_keyed(
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
-        if let Some((content, state)) = read_note(path, key) {
+        if let Some((content, state)) = read_note(path, keys) {
             let step1 = embed_re.replace_all(&content, format!("${{1}}{new_name}${{2}}"));
             let step2 = md_re.replace_all(&step1, format!("${{1}}${{2}}{new_name}${{3}}"));
             if step2 != content {
-                let _ = write_note(path, step2.as_ref(), state, key);
+                let _ = write_note(path, step2.as_ref(), state, keys);
             }
         }
     }
@@ -638,14 +636,14 @@ pub fn unlinked_mentions(
     exclude: String,
     state: tauri::State<'_, CryptoState>,
 ) -> Result<Vec<SearchHit>, String> {
-    unlinked_mentions_keyed(&root, &name, &exclude, state.key().as_deref())
+    unlinked_mentions_keyed(&root, &name, &exclude, &state.keys())
 }
 
 fn unlinked_mentions_keyed(
     root: &str,
     name: &str,
     exclude: &str,
-    key: Option<&[u8; KEY_LEN]>,
+    keys: &KeySet,
 ) -> Result<Vec<SearchHit>, String> {
     let word_re = regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(&name))).map_err(|e| e.to_string())?;
     let link_re = regex::Regex::new(&format!(r"(?i)\[\[[^\]]*{}[^\]]*\]\]", regex::escape(&name))).map_err(|e| e.to_string())?;
@@ -655,7 +653,7 @@ fn unlinked_mentions_keyed(
         if path.to_string_lossy() == exclude { continue; }
         if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) { continue; }
         if path.extension().and_then(|e| e.to_str()) != Some("md") { continue; }
-        if let Some((content, _)) = read_note(path, key) {
+        if let Some((content, _)) = read_note(path, keys) {
             for (i, line) in content.lines().enumerate() {
                 if word_re.is_match(line) && !link_re.is_match(line) {
                     hits.push(SearchHit {
@@ -793,8 +791,8 @@ mod tests {
         let file = sub.join("nota con spazi.md");
         let content = tricky_content();
 
-        write_file_keyed(&file.to_string_lossy(), &content, None).unwrap();
-        let back = read_file_keyed(&file.to_string_lossy(), None).unwrap();
+        write_file_keyed(&file.to_string_lossy(), &content, &no_keys()).unwrap();
+        let back = read_file_keyed(&file.to_string_lossy(), &no_keys()).unwrap();
         assert_eq!(back, content, "il contenuto è cambiato durante il giro");
     }
 
@@ -809,7 +807,7 @@ mod tests {
             &dir.to_string_lossy(),
             &file.to_string_lossy(),
             "nuovo nome",
-            None,
+            &no_keys(),
         )
         .unwrap();
 
@@ -863,7 +861,7 @@ mod tests {
         let keep = dir.join("intatta.md");
         fs::write(&keep, "non toccarmi").unwrap();
 
-        write_file_keyed(&dir.join("nuova.md").to_string_lossy(), "contenuto", None).unwrap();
+        write_file_keyed(&dir.join("nuova.md").to_string_lossy(), "contenuto", &no_keys()).unwrap();
 
         assert_eq!(fs::read_to_string(&keep).unwrap(), "non toccarmi");
     }
@@ -882,6 +880,16 @@ mod tests {
 
     const TEST_KEY: [u8; KEY_LEN] = [42u8; KEY_LEN];
 
+    /// Vault sbloccato, con la sola chiave di prova.
+    fn test_keys() -> KeySet {
+        vec![zeroize::Zeroizing::new(TEST_KEY)]
+    }
+
+    /// Vault bloccato: nessuna chiave in sessione.
+    fn no_keys() -> KeySet {
+        Vec::new()
+    }
+
     /// Scrive una nota già cifrata su disco.
     fn write_encrypted(path: &Path, text: &str) {
         fs::write(path, crypto::encrypt_text(&TEST_KEY, text).unwrap()).unwrap();
@@ -894,7 +902,7 @@ mod tests {
         let content = tricky_content();
         write_encrypted(&file, &content);
 
-        let back = read_file_keyed(&file.to_string_lossy(), Some(&TEST_KEY)).unwrap();
+        let back = read_file_keyed(&file.to_string_lossy(), &test_keys()).unwrap();
         assert_eq!(back, content, "il contenuto è cambiato durante il giro");
     }
 
@@ -906,7 +914,7 @@ mod tests {
         let file = dir.join("segreta.md");
         write_encrypted(&file, "prima versione");
 
-        write_file_keyed(&file.to_string_lossy(), "seconda versione", Some(&TEST_KEY)).unwrap();
+        write_file_keyed(&file.to_string_lossy(), "seconda versione", &test_keys()).unwrap();
 
         let raw = fs::read(&file).unwrap();
         assert!(crypto::is_encrypted(&raw), "la nota è tornata in chiaro");
@@ -915,7 +923,7 @@ mod tests {
             "il testo in chiaro si legge nel file"
         );
         assert_eq!(
-            read_file_keyed(&file.to_string_lossy(), Some(&TEST_KEY)).unwrap(),
+            read_file_keyed(&file.to_string_lossy(), &test_keys()).unwrap(),
             "seconda versione"
         );
     }
@@ -924,7 +932,7 @@ mod tests {
     fn a_plain_note_stays_plain() {
         let dir = tempdir("plain_stays_plain");
         let file = dir.join("normale.md");
-        write_file_keyed(&file.to_string_lossy(), "testo normale", Some(&TEST_KEY)).unwrap();
+        write_file_keyed(&file.to_string_lossy(), "testo normale", &test_keys()).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "testo normale");
     }
 
@@ -934,7 +942,7 @@ mod tests {
         let file = dir.join("segreta.md");
         write_encrypted(&file, "parola segreta");
 
-        let err = read_file_keyed(&file.to_string_lossy(), None).unwrap_err();
+        let err = read_file_keyed(&file.to_string_lossy(), &no_keys()).unwrap_err();
         assert!(
             !err.contains("parola"),
             "l'errore lascia trapelare il contenuto: {err}"
@@ -947,7 +955,7 @@ mod tests {
     fn writing_never_leaves_a_temporary_file_behind() {
         let dir = tempdir("atomica_pulizia");
         let file = dir.join("nota.md");
-        write_file_keyed(&file.to_string_lossy(), "contenuto", None).unwrap();
+        write_file_keyed(&file.to_string_lossy(), "contenuto", &no_keys()).unwrap();
 
         let residui: Vec<_> = fs::read_dir(&dir)
             .unwrap()
@@ -978,7 +986,7 @@ mod tests {
         assert_eq!(albero.len(), 1, "il temporaneo compare nell'albero");
         assert_eq!(albero[0].name, "vera.md");
         assert_eq!(
-            search_vault_keyed(&root, "girasole", None).unwrap().len(),
+            search_vault_keyed(&root, "girasole", &no_keys()).unwrap().len(),
             1,
             "la ricerca legge dentro il temporaneo"
         );
@@ -1025,11 +1033,11 @@ mod tests {
         fs::write(&file, futura).unwrap();
 
         // Leggerla fallisce, ma con un messaggio che dice cosa fare.
-        let err = read_file_keyed(&file.to_string_lossy(), Some(&TEST_KEY)).unwrap_err();
+        let err = read_file_keyed(&file.to_string_lossy(), &test_keys()).unwrap_err();
         assert!(err.contains("più recente"), "errore poco chiaro: {err}");
 
         // E soprattutto: salvarci sopra non la butta via.
-        let _ = write_file_keyed(&file.to_string_lossy(), "testo qualunque", Some(&TEST_KEY));
+        let _ = write_file_keyed(&file.to_string_lossy(), "testo qualunque", &test_keys());
         assert_eq!(
             fs::read(&file).unwrap(),
             futura,
@@ -1046,7 +1054,7 @@ mod tests {
         write_encrypted(&file, "contenuto originale");
         let before = fs::read(&file).unwrap();
 
-        assert!(write_file_keyed(&file.to_string_lossy(), "sovrascrittura", None).is_err());
+        assert!(write_file_keyed(&file.to_string_lossy(), "sovrascrittura", &no_keys()).is_err());
         assert_eq!(fs::read(&file).unwrap(), before, "la nota è stata alterata");
     }
 
@@ -1057,14 +1065,14 @@ mod tests {
         fs::write(dir.join("chiara.md"), "nessun ago qui, ma #pubblico\n").unwrap();
         let root = dir.to_string_lossy().to_string();
 
-        let locked = search_vault_keyed(&root, "ago nel pagliaio", None).unwrap();
+        let locked = search_vault_keyed(&root, "ago nel pagliaio", &no_keys()).unwrap();
         assert!(locked.is_empty(), "la ricerca legge le note cifrate da bloccata");
-        let unlocked = search_vault_keyed(&root, "ago nel pagliaio", Some(&TEST_KEY)).unwrap();
+        let unlocked = search_vault_keyed(&root, "ago nel pagliaio", &test_keys()).unwrap();
         assert_eq!(unlocked.len(), 1, "la ricerca non trova la nota cifrata da sbloccata");
 
-        let tags_locked = collect_tags_keyed(&root, None).unwrap();
+        let tags_locked = collect_tags_keyed(&root, &no_keys()).unwrap();
         assert!(!tags_locked.iter().any(|(t, _)| t == "riservato"));
-        let tags_unlocked = collect_tags_keyed(&root, Some(&TEST_KEY)).unwrap();
+        let tags_unlocked = collect_tags_keyed(&root, &test_keys()).unwrap();
         assert!(tags_unlocked.iter().any(|(t, _)| t == "riservato"));
         // La nota in chiaro si vede in entrambi i casi.
         assert!(tags_locked.iter().any(|(t, _)| t == "pubblico"));
@@ -1084,7 +1092,7 @@ mod tests {
             &dir.to_string_lossy(),
             &target.to_string_lossy(),
             "nuovo bersaglio",
-            Some(&TEST_KEY),
+            &test_keys(),
         )
         .unwrap();
 
@@ -1110,7 +1118,7 @@ mod tests {
             &dir.to_string_lossy(),
             &target.to_string_lossy(),
             "nuovo bersaglio",
-            None,
+            &no_keys(),
         )
         .unwrap();
 
@@ -1126,7 +1134,7 @@ mod tests {
             &dir.to_string_lossy(),
             &file.to_string_lossy(),
             "../fuori",
-            None,
+            &no_keys(),
         )
         .is_err());
         assert!(file.exists(), "la nota originale è sparita");

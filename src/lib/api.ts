@@ -115,6 +115,8 @@ export const savePastedImage = (
 export interface CryptoStatus {
   has_keyfile: boolean;
   unlocked: boolean;
+  /** Quante master key contiene il vault: >1 dopo una rotazione. */
+  key_count: number;
 }
 export const cryptoStatus = (root: string) =>
   invoke<CryptoStatus>("crypto_status", { root });
@@ -130,6 +132,12 @@ export const cryptoChangePassword = (
   oldPassword: string,
   newPassword: string
 ) => invoke<void>("crypto_change_password", { root, oldPassword, newPassword });
+/** Aggiunge una chiave e la rende attiva. Le note esistenti non si toccano. */
+export const cryptoRotateKey = (root: string, password: string) =>
+  invoke<void>("crypto_rotate_key", { root, password });
+/** Copia il keyfile altrove: è un punto singolo di rottura, va avuto in doppio. */
+export const cryptoExportKeyfile = (root: string, dest: string) =>
+  invoke<void>("crypto_export_keyfile", { root, dest });
 export const cryptoNoteEncrypted = (path: string) =>
   invoke<boolean>("crypto_note_encrypted", { path });
 export const cryptoEncryptNote = (root: string, path: string) =>
