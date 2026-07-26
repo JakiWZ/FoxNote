@@ -1,9 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import Icon from "./Icon";
+
+export interface Command {
+  id: string;
+  label: string;
+  hint?: string;
+  run: () => void;
+}
 
 interface Props {
   files: [string, string][]; // [name, path]
   onPick: (path: string) => void;
   onClose: () => void;
+  commands?: Command[];
+  // Start directly in command mode (">") — used by the ⌘⇧P shortcut.
+  commandMode?: boolean;
+  // Recently opened note paths, shown first when the query is empty.
+  recent?: string[];
 }
 
 // Simple fuzzy subsequence match with a score (lower = better).
@@ -25,29 +38,74 @@ function fuzzy(query: string, text: string): number | null {
   return score;
 }
 
-// ⌘P quick-switcher: fuzzy-open any note by name.
-export default function CommandPalette({ files, onPick, onClose }: Props) {
-  const [query, setQuery] = useState("");
+// ⌘P quick-switcher (notes) + ⌘⇧P command palette (type ">").
+export default function CommandPalette({
+  files,
+  onPick,
+  onClose,
+  commands = [],
+  commandMode = false,
+  recent = [],
+}: Props) {
+  const [query, setQuery] = useState(commandMode ? ">" : "");
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => inputRef.current?.focus(), []);
+  useEffect(() => {
+    inputRef.current?.focus();
+    // put the caret after the leading ">"
+    const el = inputRef.current;
+    if (el && commandMode) el.setSelectionRange(1, 1);
+  }, [commandMode]);
 
-  const results = useMemo(() => {
+  const isCmd = query.startsWith(">");
+
+  const cmdResults = useMemo(() => {
+    if (!isCmd) return [] as Command[];
+    const term = query.slice(1).trim();
+    return commands
+      .map((c) => ({ c, score: fuzzy(term, c.label) }))
+      .filter((r) => r.score !== null)
+      .sort((a, b) => (a.score! - b.score!) || a.c.label.localeCompare(b.c.label))
+      .map((r) => r.c)
+      .slice(0, 50);
+  }, [isCmd, query, commands]);
+
+  const fileResults = useMemo(() => {
+    if (isCmd) return [];
+    if (!query.trim() && recent.length) {
+      // No query: surface recently-opened notes first.
+      return recent
+        .map((path) => ({
+          name: path.split("/").pop()!.replace(/\.md$/, ""),
+          path,
+        }))
+        .filter((r) => files.some(([, p]) => p === r.path));
+    }
     return files
       .map(([name, path]) => ({ name, path, score: fuzzy(query, name) }))
       .filter((r) => r.score !== null)
       .sort((a, b) => (a.score! - b.score!) || a.name.localeCompare(b.name))
       .slice(0, 50);
-  }, [files, query]);
+  }, [files, query, isCmd, recent]);
+
+  const count = isCmd ? cmdResults.length : fileResults.length;
 
   useEffect(() => setSel(0), [query]);
 
   const choose = (i: number) => {
-    const r = results[i];
-    if (r) {
-      onPick(r.path);
-      onClose();
+    if (isCmd) {
+      const c = cmdResults[i];
+      if (c) {
+        onClose();
+        c.run();
+      }
+    } else {
+      const r = fileResults[i];
+      if (r) {
+        onPick(r.path);
+        onClose();
+      }
     }
   };
 
@@ -80,12 +138,12 @@ export default function CommandPalette({ files, onPick, onClose }: Props) {
         <input
           ref={inputRef}
           value={query}
-          placeholder="Apri nota…"
+          placeholder="Apri nota…  ( > per i comandi )"
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") {
               e.preventDefault();
-              setSel((s) => Math.min(s + 1, results.length - 1));
+              setSel((s) => Math.min(s + 1, count - 1));
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               setSel((s) => Math.max(s - 1, 0));
@@ -109,24 +167,47 @@ export default function CommandPalette({ files, onPick, onClose }: Props) {
           }}
         />
         <div style={{ maxHeight: "50vh", overflowY: "auto" }}>
-          {results.map((r, i) => (
-            <div
-              key={r.path}
-              className={"search-hit" + (i === sel ? " active-row" : "")}
-              style={{
-                background: i === sel ? "var(--bg-active)" : undefined,
-                padding: "8px 16px",
-                cursor: "pointer",
-              }}
-              onMouseEnter={() => setSel(i)}
-              onClick={() => choose(i)}
-            >
-              <div style={{ color: "var(--text)" }}>{r.name}</div>
-              <div className="snippet">{r.path}</div>
+          {isCmd
+            ? cmdResults.map((c, i) => (
+                <div
+                  key={c.id}
+                  className={"search-hit" + (i === sel ? " active-row" : "")}
+                  style={{
+                    background: i === sel ? "var(--bg-active)" : undefined,
+                    padding: "8px 16px",
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                  onMouseEnter={() => setSel(i)}
+                  onClick={() => choose(i)}
+                >
+                  <Icon name="command" size={13} />
+                  <div style={{ color: "var(--text)", flex: 1 }}>{c.label}</div>
+                  {c.hint && <div className="snippet">{c.hint}</div>}
+                </div>
+              ))
+            : fileResults.map((r, i) => (
+                <div
+                  key={r.path}
+                  className={"search-hit" + (i === sel ? " active-row" : "")}
+                  style={{
+                    background: i === sel ? "var(--bg-active)" : undefined,
+                    padding: "8px 16px",
+                    cursor: "pointer",
+                  }}
+                  onMouseEnter={() => setSel(i)}
+                  onClick={() => choose(i)}
+                >
+                  <div style={{ color: "var(--text)" }}>{r.name}</div>
+                  <div className="snippet">{r.path}</div>
+                </div>
+              ))}
+          {count === 0 && (
+            <div className="tree-empty">
+              {isCmd ? "Nessun comando" : "Nessuna nota"}
             </div>
-          ))}
-          {results.length === 0 && (
-            <div className="tree-empty">Nessuna nota</div>
           )}
         </div>
       </div>

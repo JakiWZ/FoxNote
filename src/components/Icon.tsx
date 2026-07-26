@@ -31,6 +31,15 @@ export type IconName =
   | "arrowLeft"
   | "arrowRight"
   | "pin"
+  | "more"
+  | "branch"
+  | "download"
+  | "code"
+  | "highlight"
+  | "quote"
+  | "task"
+  | "undo"
+  | "redo"
   | "settings";
 
 const paths: Record<IconName, JSX.Element> = {
@@ -111,11 +120,31 @@ const paths: Record<IconName, JSX.Element> = {
   arrowLeft: <path d="M19 12H5M12 19l-7-7 7-7" />,
   arrowRight: <path d="M5 12h14M12 5l7 7-7 7" />,
   pin: <path d="M12 17v5M9 10.8V4h6v6.8l2 3.2H7l2-3.2Z" />,
-  settings: (
+  more: <path d="M5 12h.01M12 12h.01M19 12h.01" />,
+  branch: (
     <>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.82 1.17V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 8 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15H4a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 6 9.4l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 11 4.6V4a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.4 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 11H20a2 2 0 1 1 0 4h-.09Z" />
+      <circle cx="6" cy="6" r="2.5" />
+      <circle cx="6" cy="18" r="2.5" />
+      <circle cx="18" cy="8" r="2.5" />
+      <path d="M6 8.5v7M8.5 6H14a4 4 0 0 1 4 4v.5" />
     </>
+  ),
+  download: <path d="M12 4v11M8 11l4 4 4-4M5 20h14" />,
+  code: <path d="m8 8-4 4 4 4M16 8l4 4-4 4" />,
+  highlight: <path d="M4 20h16M6 15l7-7 4 4-7 7H6v-4Z" />,
+  // Blockquote: a vertical rule with indented text lines.
+  quote: <path d="M5 5v14M10 8h9M10 12h9M10 16h6" />,
+  task: (
+    <>
+      <rect x="4" y="5" width="16" height="14" rx="2" />
+      <path d="m8 12 3 3 5-6" />
+    </>
+  ),
+  undo: <path d="M9 8H5V4M5.6 15a8 8 0 1 0 1.4-8.4L5 8" />,
+  redo: <path d="M15 8h4V4M18.4 15a8 8 0 1 1-1.4-8.4L19 8" />,
+  // Open-ended wrench at 45°: C-shaped jaw plus a straight handle.
+  settings: (
+    <path d="M15.4 4.6a4.5 4.5 0 0 0-5.9 5.9l-6 6a2 2 0 0 0 2.8 2.8l6-6a4.5 4.5 0 0 0 5.9-5.9l-2.7 2.7-2.8-2.8Z" />
   ),
 };
 

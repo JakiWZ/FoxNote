@@ -15,6 +15,53 @@ export interface SearchHit {
   text: string;
 }
 
+export const dirExists = (path: string) => invoke<boolean>("dir_exists", { path });
+
+// ---- Git (calls the system binary; credentials stay with git itself) ----
+export interface GitAvailability {
+  available: boolean;
+  version: string;
+  path: string;
+}
+export interface GitFile {
+  path: string;
+  staged: string;
+  unstaged: string;
+  untracked: boolean;
+  original: string | null;
+}
+export interface GitBranch {
+  name: string;
+  ahead: number;
+  behind: number;
+  upstream: string | null;
+}
+export interface GitCommit {
+  hash: string;
+  author: string;
+  date: string;
+  message: string;
+}
+
+export const gitAvailable = () => invoke<GitAvailability>("git_available");
+export const gitIsRepo = (root: string) => invoke<boolean>("git_is_repo", { root });
+export const gitStatus = (root: string) => invoke<GitFile[]>("git_status", { root });
+export const gitBranch = (root: string) => invoke<GitBranch>("git_branch", { root });
+export const gitStage = (root: string, paths: string[]) =>
+  invoke<void>("git_stage", { root, paths });
+export const gitUnstage = (root: string, paths: string[]) =>
+  invoke<void>("git_unstage", { root, paths });
+export const gitCommit = (root: string, message: string) =>
+  invoke<string>("git_commit", { root, message });
+export const gitPull = (root: string) => invoke<string>("git_pull", { root });
+export const gitPush = (root: string) => invoke<string>("git_push", { root });
+export const gitLog = (root: string, limit = 30) =>
+  invoke<GitCommit[]>("git_log", { root, limit });
+export const gitDiff = (root: string, path: string, staged: boolean) =>
+  invoke<string>("git_diff", { root, path, staged });
+export const gitInit = (root: string) => invoke<string>("git_init", { root });
+export const gitSetRemote = (root: string, url: string) =>
+  invoke<void>("git_set_remote", { root, url });
 export const listDir = (path: string) => invoke<FileNode[]>("list_dir", { path });
 export const readFile = (path: string) => invoke<string>("read_file", { path });
 export const writeFile = (path: string, content: string) =>
@@ -51,6 +98,12 @@ export const listMarkdownFiles = (root: string) =>
   invoke<[string, string][]>("list_markdown_files", { root });
 export const collectTags = (root: string) =>
   invoke<[string, number][]>("collect_tags", { root });
+export const savePastedImage = (
+  root: string,
+  dir: string,
+  ext: string,
+  dataBase64: string
+) => invoke<string>("save_pasted_image", { root, dir, ext, dataBase64 });
 
 // Terminal
 export const terminalCreate = (id: string, cols: number, rows: number, cwd?: string) =>

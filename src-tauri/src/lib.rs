@@ -1,3 +1,4 @@
+mod git;
 mod terminal;
 mod vault;
 mod watcher;
@@ -10,10 +11,26 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(TerminalManager::default())
         .manage(WatcherState::default())
         .invoke_handler(tauri::generate_handler![
+            // git
+            git::git_available,
+            git::git_is_repo,
+            git::git_status,
+            git::git_branch,
+            git::git_stage,
+            git::git_unstage,
+            git::git_commit,
+            git::git_pull,
+            git::git_push,
+            git::git_log,
+            git::git_diff,
+            git::git_init,
+            git::git_set_remote,
             // vault
+            vault::dir_exists,
             vault::list_dir,
             vault::read_file,
             vault::write_file,
@@ -32,6 +49,7 @@ pub fn run() {
             vault::search_vault,
             vault::list_markdown_files,
             vault::collect_tags,
+            vault::save_pasted_image,
             // watcher
             watcher::watch_vault,
             // terminal

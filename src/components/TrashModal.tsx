@@ -12,9 +12,17 @@ interface Props {
   vault: string;
   onChanged: () => void;
   onClose: () => void;
+  confirm: (msg: string) => Promise<boolean>;
+  notify: (msg: string) => void;
 }
 
-export default function TrashModal({ vault, onChanged, onClose }: Props) {
+export default function TrashModal({
+  vault,
+  onChanged,
+  onClose,
+  confirm,
+  notify,
+}: Props) {
   const [items, setItems] = useState<TrashEntry[]>([]);
 
   const refresh = () => listTrash(vault).then(setItems);
@@ -29,14 +37,18 @@ export default function TrashModal({ vault, onChanged, onClose }: Props) {
       await refresh();
       onChanged();
     } catch (e) {
-      alert(String(e));
+      notify(String(e));
     }
   };
 
   const doDelete = async (name: string) => {
-    if (!confirm(`Eliminare definitivamente "${name}"?`)) return;
-    await deleteTrashItem(vault, name);
-    await refresh();
+    if (!(await confirm(`Eliminare definitivamente "${name}"?`))) return;
+    try {
+      await deleteTrashItem(vault, name);
+      await refresh();
+    } catch (e) {
+      notify(String(e));
+    }
   };
 
   return (
@@ -70,9 +82,13 @@ export default function TrashModal({ vault, onChanged, onClose }: Props) {
             <button
               className="btn-danger"
               onClick={async () => {
-                if (confirm("Svuotare il cestino definitivamente?")) {
-                  await emptyTrash(vault);
-                  await refresh();
+                if (await confirm("Svuotare il cestino definitivamente?")) {
+                  try {
+                    await emptyTrash(vault);
+                    await refresh();
+                  } catch (e) {
+                    notify(String(e));
+                  }
                 }
               }}
             >

@@ -48,6 +48,13 @@ fn build_tree(dir: &Path) -> Vec<FileNode> {
     nodes
 }
 
+/// True when the path is an existing directory. Used by the startup picker so a
+/// vault on a moved folder or an unplugged drive doesn't open into a broken state.
+#[tauri::command]
+pub fn dir_exists(path: String) -> bool {
+    PathBuf::from(&path).is_dir()
+}
+
 #[tauri::command]
 pub fn list_dir(path: String) -> Result<Vec<FileNode>, String> {
     let dir = PathBuf::from(&path);
@@ -64,6 +71,8 @@ pub fn read_file(path: String) -> Result<String, String> {
 
 #[tauri::command]
 pub fn write_file(path: String, content: String) -> Result<(), String> {
+    reject_traversal(&path)?;
+    safe_name(Path::new(&path).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
     if let Some(parent) = Path::new(&path).parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -72,6 +81,8 @@ pub fn write_file(path: String, content: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn create_file(path: String) -> Result<(), String> {
+    reject_traversal(&path)?;
+    safe_name(Path::new(&path).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
     if Path::new(&path).exists() {
         return Err("File already exists".into());
     }
@@ -83,11 +94,14 @@ pub fn create_file(path: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn create_folder(path: String) -> Result<(), String> {
+    reject_traversal(&path)?;
+    safe_name(Path::new(&path).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
     fs::create_dir_all(&path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn rename_path(from: String, to: String) -> Result<(), String> {
+    safe_name(Path::new(&to).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
     if Path::new(&to).exists() {
         return Err("Target already exists".into());
     }
@@ -99,6 +113,7 @@ pub fn rename_path(from: String, to: String) -> Result<(), String> {
 #[tauri::command]
 pub fn delete_path(root: String, path: String) -> Result<(), String> {
     let p = Path::new(&path);
+    assert_within(Path::new(&root), p)?;
     let trash = Path::new(&root).join(".trash");
     fs::create_dir_all(&trash).map_err(|e| e.to_string())?;
 
@@ -111,6 +126,27 @@ pub fn delete_path(root: String, path: String) -> Result<(), String> {
         n += 1;
     }
     fs::rename(p, &dest).map_err(|e| e.to_string())
+}
+
+/// Save a pasted/dropped image (base64-encoded bytes) into the vault next to
+/// the note that received the paste. Returns the relative filename to embed.
+#[tauri::command]
+pub fn save_pasted_image(root: String, dir: String, ext: String, data_base64: String) -> Result<String, String> {
+    use base64::Engine;
+    let ext = if ext.is_empty() { "png".to_string() } else { ext };
+    safe_name(&format!("x.{ext}"))?;
+    assert_within(Path::new(&root), Path::new(&dir))?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data_base64)
+        .map_err(|e| e.to_string())?;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_millis();
+    let name = format!("pasted-{ts}.{ext}");
+    let dest = Path::new(&dir).join(&name);
+    fs::write(&dest, bytes).map_err(|e| e.to_string())?;
+    Ok(name)
 }
 
 #[derive(Serialize)]
@@ -193,6 +229,7 @@ pub fn collect_tags(root: String) -> Result<Vec<(String, usize)>, String> {
 /// Returns the new full path.
 #[tauri::command]
 pub fn rename_note(root: String, from: String, new_name: String) -> Result<String, String> {
+    safe_name(new_name.trim_end_matches(".md"))?;
     let from_path = Path::new(&from);
     let old_stem = from_path
         .file_stem()
@@ -233,6 +270,7 @@ pub fn rename_note(root: String, from: String, new_name: String) -> Result<Strin
 /// and `](path)` references across the vault. Returns the new path.
 #[tauri::command]
 pub fn rename_file(root: String, from: String, new_name: String) -> Result<String, String> {
+    safe_name(&new_name)?;
     let from_path = Path::new(&from);
     let old_full = from_path.file_name().and_then(|s| s.to_str()).ok_or("Invalid name")?.to_string();
     let parent = from_path.parent().ok_or("No parent")?;
@@ -285,6 +323,19 @@ pub fn move_path(root: String, from: String, to_dir: String) -> Result<String, S
 }
 
 /// Reject names that could escape their intended directory.
+/// Reject any path with a `..` component. `safe_name` only inspects the final
+/// segment, so a path like "<vault>/../fuori.md" slipped through and created a
+/// file outside the vault; the write commands below use this as well.
+fn reject_traversal(path: &str) -> Result<(), String> {
+    if Path::new(path)
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("Percorso non valido".into());
+    }
+    Ok(())
+}
+
 fn safe_name(name: &str) -> Result<(), String> {
     if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
         return Err("Nome non valido".into());
@@ -409,4 +460,211 @@ pub fn list_markdown_files(root: String) -> Result<Vec<(String, String)>, String
         }
     }
     Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn tempdir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("foxnote_test_{name}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn safe_name_rejects_traversal() {
+        assert!(safe_name("../evil").is_err());
+        assert!(safe_name("a/b").is_err());
+        assert!(safe_name("a\\b").is_err());
+        assert!(safe_name("").is_err());
+        assert!(safe_name("normal-name.md").is_ok());
+    }
+
+    #[test]
+    fn assert_within_rejects_escape() {
+        let root = tempdir("assert_within");
+        let inside = root.join("note.md");
+        fs::write(&inside, "hi").unwrap();
+        assert!(assert_within(&root, &inside).is_ok());
+
+        let outside_dir = tempdir("assert_within_outside");
+        let outside = outside_dir.join("note.md");
+        fs::write(&outside, "hi").unwrap();
+        assert!(assert_within(&root, &outside).is_err());
+    }
+
+    #[test]
+    fn delete_path_rejects_outside_root() {
+        let root = tempdir("delete_outside_root");
+        let outside_dir = tempdir("delete_outside_target");
+        let outside_file = outside_dir.join("note.md");
+        fs::write(&outside_file, "hi").unwrap();
+        let res = delete_path(
+            root.to_string_lossy().to_string(),
+            outside_file.to_string_lossy().to_string(),
+        );
+        assert!(res.is_err());
+        assert!(outside_file.exists());
+    }
+
+    #[test]
+    fn restore_trash_rejects_bad_name() {
+        let root = tempdir("restore_bad_name");
+        let res = restore_trash(root.to_string_lossy().to_string(), "../evil".to_string());
+        assert!(res.is_err());
+    }
+
+    #[test]
+    fn move_path_moves_within_vault() {
+        let root = tempdir("move_within_vault");
+        let sub = root.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        let file = root.join("note.md");
+        fs::write(&file, "hi").unwrap();
+        let res = move_path(
+            root.to_string_lossy().to_string(),
+            file.to_string_lossy().to_string(),
+            sub.to_string_lossy().to_string(),
+        );
+        assert!(res.is_ok());
+        assert!(sub.join("note.md").exists());
+    }
+
+    #[test]
+    fn trash_roundtrip() {
+        let root = tempdir("trash_roundtrip");
+        let file = root.join("note.md");
+        fs::write(&file, "hi").unwrap();
+        delete_path(root.to_string_lossy().to_string(), file.to_string_lossy().to_string()).unwrap();
+        assert!(!file.exists());
+        let items = list_trash(root.to_string_lossy().to_string()).unwrap();
+        assert_eq!(items.len(), 1);
+        restore_trash(root.to_string_lossy().to_string(), items[0].name.clone()).unwrap();
+        assert!(file.exists());
+    }
+
+    // ---- Data integrity: the user's notes must survive every operation ----
+
+    /// Content that would break naive handling: accents, emoji, CRLF, trailing
+    /// whitespace and a very long line.
+    fn tricky_content() -> String {
+        format!(
+            "# Città più però\r\nRiga con spazi in fondo   \nEmoji 🦊 e apostrofo dell'utente\n{}\n",
+            "x".repeat(5000)
+        )
+    }
+
+    #[test]
+    fn write_then_read_returns_the_exact_same_bytes() {
+        let dir = tempdir("roundtrip");
+        // A folder name with spaces, like the real vault.
+        let sub = dir.join("cartella senza nome 3");
+        fs::create_dir_all(&sub).unwrap();
+        let file = sub.join("nota con spazi.md");
+        let content = tricky_content();
+
+        write_file(file.to_string_lossy().into(), content.clone()).unwrap();
+        let back = read_file(file.to_string_lossy().into()).unwrap();
+        assert_eq!(back, content, "il contenuto è cambiato durante il giro");
+    }
+
+    #[test]
+    fn renaming_a_note_preserves_its_content() {
+        let dir = tempdir("rename_keeps");
+        let file = dir.join("vecchio nome.md");
+        let content = tricky_content();
+        fs::write(&file, &content).unwrap();
+
+        let new_path = rename_note(
+            dir.to_string_lossy().into(),
+            file.to_string_lossy().into(),
+            "nuovo nome".into(),
+        )
+        .unwrap();
+
+        assert!(!file.exists(), "il file originale è rimasto");
+        assert_eq!(fs::read_to_string(&new_path).unwrap(), content);
+    }
+
+    #[test]
+    fn moving_a_note_preserves_its_content() {
+        let dir = tempdir("move_keeps");
+        let sub = dir.join("sotto cartella");
+        fs::create_dir_all(&sub).unwrap();
+        let file = dir.join("nota.md");
+        let content = tricky_content();
+        fs::write(&file, &content).unwrap();
+
+        let moved = move_path(
+            dir.to_string_lossy().into(),
+            file.to_string_lossy().into(),
+            sub.to_string_lossy().into(),
+        )
+        .unwrap();
+
+        assert_eq!(fs::read_to_string(&moved).unwrap(), content);
+    }
+
+    #[test]
+    fn trashing_and_restoring_returns_the_original_content() {
+        let dir = tempdir("trash_keeps");
+        let file = dir.join("da eliminare.md");
+        let content = tricky_content();
+        fs::write(&file, &content).unwrap();
+
+        delete_path(dir.to_string_lossy().into(), file.to_string_lossy().into()).unwrap();
+        assert!(!file.exists(), "il file non è finito nel cestino");
+
+        let entries = list_trash(dir.to_string_lossy().into()).unwrap();
+        assert_eq!(entries.len(), 1);
+        restore_trash(dir.to_string_lossy().into(), entries[0].name.clone()).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            content,
+            "il ripristino non ha restituito il contenuto originale"
+        );
+    }
+
+    #[test]
+    fn writing_creates_the_file_without_touching_its_neighbours() {
+        let dir = tempdir("no_collateral");
+        let keep = dir.join("intatta.md");
+        fs::write(&keep, "non toccarmi").unwrap();
+
+        write_file(
+            dir.join("nuova.md").to_string_lossy().into(),
+            "contenuto".into(),
+        )
+        .unwrap();
+
+        assert_eq!(fs::read_to_string(&keep).unwrap(), "non toccarmi");
+    }
+
+    #[test]
+    fn create_file_refuses_to_escape_the_vault() {
+        let dir = tempdir("create_escape");
+        // A traversing name must not create anything outside the vault.
+        let outside = dir.parent().unwrap().join("fuori_dal_vault.md");
+        let _ = fs::remove_file(&outside);
+        let _ = create_file(dir.join("../fuori_dal_vault.md").to_string_lossy().into());
+        assert!(!outside.exists(), "è stato creato un file fuori dal vault");
+    }
+
+    #[test]
+    fn rename_note_rejects_a_name_that_escapes_the_vault() {
+        let dir = tempdir("rename_escape");
+        let file = dir.join("nota.md");
+        fs::write(&file, "x").unwrap();
+        assert!(rename_note(
+            dir.to_string_lossy().into(),
+            file.to_string_lossy().into(),
+            "../fuori".into(),
+        )
+        .is_err());
+        assert!(file.exists(), "la nota originale è sparita");
+    }
 }
