@@ -13,6 +13,7 @@ Un editor di note **Markdown locale-first** ispirato a Obsidian, con **terminale
 - 🔍 **Ricerca full-text** su tutto il vault.
 - ⌨️ **Terminale interno reale** con la tua shell (`zsh -l`) e **tab multipli** — lancia `claude`, `opencode` o qualsiasi comando come nel terminale del tuo Mac.
 - ☀️/🌙 **Tema chiaro/scuro**.
+- 🔒 **Cifratura opzionale, nota per nota**: Argon2id + XChaCha20-Poly1305, il file resta `.md` e le note non cifrate restano leggibili ovunque. Formato [documentato per intero](docs/FORMATO-CIFRATURA.md), con decifratore di riferimento indipendente dall'app.
 
 ## Stack
 
@@ -49,12 +50,17 @@ src-tauri/src/
 
 ## Roadmap
 
-- Live preview in-line (stile Obsidian) invece di sorgente/anteprima separati
-- Backlink e outline panel
-- Tag e ricerca per tag
-- Riquadri ridimensionabili con drag
-- Impostazioni persistenti e tavolozza comandi (`⌘P`)
-- Build firmate per Linux e Windows
+Fatti dopo la prima stesura di questo elenco: live preview in-line, backlink e
+outline, tag e ricerca per tag, riquadri ridimensionabili, impostazioni
+persistenti e tavolozza comandi (`⌘P`), build firmate per macOS, Linux e
+Windows, cifratura opzionale delle note.
+
+Da fare:
+
+- Blocco automatico del vault dopo inattività
+- Indicatore delle note cifrate nell'albero
+- Cifratura di un'intera cartella in un colpo solo
+- Prestazioni su vault molto grandi (migliaia di note): mai misurate
 
 ## Licenza
 

@@ -964,6 +964,29 @@ mod tests {
         "# Nota storica\nAccenti àèìòù, emoji 🦊, apostrofo dell'utente.\nRiga finale.\n".into()
     }
 
+    /// Genera i fixture v2 (keyfile multi-chiave + nota a blocchi), da eseguire
+    /// una volta sola come il gemello v1:
+    /// `cargo test genera_fixture_v2 -- --ignored`.
+    #[test]
+    #[ignore]
+    fn genera_fixture_v2() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/v2");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().to_string();
+        init_keyfile(&root, "password-del-fixture").unwrap();
+        // Due chiavi, così il fixture copre anche la rotazione.
+        rotate_key(&root, "password-del-fixture").unwrap();
+        let (keys, active) = unwrap_all(&root, "password-del-fixture").unwrap().unwrap();
+        let set = key_set(&keys, &active);
+        // Nota lunga: più di un blocco, così il fixture esercita la divisione.
+        fs::write(
+            dir.join("nota-v2.bin"),
+            encrypt_text(&set[0], &testo_multiblocco()).unwrap(),
+        )
+        .unwrap();
+    }
+
     #[test]
     fn encrypt_then_decrypt_returns_the_exact_same_text() {
         let key = [7u8; KEY_LEN];
@@ -1330,6 +1353,25 @@ mod tests {
         assert_eq!(keys.len(), 2, "una chiave si è persa nel cambio password");
         let set = key_set(&keys, &active);
         assert_eq!(decrypt_any(&set, &nota).unwrap(), "roba di prima");
+    }
+
+    #[test]
+    fn a_v2_note_from_an_older_foxnote_still_opens() {
+        // Gemello del fixture v1, per il formato a blocchi e il keyfile a due
+        // chiavi. Ogni versione del formato deve avere il suo, per sempre.
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/v2");
+        let root = dir.to_string_lossy().to_string();
+        let (keys, active) = unwrap_all(&root, "password-del-fixture")
+            .expect("keyfile v2 del fixture illeggibile")
+            .expect("la password del fixture non apre più il keyfile v2");
+        assert_eq!(keys.len(), 2, "il fixture doveva avere due chiavi");
+
+        let bytes = fs::read(dir.join("nota-v2.bin")).unwrap();
+        assert_eq!(envelope_version(&bytes), Some(2), "il fixture non è più v2");
+
+        let testo = decrypt_any(&key_set(&keys, &active), &bytes)
+            .expect("una nota v2 non si legge più: compatibilità all'indietro rotta");
+        assert_eq!(testo, testo_multiblocco());
     }
 
     #[test]

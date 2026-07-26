@@ -33,11 +33,25 @@ Solo l'ultima versione rilasciata riceve correzioni di sicurezza.
 - **Comandi Rust** con guardie contro i percorsi che escono dal vault; git è
   invocato con argomenti separati, mai tramite shell.
 - **Aggiornamenti firmati** e verificati con chiave pubblica.
+- **Cifratura opzionale delle note**, scelta nota per nota: Argon2id per
+  derivare la chiave dalla password, XChaCha20-Poly1305 per le note, master key
+  solo in memoria e azzerata al blocco del vault. Il formato è documentato per
+  intero in [`docs/FORMATO-CIFRATURA.md`](docs/FORMATO-CIFRATURA.md), con un
+  decifratore di riferimento indipendente da FoxNote.
 
 ## Cosa NON protegge
 
-- Le note **non sono cifrate**: chi accede al disco le legge. Usa la cifratura
-  del disco del sistema operativo.
+- Le note **non sono cifrate per impostazione predefinita**: restano file
+  markdown leggibili, ed è voluto. Chi accede al disco le legge, a meno che non
+  si attivi la cifratura dalle impostazioni o quella del sistema operativo.
+- La cifratura protegge il **disco letto da altri** — un backup, una cartella
+  condivisa, un portatile rubato. Non protegge un computer compromesso mentre ci
+  lavori: lì le note sono aperte comunque.
+- **Password persa = note cifrate perse.** Non esiste recupero, ed è una scelta
+  di progetto: una porta di servizio renderebbe inutile la cifratura.
+- Il **keyfile** (`.foxnote-key`) è un punto singolo di rottura: se si corrompe,
+  le note cifrate sono irrecuperabili anche conoscendo la password. Tienine una
+  copia, protetta quanto il vault.
 - Il **terminale integrato** esegue ciò che digiti, con i tuoi permessi.
 - Un computer già compromesso mentre lavori non è difendibile dall'app.
 
