@@ -265,10 +265,11 @@ export default function Preview({
 }: Props) {
   // Unguessable marker for placeholders this component emitted, so markup that
   // merely looks like an embed cannot get an iframe built for it.
-  const nonce = useMemo(
-    () => Math.random().toString(36).slice(2) + Date.now().toString(36),
-    []
-  );
+  const nonce = useMemo(() => {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }, []);
   const [html, setHtml] = useState("");
   const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
