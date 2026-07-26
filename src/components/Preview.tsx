@@ -171,9 +171,7 @@ function replaceEmbedBlocks(src: string, vault: string): string {
     // An `html` first line means the rest is user HTML, not a URL.
     if (lines[0].toLowerCase() === "html") {
       const html = lines.slice(1).join("\n");
-      return `<div class="embed-box embed-video"><iframe sandbox="allow-scripts" srcdoc="${escapeAttr(
-        html
-      )}" loading="lazy"></iframe></div>`;
+      return `<div class="embed-box embed-video" data-embed-html="${escapeAttr(html)}"></div>`;
     }
     const r = resolveEmbed(lines[0], (p) => convertFileSrc(`${vault}/${p}`));
     if (!r) {
@@ -181,9 +179,7 @@ function replaceEmbedBlocks(src: string, vault: string): string {
     }
     const cls = `embed-box embed-${r.aspect}`;
     if (r.kind === "iframe" || r.kind === "pdf") {
-      return `<div class="${cls}"><iframe src="${escapeAttr(
-        r.src
-      )}" loading="lazy" allowfullscreen allow="fullscreen; clipboard-write"></iframe></div>`;
+      return `<div class="${cls}" data-embed-src="${escapeAttr(r.src)}"></div>`;
     }
     if (r.kind === "confirm") {
       return `<div class="embed-card embed-confirm" data-embed-url="${escapeAttr(
@@ -221,6 +217,37 @@ function decodeEntities(s: string): string {
   return s
     .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+}
+
+/**
+ * Build the iframe for an embed placeholder. Iframes are created here, never
+ * parsed from note markup, so a hand-written <iframe> in a note cannot load
+ * anything: it is dropped by the sanitizer along with every other iframe.
+ */
+function fillEmbed(box: HTMLElement) {
+  if (box.querySelector("iframe")) return; // already done
+  const frame = document.createElement("iframe");
+  frame.loading = "lazy";
+  const html = box.getAttribute("data-embed-html");
+  if (html !== null) {
+    // User-authored HTML: scripts may run, but without allow-same-origin they
+    // get an opaque origin and cannot reach the app or its Tauri bridge.
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.srcdoc = html;
+  } else {
+    const src = box.getAttribute("data-embed-src");
+    if (!src) return;
+    // Providers need their own origin and scripts to work; "allow-same-origin"
+    // here refers to the provider's origin, not ours.
+    frame.setAttribute(
+      "sandbox",
+      "allow-scripts allow-same-origin allow-popups allow-forms allow-presentation"
+    );
+    frame.setAttribute("allow", "fullscreen; clipboard-write");
+    frame.setAttribute("allowfullscreen", "");
+    frame.src = src;
+  }
+  box.appendChild(frame);
 }
 
 export default function Preview({
@@ -306,13 +333,15 @@ export default function Preview({
       }
 
       const clean = DOMPurify.sanitize(raw, {
-        // Embeds need iframes, which DOMPurify strips by default. The URLs are
-        // already restricted to http(s) and a provider allowlist in embeds.ts.
-        ADD_TAGS: ["iframe"],
+        // No iframes survive sanitisation: embeds are emitted as placeholder
+        // divs and turned into iframes below, in code we control. Letting
+        // iframes through here would also let an <iframe src> written by hand
+        // in a note load any site, bypassing the provider allowlist and the
+        // confirmation prompt for unknown domains.
         ADD_ATTR: [
           "data-wiki", "data-tag", "data-task", "class", "width", "target", "id",
-          "src", "srcdoc", "sandbox", "allow", "allowfullscreen", "loading",
-          "frameborder", "data-embed-url", "data-embed-aspect", "rel",
+          "data-embed-url", "data-embed-aspect", "data-embed-src",
+          "data-embed-html", "rel",
         ],
       });
       if (!cancelled) setHtml(clean);
@@ -333,6 +362,10 @@ export default function Preview({
       const name = decodeURIComponent(el.getAttribute("data-wiki") || "").toLowerCase();
       if (!knownNotes.has(name)) el.classList.add("missing");
     });
+    // Turn embed placeholders into real iframes now that the HTML is in the DOM.
+    hostRef.current
+      ?.querySelectorAll<HTMLElement>("[data-embed-src], [data-embed-html]")
+      .forEach(fillEmbed);
   }, [html, knownNotes]);
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -359,11 +392,9 @@ export default function Preview({
         const aspect = card.getAttribute("data-embed-aspect") || "video";
         const box = document.createElement("div");
         box.className = `embed-box embed-${aspect}`;
-        const frame = document.createElement("iframe");
-        frame.src = url;
-        frame.loading = "lazy";
-        box.appendChild(frame);
+        box.setAttribute("data-embed-src", url);
         card.replaceWith(box);
+        fillEmbed(box);
       }
       return;
     }
