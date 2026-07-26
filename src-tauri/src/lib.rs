@@ -1,8 +1,10 @@
+mod crypto;
 mod git;
 mod terminal;
 mod vault;
 mod watcher;
 
+use crypto::CryptoState;
 use terminal::TerminalManager;
 use watcher::WatcherState;
 
@@ -14,6 +16,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(TerminalManager::default())
         .manage(WatcherState::default())
+        // La master key del vault vive qui, solo in memoria, per la sessione.
+        .manage(CryptoState::default())
         .invoke_handler(tauri::generate_handler![
             // git
             git::git_available,
@@ -51,6 +55,15 @@ pub fn run() {
             vault::list_markdown_files,
             vault::collect_tags,
             vault::save_pasted_image,
+            // crypto
+            crypto::crypto_status,
+            crypto::crypto_init,
+            crypto::crypto_unlock,
+            crypto::crypto_lock,
+            crypto::crypto_change_password,
+            crypto::crypto_note_encrypted,
+            crypto::crypto_encrypt_note,
+            crypto::crypto_decrypt_note,
             // watcher
             watcher::watch_vault,
             // terminal

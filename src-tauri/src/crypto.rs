@@ -1,0 +1,589 @@
+// Cifratura opzionale delle note, scelta nota per nota.
+//
+// Il principio di FoxNote è che le note sono file markdown normali in una
+// cartella dell'utente. Cifrare tutto (come fa Joplin, che deve proteggere una
+// sincronizzazione su server non fidati) butterebbe via il motivo per cui l'app
+// è fatta così. Qui si cifra solo ciò che l'utente sceglie, e il file mantiene
+// il suo nome `.md`: è il *contenuto* a diventare una busta binaria.
+//
+// Due livelli di chiave:
+//
+//     password → Argon2id(salt) → KEK ──cifra──> master key (32 B) ──cifra──> le note
+//
+// Il livello intermedio non è decorativo: senza di esso ogni cambio password
+// significherebbe ricifrare l'intero vault. Con esso si riavvolge una sola chiave.
+//
+// Algoritmi: Argon2id (resistente al cracking su GPU, a differenza di PBKDF2) e
+// XChaCha20-Poly1305 (nonce da 192 bit, così con molti file il riuso del nonce
+// smette di essere un rischio da sorvegliare). Joplin usa PBKDF2 + AES-GCM per
+// un vincolo suo — la Web Crypto API — che qui non esiste, perché si cifra in Rust.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use argon2::Argon2;
+use base64::Engine;
+use chacha20poly1305::aead::rand_core::RngCore;
+use chacha20poly1305::aead::{Aead, OsRng};
+use chacha20poly1305::{Key, KeyInit, XChaCha20Poly1305, XNonce};
+use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
+
+/// Intestazione di una nota cifrata: `MAGIC` + versione del formato.
+/// La sonda è sul contenuto, non sul nome del file, così l'estensione resta `.md`
+/// e nulla nel resto dell'app deve sapere della cifratura.
+const MAGIC: &[u8] = b"FOXENC";
+const VERSION: u8 = 1;
+const HEADER_LEN: usize = MAGIC.len() + 1;
+const NONCE_LEN: usize = 24;
+pub(crate) const KEY_LEN: usize = 32;
+const SALT_LEN: usize = 16;
+
+/// Il keyfile del vault. Nome nascosto: `build_tree` e tutte le scansioni
+/// `WalkDir` saltano già i nomi che iniziano con `.`, quindi non compare
+/// nell'albero né nella ricerca.
+const KEYFILE: &str = ".foxnote-key";
+
+/// Contenuto del keyfile. **Non contiene né la password né la master key in
+/// chiaro**: solo il sale della derivazione e la master key avvolta.
+/// Il campo `v` esiste per poter cambiare algoritmo in futuro senza rendere
+/// illeggibile ciò che è già stato cifrato.
+#[derive(Serialize, Deserialize)]
+struct KeyFile {
+    v: u32,
+    kdf: String,
+    m: u32,
+    t: u32,
+    p: u32,
+    salt: String,
+    nonce: String,
+    wrapped: String,
+}
+
+/// La master key vive solo qui, in memoria, per la durata della sessione.
+/// `Zeroizing` la azzera quando viene rilasciata.
+#[derive(Default)]
+pub struct CryptoState {
+    key: Mutex<Option<Zeroizing<[u8; KEY_LEN]>>>,
+}
+
+#[derive(Serialize)]
+pub struct CryptoStatus {
+    has_keyfile: bool,
+    unlocked: bool,
+}
+
+fn b64(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn unb64(s: &str) -> Result<Vec<u8>, String> {
+    base64::engine::general_purpose::STANDARD
+        .decode(s)
+        .map_err(|_| "Keyfile danneggiato".to_string())
+}
+
+fn keyfile_path(root: &str) -> PathBuf {
+    Path::new(root).join(KEYFILE)
+}
+
+fn random_bytes(buf: &mut [u8]) {
+    OsRng.fill_bytes(buf);
+}
+
+fn cipher(key: &[u8; KEY_LEN]) -> XChaCha20Poly1305 {
+    XChaCha20Poly1305::new(Key::from_slice(key))
+}
+
+/// Cifra `plain` con `key` e `nonce`. Il tag Poly1305 è in coda al ciphertext.
+fn seal(key: &[u8; KEY_LEN], nonce: &[u8; NONCE_LEN], plain: &[u8]) -> Result<Vec<u8>, String> {
+    cipher(key)
+        .encrypt(XNonce::from_slice(nonce), plain)
+        .map_err(|_| "Cifratura non riuscita".to_string())
+}
+
+/// L'inverso di `seal`. Fallisce se il tag non torna: è il punto dell'AEAD, e
+/// l'errore è volutamente generico — non deve dire *perché* non torna.
+fn open(key: &[u8; KEY_LEN], nonce: &[u8; NONCE_LEN], ct: &[u8]) -> Result<Vec<u8>, String> {
+    cipher(key)
+        .decrypt(XNonce::from_slice(nonce), ct)
+        .map_err(|_| "Dati cifrati non validi o password errata".to_string())
+}
+
+/// Deriva la chiave di avvolgimento dalla password con Argon2id.
+/// I parametri sono i default del crate, che sono quelli raccomandati da OWASP
+/// (19 MiB di memoria, 2 iterazioni, parallelismo 1).
+fn derive_kek(password: &str, salt: &[u8]) -> Result<Zeroizing<[u8; KEY_LEN]>, String> {
+    let mut kek = Zeroizing::new([0u8; KEY_LEN]);
+    Argon2::default()
+        .hash_password_into(password.as_bytes(), salt, kek.as_mut())
+        .map_err(|_| "Derivazione della chiave non riuscita".to_string())?;
+    Ok(kek)
+}
+
+fn default_params() -> (u32, u32, u32) {
+    let p = argon2::Params::DEFAULT;
+    (p.m_cost(), p.t_cost(), p.p_cost())
+}
+
+// ---- Formato delle note ----
+
+/// True se il contenuto è una nota cifrata da FoxNote.
+pub fn is_encrypted(bytes: &[u8]) -> bool {
+    bytes.len() >= HEADER_LEN && bytes.starts_with(MAGIC) && bytes[MAGIC.len()] == VERSION
+}
+
+/// Trasforma il testo di una nota nella sua busta cifrata.
+/// Il nonce è casuale a ogni scrittura: cifrare due volte lo stesso testo
+/// produce byte diversi.
+pub fn encrypt_text(key: &[u8; KEY_LEN], text: &str) -> Result<Vec<u8>, String> {
+    let mut nonce = [0u8; NONCE_LEN];
+    random_bytes(&mut nonce);
+    let ct = seal(key, &nonce, text.as_bytes())?;
+    let mut out = Vec::with_capacity(HEADER_LEN + NONCE_LEN + ct.len());
+    out.extend_from_slice(MAGIC);
+    out.push(VERSION);
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&ct);
+    Ok(out)
+}
+
+/// L'inverso di `encrypt_text`.
+pub fn decrypt_text(key: &[u8; KEY_LEN], bytes: &[u8]) -> Result<String, String> {
+    if !is_encrypted(bytes) {
+        return Err("Non è una nota cifrata".into());
+    }
+    if bytes.len() < HEADER_LEN + NONCE_LEN {
+        return Err("Nota cifrata danneggiata".into());
+    }
+    let mut nonce = [0u8; NONCE_LEN];
+    nonce.copy_from_slice(&bytes[HEADER_LEN..HEADER_LEN + NONCE_LEN]);
+    let plain = open(key, &nonce, &bytes[HEADER_LEN + NONCE_LEN..])?;
+    String::from_utf8(plain).map_err(|_| "Nota cifrata danneggiata".to_string())
+}
+
+// ---- Keyfile ----
+
+fn read_keyfile(root: &str) -> Result<KeyFile, String> {
+    let raw = fs::read_to_string(keyfile_path(root))
+        .map_err(|_| "Questo vault non ha la cifratura attiva".to_string())?;
+    let kf: KeyFile = serde_json::from_str(&raw).map_err(|_| "Keyfile danneggiato".to_string())?;
+    if kf.v != 1 || kf.kdf != "argon2id" {
+        return Err("Keyfile scritto da una versione più recente di FoxNote".into());
+    }
+    Ok(kf)
+}
+
+/// Avvolge `master` con una KEK derivata da `password` e scrive il keyfile.
+/// Sale e nonce sono nuovi a ogni chiamata, anche quando la password non cambia.
+fn write_keyfile(root: &str, password: &str, master: &[u8; KEY_LEN]) -> Result<(), String> {
+    let mut salt = [0u8; SALT_LEN];
+    random_bytes(&mut salt);
+    let mut nonce = [0u8; NONCE_LEN];
+    random_bytes(&mut nonce);
+    let kek = derive_kek(password, &salt)?;
+    let wrapped = seal(&kek, &nonce, master.as_slice())?;
+    let (m, t, p) = default_params();
+    let kf = KeyFile {
+        v: 1,
+        kdf: "argon2id".into(),
+        m,
+        t,
+        p,
+        salt: b64(&salt),
+        nonce: b64(&nonce),
+        wrapped: b64(&wrapped),
+    };
+    let json = serde_json::to_string_pretty(&kf).map_err(|e| e.to_string())?;
+    fs::write(keyfile_path(root), json).map_err(|e| e.to_string())
+}
+
+/// Crea la cifratura per il vault: master key casuale, avvolta con la password.
+/// **Non cifra nessuna nota**: quella è una scelta che l'utente fa nota per nota.
+pub fn init_keyfile(root: &str, password: &str) -> Result<(), String> {
+    if password.is_empty() {
+        return Err("La password non può essere vuota".into());
+    }
+    if keyfile_path(root).exists() {
+        return Err("La cifratura è già attiva su questo vault".into());
+    }
+    if !Path::new(root).is_dir() {
+        return Err("Il vault non esiste".into());
+    }
+    let mut master = Zeroizing::new([0u8; KEY_LEN]);
+    random_bytes(master.as_mut());
+    write_keyfile(root, password, &master)
+}
+
+/// Ricava la master key dalla password. `Ok(None)` significa **password errata**
+/// e nient'altro: non si distingue da un tentativo qualunque.
+pub fn unwrap_master(
+    root: &str,
+    password: &str,
+) -> Result<Option<Zeroizing<[u8; KEY_LEN]>>, String> {
+    let kf = read_keyfile(root)?;
+    let salt = unb64(&kf.salt)?;
+    let nonce_raw = unb64(&kf.nonce)?;
+    let wrapped = unb64(&kf.wrapped)?;
+    if nonce_raw.len() != NONCE_LEN {
+        return Err("Keyfile danneggiato".into());
+    }
+    let mut nonce = [0u8; NONCE_LEN];
+    nonce.copy_from_slice(&nonce_raw);
+    let kek = derive_kek(password, &salt)?;
+    let Ok(plain) = open(&kek, &nonce, &wrapped) else {
+        return Ok(None);
+    };
+    if plain.len() != KEY_LEN {
+        return Err("Keyfile danneggiato".into());
+    }
+    let mut master = Zeroizing::new([0u8; KEY_LEN]);
+    master.copy_from_slice(&plain);
+    Ok(Some(master))
+}
+
+/// Cambia la password riavvolgendo **solo** la master key: le note non vengono
+/// toccate, ed è esattamente il motivo per cui esiste il doppio livello.
+pub fn rewrap(root: &str, old_password: &str, new_password: &str) -> Result<(), String> {
+    if new_password.is_empty() {
+        return Err("La nuova password non può essere vuota".into());
+    }
+    let Some(master) = unwrap_master(root, old_password)? else {
+        return Err("Password attuale errata".into());
+    };
+    write_keyfile(root, new_password, &master)
+}
+
+// ---- Stato di sessione ----
+
+impl CryptoState {
+    fn store(&self, key: Zeroizing<[u8; KEY_LEN]>) {
+        *self.key.lock().unwrap() = Some(key);
+    }
+
+    /// Azzera la chiave: `Zeroizing` sovrascrive la memoria quando il valore
+    /// sostituito viene rilasciato.
+    fn clear(&self) {
+        *self.key.lock().unwrap() = None;
+    }
+
+    /// Copia della master key di sessione, se il vault è sbloccato.
+    pub fn key(&self) -> Option<Zeroizing<[u8; KEY_LEN]>> {
+        self.key.lock().unwrap().clone()
+    }
+}
+
+// ---- Comandi ----
+
+#[tauri::command]
+pub fn crypto_status(root: String, state: tauri::State<'_, CryptoState>) -> CryptoStatus {
+    CryptoStatus {
+        has_keyfile: keyfile_path(&root).exists(),
+        unlocked: state.key().is_some(),
+    }
+}
+
+#[tauri::command]
+pub fn crypto_init(
+    root: String,
+    password: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<(), String> {
+    init_keyfile(&root, &password)?;
+    // Sbloccare subito evita di chiedere la password appena dopo averla scelta.
+    match unwrap_master(&root, &password)? {
+        Some(master) => state.store(master),
+        None => return Err("Cifratura creata ma non apribile: keyfile danneggiato".into()),
+    }
+    Ok(())
+}
+
+/// `false` = password errata. Nessun dettaglio in più, di proposito.
+#[tauri::command]
+pub fn crypto_unlock(
+    root: String,
+    password: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<bool, String> {
+    match unwrap_master(&root, &password)? {
+        Some(master) => {
+            state.store(master);
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
+#[tauri::command]
+pub fn crypto_lock(state: tauri::State<'_, CryptoState>) {
+    state.clear();
+}
+
+#[tauri::command]
+pub fn crypto_change_password(
+    root: String,
+    old_password: String,
+    new_password: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<(), String> {
+    rewrap(&root, &old_password, &new_password)?;
+    match unwrap_master(&root, &new_password)? {
+        Some(master) => state.store(master),
+        None => return Err("Password cambiata ma il keyfile non si riapre".into()),
+    }
+    Ok(())
+}
+
+/// True se la nota su disco è cifrata. Serve alla UI per l'indicatore, e non
+/// richiede che il vault sia sbloccato.
+#[tauri::command]
+pub fn crypto_note_encrypted(path: String) -> bool {
+    let mut head = [0u8; HEADER_LEN];
+    match fs::File::open(&path) {
+        Ok(mut f) => {
+            use std::io::Read;
+            match f.read_exact(&mut head) {
+                Ok(()) => is_encrypted(&head),
+                Err(_) => false,
+            }
+        }
+        Err(_) => false,
+    }
+}
+
+#[tauri::command]
+pub fn crypto_encrypt_note(
+    root: String,
+    path: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<(), String> {
+    let key = state.key().ok_or("Il vault è bloccato")?;
+    crate::vault::assert_within(Path::new(&root), Path::new(&path))?;
+    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    if is_encrypted(&bytes) {
+        return Ok(()); // già cifrata: non ricifrare, sarebbe solo rumore su git
+    }
+    let text = String::from_utf8(bytes).map_err(|_| "La nota non è testo".to_string())?;
+    let sealed = encrypt_text(&key, &text)?;
+    fs::write(&path, sealed).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn crypto_decrypt_note(
+    root: String,
+    path: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<(), String> {
+    let key = state.key().ok_or("Il vault è bloccato")?;
+    crate::vault::assert_within(Path::new(&root), Path::new(&path))?;
+    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    if !is_encrypted(&bytes) {
+        return Ok(());
+    }
+    let text = decrypt_text(&key, &bytes)?;
+    fs::write(&path, text).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tempdir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("foxnote_crypto_{name}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Lo stesso fixture ostile usato in vault.rs: accenti, emoji, apostrofi,
+    /// CRLF e un corpo abbastanza lungo da attraversare più blocchi del cifrario.
+    fn tricky_content() -> String {
+        format!(
+            "# Città più però\r\nRiga con spazi in fondo   \nEmoji 🦊 e apostrofo dell'utente\n{}\n",
+            "x".repeat(5000)
+        )
+    }
+
+    fn key_of(root: &str, password: &str) -> [u8; KEY_LEN] {
+        *unwrap_master(root, password).unwrap().unwrap()
+    }
+
+    #[test]
+    fn encrypt_then_decrypt_returns_the_exact_same_text() {
+        let key = [7u8; KEY_LEN];
+        let text = tricky_content();
+        let sealed = encrypt_text(&key, &text).unwrap();
+        assert_eq!(
+            decrypt_text(&key, &sealed).unwrap(),
+            text,
+            "il contenuto è cambiato durante il giro"
+        );
+    }
+
+    #[test]
+    fn the_ciphertext_does_not_contain_the_plaintext() {
+        let key = [9u8; KEY_LEN];
+        let sealed = encrypt_text(&key, "parola d'ordine segretissima").unwrap();
+        let needle = b"segretissima";
+        assert!(
+            !sealed.windows(needle.len()).any(|w| w == needle),
+            "il testo in chiaro si legge dentro il file cifrato"
+        );
+    }
+
+    #[test]
+    fn a_tampered_ciphertext_is_rejected() {
+        // È il punto dell'AEAD: se il tag non protegge, la cifratura non serve a
+        // niente. Si prova sia sul corpo sia sul tag in coda.
+        let key = [3u8; KEY_LEN];
+        let sealed = encrypt_text(&key, "contenuto autentico").unwrap();
+
+        let mut body = sealed.clone();
+        let mid = HEADER_LEN + NONCE_LEN + 2;
+        body[mid] ^= 0x01;
+        assert!(decrypt_text(&key, &body).is_err(), "corpo manomesso accettato");
+
+        let mut tag = sealed.clone();
+        let last = tag.len() - 1;
+        tag[last] ^= 0x01;
+        assert!(decrypt_text(&key, &tag).is_err(), "tag manomesso accettato");
+
+        let mut nonce = sealed.clone();
+        nonce[HEADER_LEN] ^= 0x01;
+        assert!(decrypt_text(&key, &nonce).is_err(), "nonce manomesso accettato");
+    }
+
+    #[test]
+    fn a_different_key_cannot_read_the_note() {
+        let sealed = encrypt_text(&[1u8; KEY_LEN], "roba mia").unwrap();
+        assert!(decrypt_text(&[2u8; KEY_LEN], &sealed).is_err());
+    }
+
+    #[test]
+    fn every_write_uses_a_fresh_nonce() {
+        let key = [5u8; KEY_LEN];
+        let a = encrypt_text(&key, "stesso identico testo").unwrap();
+        let b = encrypt_text(&key, "stesso identico testo").unwrap();
+        assert_ne!(a, b, "due cifrature dello stesso testo sono uguali");
+        assert_ne!(
+            a[HEADER_LEN..HEADER_LEN + NONCE_LEN],
+            b[HEADER_LEN..HEADER_LEN + NONCE_LEN],
+            "nonce riusato"
+        );
+    }
+
+    #[test]
+    fn is_encrypted_does_not_mistake_a_markdown_note() {
+        assert!(!is_encrypted(b"# Una nota normale\n"));
+        assert!(!is_encrypted(b""));
+        assert!(!is_encrypted(b"FOXENC")); // magic senza versione
+        assert!(is_encrypted(b"FOXENC\x01........"));
+        assert!(!is_encrypted(b"FOXENC\x02........"), "versione futura accettata");
+    }
+
+    #[test]
+    fn a_wrong_password_reveals_nothing() {
+        let dir = tempdir("wrong_password");
+        let root = dir.to_string_lossy().to_string();
+        init_keyfile(&root, "quella giusta").unwrap();
+
+        let got = unwrap_master(&root, "quella sbagliata").unwrap();
+        assert!(got.is_none(), "password errata accettata");
+
+        // Il keyfile su disco non deve contenere né la password né la chiave.
+        let raw = fs::read_to_string(keyfile_path(&root)).unwrap();
+        assert!(!raw.contains("quella giusta"), "la password è finita nel keyfile");
+        let master = key_of(&root, "quella giusta");
+        assert!(
+            !raw.contains(&b64(&master)),
+            "la master key è nel keyfile in chiaro"
+        );
+    }
+
+    #[test]
+    fn init_refuses_to_overwrite_an_existing_keyfile() {
+        // Sovrascrivere il keyfile renderebbe illeggibili tutte le note già cifrate.
+        let dir = tempdir("no_overwrite");
+        let root = dir.to_string_lossy().to_string();
+        init_keyfile(&root, "prima").unwrap();
+        assert!(init_keyfile(&root, "seconda").is_err());
+        assert!(unwrap_master(&root, "prima").unwrap().is_some());
+    }
+
+    #[test]
+    fn notes_survive_a_password_change() {
+        // La prova che il doppio livello di chiave funziona: si riavvolge solo la
+        // master key, quindi le note cifrate prima restano leggibili dopo.
+        let dir = tempdir("cambio password");
+        let root = dir.to_string_lossy().to_string();
+        init_keyfile(&root, "vecchia").unwrap();
+
+        let text = tricky_content();
+        let sealed = encrypt_text(&key_of(&root, "vecchia"), &text).unwrap();
+
+        rewrap(&root, "vecchia", "nuova").unwrap();
+
+        assert!(
+            unwrap_master(&root, "vecchia").unwrap().is_none(),
+            "la vecchia password apre ancora il vault"
+        );
+        assert_eq!(
+            decrypt_text(&key_of(&root, "nuova"), &sealed).unwrap(),
+            text,
+            "dopo il cambio password la nota non si legge più"
+        );
+    }
+
+    #[test]
+    fn changing_the_password_with_the_wrong_old_one_fails() {
+        let dir = tempdir("cambio errato");
+        let root = dir.to_string_lossy().to_string();
+        init_keyfile(&root, "vera").unwrap();
+        assert!(rewrap(&root, "falsa", "nuova").is_err());
+        assert!(
+            unwrap_master(&root, "vera").unwrap().is_some(),
+            "il keyfile è stato riscritto malgrado la password errata"
+        );
+    }
+
+    #[test]
+    fn the_master_key_is_random_for_every_vault() {
+        let a = tempdir("random_a");
+        let b = tempdir("random_b");
+        let (ra, rb) = (a.to_string_lossy().to_string(), b.to_string_lossy().to_string());
+        init_keyfile(&ra, "stessa password").unwrap();
+        init_keyfile(&rb, "stessa password").unwrap();
+        assert_ne!(
+            key_of(&ra, "stessa password"),
+            key_of(&rb, "stessa password"),
+            "due vault con la stessa password condividono la master key"
+        );
+    }
+
+    #[test]
+    fn an_empty_password_is_refused() {
+        let dir = tempdir("vuota");
+        let root = dir.to_string_lossy().to_string();
+        assert!(init_keyfile(&root, "").is_err());
+        init_keyfile(&root, "buona").unwrap();
+        assert!(rewrap(&root, "buona", "").is_err());
+    }
+
+    #[test]
+    fn a_note_with_a_spaced_filename_round_trips_on_disk() {
+        // Il vault reale dell'utente si chiama «cartella senza nome 3».
+        let dir = tempdir("cartella senza nome 3");
+        let root = dir.to_string_lossy().to_string();
+        init_keyfile(&root, "pw").unwrap();
+        let key = key_of(&root, "pw");
+
+        let note = dir.join("Nota con spazi e àccenti.md");
+        let text = tricky_content();
+        fs::write(&note, encrypt_text(&key, &text).unwrap()).unwrap();
+
+        let bytes = fs::read(&note).unwrap();
+        assert!(is_encrypted(&bytes));
+        assert_eq!(decrypt_text(&key, &bytes).unwrap(), text);
+    }
+}
