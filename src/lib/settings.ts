@@ -7,10 +7,56 @@ export interface Hotkeys {
   settings: string;
 }
 
+export type ThemeMode = "dark" | "light" | "auto";
+export type EditorMode = "live" | "source" | "preview";
+
+/** Fonts offered in settings. The first is bundled; the rest are system faces. */
+export const FONT_CHOICES = [
+  "JetBrains Mono",
+  "ui-monospace",
+  "-apple-system",
+  "Georgia",
+  "Helvetica Neue",
+] as const;
+
+export const ACCENT_PRESETS = [
+  "#e07b39", // fox orange
+  "#7c6cf0",
+  "#3a9e6c",
+  "#d15b7a",
+  "#3d8bd4",
+  "#c9a227",
+] as const;
+
 export interface Settings {
   dailyFolder: string; // relative to vault, "" = root
   templateFolder: string; // relative to vault
   accent: string; // accent colour (hex)
+  theme: ThemeMode;
+  uiFont: string;
+  editorFont: string;
+  uiFontSize: number; // px
+  editorFontSize: number; // px
+  lineHeight: number;
+  maxLineWidth: number; // px, editor content column
+  wrap: boolean;
+  lineNumbers: boolean;
+  defaultMode: EditorMode;
+  /** Skip the startup vault picker and reopen the last vault directly. */
+  autoOpenLastVault: boolean;
+  // --- Git automation. All off by default: these write history and can send
+  // data to a remote, so they must be an explicit choice.
+  /** Commit every N minutes; 0 disables it. */
+  gitAutoCommitMinutes: number;
+  /** Commit after the note has been idle for `gitIdleSeconds`. */
+  gitCommitOnIdle: boolean;
+  gitIdleSeconds: number;
+  /** Push after every automatic commit. The only option that sends data out. */
+  gitPushAfterCommit: boolean;
+  /** Pull once when a vault is opened. */
+  gitPullOnStartup: boolean;
+  /** Message template for automatic commits; {date} is substituted. */
+  gitCommitMessage: string;
   hotkeys: Hotkeys;
 }
 
@@ -18,6 +64,23 @@ export const DEFAULT_SETTINGS: Settings = {
   dailyFolder: "",
   templateFolder: "templates",
   accent: "#e07b39",
+  theme: "dark",
+  uiFont: "JetBrains Mono",
+  editorFont: "JetBrains Mono",
+  uiFontSize: 14,
+  editorFontSize: 15,
+  lineHeight: 1.7,
+  maxLineWidth: 900,
+  wrap: true,
+  lineNumbers: false,
+  defaultMode: "live",
+  autoOpenLastVault: false,
+  gitAutoCommitMinutes: 0,
+  gitCommitOnIdle: false,
+  gitIdleSeconds: 120,
+  gitPushAfterCommit: false,
+  gitPullOnStartup: false,
+  gitCommitMessage: "vault backup: {date}",
   hotkeys: {
     palette: "mod+p",
     save: "mod+s",
@@ -27,18 +90,30 @@ export const DEFAULT_SETTINGS: Settings = {
   },
 };
 
+/** Quote font names that need it, and always keep a monospace fallback. */
+export function fontStack(name: string): string {
+  const quoted = /^[\w-]+$/.test(name) ? name : `"${name}"`;
+  return `${quoted}, ui-monospace, "SF Mono", Menlo, monospace`;
+}
+
 const LS_KEY = "foxnote.settings";
 
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(LS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    const parsed = JSON.parse(raw);
-    return {
+    const parsed = raw ? JSON.parse(raw) : {};
+    const merged: Settings = {
       ...DEFAULT_SETTINGS,
       ...parsed,
       hotkeys: { ...DEFAULT_SETTINGS.hotkeys, ...(parsed.hotkeys || {}) },
     };
+    // Theme used to live under its own key; adopt it so existing users keep
+    // the look they had before the setting moved in here.
+    if (parsed.theme === undefined) {
+      const legacy = localStorage.getItem("foxnote.theme");
+      if (legacy === "dark" || legacy === "light") merged.theme = legacy;
+    }
+    return merged;
   } catch {
     return DEFAULT_SETTINGS;
   }
