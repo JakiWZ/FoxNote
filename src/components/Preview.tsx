@@ -8,6 +8,7 @@ import katex from "katex";
 import "katex/dist/katex.min.css";
 import mermaid from "mermaid";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { resolveEmbed } from "../lib/embeds";
 
 interface Props {
   content: string;
@@ -151,6 +152,57 @@ function replaceImageEmbeds(src: string, vault: string): string {
   });
 }
 
+function escapeAttr(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/** Render ```embed blocks. Runs before marked, so the fence never reaches it. */
+function replaceEmbedBlocks(src: string, vault: string): string {
+  return src.replace(/^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm, (_m, body) => {
+    const lines = String(body)
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (!lines.length) return "";
+    // An `html` first line means the rest is user HTML, not a URL.
+    if (lines[0].toLowerCase() === "html") {
+      const html = lines.slice(1).join("\n");
+      return `<div class="embed-box embed-video"><iframe sandbox="allow-scripts" srcdoc="${escapeAttr(
+        html
+      )}" loading="lazy"></iframe></div>`;
+    }
+    const r = resolveEmbed(lines[0], (p) => convertFileSrc(`${vault}/${p}`));
+    if (!r) {
+      return `<div class="embed-card embed-invalid">Embed non valido: ${escapeAttr(lines[0])}</div>`;
+    }
+    const cls = `embed-box embed-${r.aspect}`;
+    if (r.kind === "iframe" || r.kind === "pdf") {
+      return `<div class="${cls}"><iframe src="${escapeAttr(
+        r.src
+      )}" loading="lazy" allowfullscreen allow="fullscreen; clipboard-write"></iframe></div>`;
+    }
+    if (r.kind === "confirm") {
+      return `<div class="embed-card embed-confirm" data-embed-url="${escapeAttr(
+        r.src
+      )}" data-embed-aspect="${r.aspect}"><div class="embed-card-title">Contenuto esterno</div><div class="embed-card-host">${escapeAttr(
+        r.provider
+      )}</div><button class="embed-load">Carica contenuto</button></div>`;
+    }
+    // link-card: the provider exists but cannot be framed at all.
+    return `<div class="embed-card"><div class="embed-card-title">${escapeAttr(
+      r.provider
+    )}</div><a class="embed-card-link" href="${escapeAttr(
+      r.href
+    )}" target="_blank" rel="noreferrer">${escapeAttr(
+      r.href
+    )}</a><div class="embed-card-note">Questo servizio non permette l'incorporamento: apri il link.</div></div>`;
+  });
+}
+
 function replaceWikilinks(src: string): string {
   return src.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target, alias) => {
     const name = String(target).trim().replace(/#.*$/, "");
@@ -214,6 +266,7 @@ export default function Preview({
         return `<div class="transclusion"><div class="transclusion-title">↪ ${name.trim()}</div>\n\n${inner}\n\n</div>`;
       });
 
+      src = replaceEmbedBlocks(src, vault);
       const math: string[] = [];
       src = extractMath(src, math);
       src = transformCallouts(src);
@@ -253,7 +306,14 @@ export default function Preview({
       }
 
       const clean = DOMPurify.sanitize(raw, {
-        ADD_ATTR: ["data-wiki", "data-tag", "data-task", "class", "width", "target", "id"],
+        // Embeds need iframes, which DOMPurify strips by default. The URLs are
+        // already restricted to http(s) and a provider allowlist in embeds.ts.
+        ADD_TAGS: ["iframe"],
+        ADD_ATTR: [
+          "data-wiki", "data-tag", "data-task", "class", "width", "target", "id",
+          "src", "srcdoc", "sandbox", "allow", "allowfullscreen", "loading",
+          "frameborder", "data-embed-url", "data-embed-aspect", "rel",
+        ],
       });
       if (!cancelled) setHtml(clean);
     })();
@@ -287,6 +347,24 @@ export default function Preview({
     if (tag) {
       e.preventDefault();
       onTagClick(tag.getAttribute("data-tag") || "");
+      return;
+    }
+    // Unknown-domain embed: nothing is loaded until this is clicked.
+    const load = el.closest("button.embed-load") as HTMLElement | null;
+    if (load) {
+      e.preventDefault();
+      const card = load.closest(".embed-confirm") as HTMLElement | null;
+      const url = card?.getAttribute("data-embed-url");
+      if (card && url) {
+        const aspect = card.getAttribute("data-embed-aspect") || "video";
+        const box = document.createElement("div");
+        box.className = `embed-box embed-${aspect}`;
+        const frame = document.createElement("iframe");
+        frame.src = url;
+        frame.loading = "lazy";
+        box.appendChild(frame);
+        card.replaceWith(box);
+      }
       return;
     }
     if (el.matches("input.task-cb")) {
