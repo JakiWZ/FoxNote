@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { marked } from "marked";
 import { markedHighlight } from "marked-highlight";
 import hljs from "highlight.js";
@@ -161,7 +161,7 @@ function escapeAttr(s: string): string {
 }
 
 /** Render ```embed blocks. Runs before marked, so the fence never reaches it. */
-function replaceEmbedBlocks(src: string, vault: string): string {
+function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
   return src.replace(/^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm, (_m, body) => {
     const lines = String(body)
       .split("\n")
@@ -171,7 +171,7 @@ function replaceEmbedBlocks(src: string, vault: string): string {
     // An `html` first line means the rest is user HTML, not a URL.
     if (lines[0].toLowerCase() === "html") {
       const html = lines.slice(1).join("\n");
-      return `<div class="embed-box embed-video" data-embed-html="${escapeAttr(html)}"></div>`;
+      return `<div class="embed-box embed-video" data-embed-nonce="${nonce}" data-embed-html="${escapeAttr(html)}"></div>`;
     }
     const r = resolveEmbed(lines[0], (p) => convertFileSrc(`${vault}/${p}`));
     if (!r) {
@@ -179,10 +179,10 @@ function replaceEmbedBlocks(src: string, vault: string): string {
     }
     const cls = `embed-box embed-${r.aspect}`;
     if (r.kind === "iframe" || r.kind === "pdf") {
-      return `<div class="${cls}" data-embed-src="${escapeAttr(r.src)}"></div>`;
+      return `<div class="${cls}" data-embed-nonce="${nonce}" data-embed-src="${escapeAttr(r.src)}"></div>`;
     }
     if (r.kind === "confirm") {
-      return `<div class="embed-card embed-confirm" data-embed-url="${escapeAttr(
+      return `<div class="embed-card embed-confirm" data-embed-nonce="${nonce}" data-embed-url="${escapeAttr(
         r.src
       )}" data-embed-aspect="${r.aspect}"><div class="embed-card-title">Contenuto esterno</div><div class="embed-card-host">${escapeAttr(
         r.provider
@@ -224,8 +224,15 @@ function decodeEntities(s: string): string {
  * parsed from note markup, so a hand-written <iframe> in a note cannot load
  * anything: it is dropped by the sanitizer along with every other iframe.
  */
-function fillEmbed(box: HTMLElement) {
+function fillEmbed(box: HTMLElement, nonce: string) {
   if (box.querySelector("iframe")) return; // already done
+  // A note can write <div data-embed-src="..."> by hand, and the attribute
+  // survives sanitisation. Only placeholders stamped with this render's nonce
+  // — which note text cannot guess — are honoured.
+  if (box.getAttribute("data-embed-nonce") !== nonce) {
+    box.remove();
+    return;
+  }
   const frame = document.createElement("iframe");
   frame.loading = "lazy";
   const html = box.getAttribute("data-embed-html");
@@ -237,6 +244,9 @@ function fillEmbed(box: HTMLElement) {
   } else {
     const src = box.getAttribute("data-embed-src");
     if (!src) return;
+    // Defence in depth: even with a valid nonce, never load a URL the provider
+    // allowlist would not have produced.
+    if (!/^https?:\/\//i.test(src) && !src.startsWith("asset:")) return;
     // Providers need their own origin and scripts to work; "allow-same-origin"
     // here refers to the provider's origin, not ours.
     frame.setAttribute(
@@ -253,6 +263,12 @@ function fillEmbed(box: HTMLElement) {
 export default function Preview({
   content, vault, knownNotes, resolveNote, onWikiClick, onTagClick, onToggleTask,
 }: Props) {
+  // Unguessable marker for placeholders this component emitted, so markup that
+  // merely looks like an embed cannot get an iframe built for it.
+  const nonce = useMemo(
+    () => Math.random().toString(36).slice(2) + Date.now().toString(36),
+    []
+  );
   const [html, setHtml] = useState("");
   const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -293,7 +309,7 @@ export default function Preview({
         return `<div class="transclusion"><div class="transclusion-title">↪ ${name.trim()}</div>\n\n${inner}\n\n</div>`;
       });
 
-      src = replaceEmbedBlocks(src, vault);
+      src = replaceEmbedBlocks(src, vault, nonce);
       const math: string[] = [];
       src = extractMath(src, math);
       src = transformCallouts(src);
@@ -340,7 +356,7 @@ export default function Preview({
         // confirmation prompt for unknown domains.
         ADD_ATTR: [
           "data-wiki", "data-tag", "data-task", "class", "width", "target", "id",
-          "data-embed-url", "data-embed-aspect", "data-embed-src",
+          "data-embed-url", "data-embed-aspect", "data-embed-src", "data-embed-nonce",
           "data-embed-html", "rel",
         ],
       });
@@ -349,7 +365,7 @@ export default function Preview({
     return () => {
       cancelled = true;
     };
-  }, [content, vault, resolveNote]);
+  }, [content, vault, resolveNote, nonce]);
 
   // Render any Mermaid diagrams after the HTML is in the DOM.
   useEffect(() => {
@@ -365,8 +381,8 @@ export default function Preview({
     // Turn embed placeholders into real iframes now that the HTML is in the DOM.
     hostRef.current
       ?.querySelectorAll<HTMLElement>("[data-embed-src], [data-embed-html]")
-      .forEach(fillEmbed);
-  }, [html, knownNotes]);
+      .forEach((el) => fillEmbed(el, nonce));
+  }, [html, knownNotes, nonce]);
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const el = e.target as HTMLElement;
@@ -393,8 +409,9 @@ export default function Preview({
         const box = document.createElement("div");
         box.className = `embed-box embed-${aspect}`;
         box.setAttribute("data-embed-src", url);
+        box.setAttribute("data-embed-nonce", nonce);
         card.replaceWith(box);
-        fillEmbed(box);
+        fillEmbed(box, nonce);
       }
       return;
     }

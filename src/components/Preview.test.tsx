@@ -29,6 +29,32 @@ describe("Preview — iframe scritti a mano in una nota", () => {
     expect(container.querySelector("iframe")).toBeNull();
   });
 
+  it("ignores a placeholder div written by hand in a note", async () => {
+    // The attributes survive sanitisation, so the defence is the per-render
+    // nonce: markup that merely looks like an embed gets no iframe.
+    const { container } = show(
+      '<div class="embed-box" data-embed-src="https://esempio-non-in-elenco.test/x"></div>'
+    );
+    await waitFor(() => expect(container.innerHTML.length).toBeGreaterThan(0));
+    expect(container.querySelector("iframe")).toBeNull();
+  });
+
+  it("ignores a hand-written HTML embed placeholder", async () => {
+    const { container } = show(
+      '<div class="embed-box" data-embed-html="&lt;b&gt;x&lt;/b&gt;"></div>'
+    );
+    await waitFor(() => expect(container.innerHTML.length).toBeGreaterThan(0));
+    expect(container.querySelector("iframe")).toBeNull();
+  });
+
+  it("ignores a placeholder carrying a guessed nonce", async () => {
+    const { container } = show(
+      '<div class="embed-box" data-embed-nonce="abc123" data-embed-src="https://esempio.test/x"></div>'
+    );
+    await waitFor(() => expect(container.innerHTML.length).toBeGreaterThan(0));
+    expect(container.querySelector("iframe")).toBeNull();
+  });
+
   it("strips script tags and inline handlers", async () => {
     const { container } = show('<script>alert(1)</script><img src=x onerror="alert(1)">');
     await waitFor(() => expect(container.innerHTML.length).toBeGreaterThan(0));
