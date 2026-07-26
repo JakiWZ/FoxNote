@@ -1,14 +1,16 @@
 // Obsidian-style "live preview": render Markdown formatting inline while
 // editing, and hide the syntax markers (#, **, `, >) on every line except the
 // one the cursor is on.
-import { RangeSetBuilder } from "@codemirror/state";
+import { RangeSetBuilder, StateField, type EditorState } from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
   EditorView,
   ViewPlugin,
   type ViewUpdate,
+  WidgetType,
 } from "@codemirror/view";
+import { resolveEmbed } from "../lib/embeds";
 import { syntaxTree, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 
@@ -57,6 +59,99 @@ const hideMarksPlugin = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations }
 );
 
+// ---- Embeds rendered inline while editing ----
+
+/** Replaces a ```embed block with the live content, like Preview does. */
+class EmbedWidget extends WidgetType {
+  constructor(
+    readonly url: string,
+    readonly toLocalSrc: (p: string) => string
+  ) {
+    super();
+  }
+  eq(other: EmbedWidget) {
+    return other.url === this.url;
+  }
+  // Iframes must not be torn down and rebuilt on unrelated updates: that would
+  // reload the remote content (and restart any video) while typing.
+  ignoreEvent() {
+    return true;
+  }
+  toDOM() {
+    const r = resolveEmbed(this.url, this.toLocalSrc);
+    const wrap = document.createElement("div");
+    if (!r || r.kind === "link-card" || r.kind === "confirm") {
+      wrap.className = "embed-card";
+      const title = document.createElement("div");
+      title.className = "embed-card-title";
+      title.textContent = r
+        ? r.kind === "confirm"
+          ? `Contenuto esterno — ${r.provider}`
+          : r.provider
+        : "Embed non valido";
+      const note = document.createElement("div");
+      note.className = "embed-card-note";
+      note.textContent = r
+        ? r.kind === "confirm"
+          ? "Visibile in Anteprima dopo la conferma."
+          : "Questo servizio non permette l'incorporamento."
+        : this.url;
+      wrap.append(title, note);
+      return wrap;
+    }
+    wrap.className = `embed-box embed-${r.aspect}`;
+    const frame = document.createElement("iframe");
+    frame.src = r.src;
+    frame.loading = "lazy";
+    frame.setAttribute("allow", "fullscreen; clipboard-write");
+    wrap.appendChild(frame);
+    return wrap;
+  }
+}
+
+/** Match a whole ```embed fence and capture its first non-empty line. */
+const EMBED_FENCE = /^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm;
+
+function buildEmbedDecos(
+  state: EditorState,
+  toLocalSrc: (p: string) => string
+): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>();
+  const text = state.doc.toString();
+  const cursor = state.selection.main.head;
+  EMBED_FENCE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = EMBED_FENCE.exec(text))) {
+    const from = m.index;
+    const to = from + m[0].length;
+    // Show the source again when the cursor is inside the block.
+    if (cursor >= from && cursor <= to) continue;
+    const url = m[1].split("\n").map((l) => l.trim()).find(Boolean);
+    if (!url || url.toLowerCase() === "html") continue;
+    builder.add(
+      from,
+      to,
+      Decoration.replace({ widget: new EmbedWidget(url, toLocalSrc), block: true })
+    );
+  }
+  return builder.finish();
+}
+
+/**
+ * Block decorations change line heights, so CodeMirror requires them to come
+ * from a state field — providing them from a ViewPlugin throws at render time.
+ */
+function embedField(toLocalSrc: (p: string) => string) {
+  const field = StateField.define<DecorationSet>({
+    create: (state) => buildEmbedDecos(state, toLocalSrc),
+    update: (deco, tr) =>
+      tr.docChanged || tr.selection
+        ? buildEmbedDecos(tr.state, toLocalSrc)
+        : deco.map(tr.changes),
+  });
+  return [field, EditorView.decorations.from(field)];
+}
+
 // Visual styling for the rendered formatting.
 const mdHighlight = HighlightStyle.define([
   { tag: t.heading1, fontSize: "1.8em", fontWeight: "700", lineHeight: "1.4" },
@@ -73,4 +168,9 @@ const mdHighlight = HighlightStyle.define([
   { tag: t.list, color: "var(--text)" },
 ]);
 
-export const livePreview = [syntaxHighlighting(mdHighlight), hideMarksPlugin];
+/** `toLocalSrc` resolves vault-relative paths (PDFs) for the WebView. */
+export const livePreview = (toLocalSrc: (p: string) => string) => [
+  syntaxHighlighting(mdHighlight),
+  hideMarksPlugin,
+  embedField(toLocalSrc),
+];
