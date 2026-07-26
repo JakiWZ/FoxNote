@@ -69,10 +69,55 @@ fn write_note(
         NoteState::Encrypted => {
             let key = key.ok_or("Il vault è bloccato: la nota cifrata non può essere salvata")?;
             let sealed = crypto::encrypt_text(key, text)?;
-            fs::write(path, sealed).map_err(|e| e.to_string())
+            write_atomic(path, &sealed)
         }
-        NoteState::Plain => fs::write(path, text).map_err(|e| e.to_string()),
+        NoteState::Plain => write_atomic(path, text.as_bytes()),
     }
+}
+
+/// Scrive `bytes` in `path` senza mai lasciare il file a metà.
+///
+/// Un `fs::write` diretto tronca il file e poi lo riempie: se il processo muore
+/// o il disco si riempie nel mezzo, resta una nota mozza. Su una nota in chiaro
+/// è un fastidio recuperabile a occhio; su una nota cifrata il troncamento è
+/// definitivo, perché il tag non torna più e non c'è niente da leggere.
+///
+/// Qui si scrive su un temporaneo, lo si forza su disco con `sync_all` e solo
+/// allora lo si sposta al suo posto: `rename` sullo stesso filesystem è atomico,
+/// quindi la nota o è quella vecchia o è quella nuova, mai una via di mezzo.
+/// Il temporaneo che affianca `path` durante la scrittura.
+///
+/// **Deve cominciare per punto**: `build_tree` e tutte le scansioni WalkDir
+/// saltano i nomi col punto, quindi un temporaneo sopravvissuto a un crash non
+/// compare nell'albero, nella ricerca, nei tag né nel grafo.
+fn tmp_path(path: &Path) -> Result<PathBuf, String> {
+    let parent = path.parent().ok_or("Percorso senza cartella superiore")?;
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("Nome del file non valido")?;
+    Ok(parent.join(format!(".{name}.foxnote-tmp")))
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+
+    let tmp = tmp_path(path)?;
+
+    let write = || -> std::io::Result<()> {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        Ok(())
+    };
+    if let Err(e) = write() {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        e.to_string()
+    })
 }
 
 #[derive(Serialize)]
@@ -202,7 +247,7 @@ pub fn create_file(path: String) -> Result<(), String> {
     if let Some(parent) = Path::new(&path).parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    fs::write(&path, "").map_err(|e| e.to_string())
+    write_atomic(Path::new(&path), b"")
 }
 
 #[tauri::command]
@@ -258,7 +303,7 @@ pub fn save_pasted_image(root: String, dir: String, ext: String, data_base64: St
         .as_millis();
     let name = format!("pasted-{ts}.{ext}");
     let dest = Path::new(&dir).join(&name);
-    fs::write(&dest, bytes).map_err(|e| e.to_string())?;
+    write_atomic(&dest, &bytes)?;
     Ok(name)
 }
 
@@ -894,6 +939,80 @@ mod tests {
             !err.contains("parola"),
             "l'errore lascia trapelare il contenuto: {err}"
         );
+    }
+
+    // ---- Scrittura atomica ----
+
+    #[test]
+    fn writing_never_leaves_a_temporary_file_behind() {
+        let dir = tempdir("atomica_pulizia");
+        let file = dir.join("nota.md");
+        write_file_keyed(&file.to_string_lossy(), "contenuto", None).unwrap();
+
+        let residui: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.contains("foxnote-tmp"))
+            .collect();
+        assert!(residui.is_empty(), "temporanei rimasti: {residui:?}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "contenuto");
+    }
+
+    #[test]
+    fn the_temporary_file_is_hidden_so_the_vault_ignores_it() {
+        // Il nome deve cominciare per punto: è ciò che tiene un temporaneo
+        // sopravvissuto a un crash fuori da albero, ricerca, tag e grafo.
+        let tmp = tmp_path(Path::new("/vault/sotto/nota.md")).unwrap();
+        let name = tmp.file_name().unwrap().to_string_lossy().to_string();
+        assert!(name.starts_with('.'), "il temporaneo è visibile: {name}");
+        assert_eq!(tmp.parent().unwrap(), Path::new("/vault/sotto"));
+
+        // ...e di fatto sparisce da albero e ricerca.
+        let dir = tempdir("atomica_invisibile");
+        fs::write(dir.join(&name), "roba a metà con girasole").unwrap();
+        fs::write(dir.join("vera.md"), "nota vera con girasole").unwrap();
+        let root = dir.to_string_lossy().to_string();
+
+        let albero = list_dir(root.clone()).unwrap();
+        assert_eq!(albero.len(), 1, "il temporaneo compare nell'albero");
+        assert_eq!(albero[0].name, "vera.md");
+        assert_eq!(
+            search_vault_keyed(&root, "girasole", None).unwrap().len(),
+            1,
+            "la ricerca legge dentro il temporaneo"
+        );
+    }
+
+    #[test]
+    fn the_old_note_survives_a_write_that_fails_partway() {
+        // Si simula il crash a metà scrittura occupando il percorso del
+        // temporaneo con una cartella: `File::create` non può riuscire.
+        // Se la scrittura andasse diretta sulla destinazione — cioè se non
+        // fosse atomica — la nota originale sarebbe già stata troncata qui.
+        let dir = tempdir("atomica_fallimento");
+        let file = dir.join("nota.md");
+        fs::write(&file, "contenuto originale, prezioso").unwrap();
+        fs::create_dir_all(tmp_path(&file).unwrap()).unwrap();
+
+        assert!(
+            write_atomic(&file, b"sovrascrittura").is_err(),
+            "la scrittura doveva fallire"
+        );
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "contenuto originale, prezioso",
+            "la nota è stata persa da una scrittura fallita"
+        );
+    }
+
+    #[test]
+    fn writing_does_not_leave_the_temporary_behind() {
+        let dir = tempdir("atomica_pulizia_2");
+        let file = dir.join("nota.md");
+        write_atomic(&file, b"contenuto").unwrap();
+        assert!(!tmp_path(&file).unwrap().exists(), "temporaneo rimasto");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "contenuto");
     }
 
     #[test]
