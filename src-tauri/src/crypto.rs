@@ -129,9 +129,33 @@ fn default_params() -> (u32, u32, u32) {
 
 // ---- Formato delle note ----
 
-/// True se il contenuto è una nota cifrata da FoxNote.
+/// True se il contenuto è una nota cifrata da FoxNote, **di qualunque versione**.
+///
+/// Deve guardare solo il magic, mai la versione. Se pretendesse la versione
+/// esatta, una nota scritta da una FoxNote più recente non risulterebbe cifrata,
+/// e `write_note` la sovrascriverebbe in chiaro distruggendola: il file sembra
+/// testo, quindi viene trattato come testo. Riconoscere la busta e *poi*
+/// rifiutarsi di decifrarla è l'unico ordine sicuro.
 pub fn is_encrypted(bytes: &[u8]) -> bool {
-    bytes.len() >= HEADER_LEN && bytes.starts_with(MAGIC) && bytes[MAGIC.len()] == VERSION
+    bytes.len() >= HEADER_LEN && bytes.starts_with(MAGIC)
+}
+
+/// La versione del formato dichiarata dalla busta.
+fn envelope_version(bytes: &[u8]) -> Option<u8> {
+    is_encrypted(bytes).then(|| bytes[MAGIC.len()])
+}
+
+/// Le versioni di busta che questa build sa leggere **e** riscrivere.
+/// Aggiungere qui, mai togliere.
+const SUPPORTED_VERSIONS: &[u8] = &[1];
+
+/// True se la busta è di una versione che sappiamo gestire.
+///
+/// Serve a chi *scrive*: su una nota di versione sconosciuta non si può
+/// riscrivere nulla, nemmeno ricifrandola col formato che conosciamo, perché
+/// sarebbe comunque distruggere il contenuto originale.
+pub fn is_supported(bytes: &[u8]) -> bool {
+    envelope_version(bytes).is_some_and(|v| SUPPORTED_VERSIONS.contains(&v))
 }
 
 /// Trasforma il testo di una nota nella sua busta cifrata.
@@ -149,11 +173,24 @@ pub fn encrypt_text(key: &[u8; KEY_LEN], text: &str) -> Result<Vec<u8>, String> 
     Ok(out)
 }
 
-/// L'inverso di `encrypt_text`.
+/// L'inverso di `encrypt_text`, che smista sulla versione dichiarata dalla busta.
+///
+/// Ogni versione mai scritta deve restare leggibile per sempre: è il motivo per
+/// cui il numero sta dentro il file. Joplin tiene vivi dieci metodi di
+/// cifratura per la stessa ragione. Una versione **sconosciuta** non è un errore
+/// di dati: è un file scritto da una FoxNote più nuova, e va detto così.
 pub fn decrypt_text(key: &[u8; KEY_LEN], bytes: &[u8]) -> Result<String, String> {
-    if !is_encrypted(bytes) {
-        return Err("Non è una nota cifrata".into());
+    match envelope_version(bytes) {
+        Some(1) => decrypt_v1(key, bytes),
+        Some(v) => Err(format!(
+            "Nota cifrata in formato v{v}: è stata scritta da una versione più \
+             recente di FoxNote. Aggiorna l'app per aprirla."
+        )),
+        None => Err("Non è una nota cifrata".into()),
     }
+}
+
+fn decrypt_v1(key: &[u8; KEY_LEN], bytes: &[u8]) -> Result<String, String> {
     if bytes.len() < HEADER_LEN + NONCE_LEN {
         return Err("Nota cifrata danneggiata".into());
     }
@@ -409,6 +446,30 @@ mod tests {
         *unwrap_master(root, password).unwrap().unwrap()
     }
 
+    /// Genera i fixture v1 con il codice *attuale*. Da eseguire una volta sola
+    /// con `cargo test genera_fixture_v1 -- --ignored`, prima di cambiare il
+    /// formato: dopo non sarebbe più possibile produrre un v1 autentico.
+    #[test]
+    #[ignore]
+    fn genera_fixture_v1() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().to_string();
+        let _ = fs::remove_file(keyfile_path(&root));
+        init_keyfile(&root, "password-del-fixture").unwrap();
+        let key = key_of(&root, "password-del-fixture");
+        fs::write(
+            dir.join("nota-v1.bin"),
+            encrypt_text(&key, &fixture_plaintext()).unwrap(),
+        )
+        .unwrap();
+    }
+
+    /// Il testo esatto che il fixture v1 deve restituire, per sempre.
+    fn fixture_plaintext() -> String {
+        "# Nota storica\nAccenti àèìòù, emoji 🦊, apostrofo dell'utente.\nRiga finale.\n".into()
+    }
+
     #[test]
     fn encrypt_then_decrypt_returns_the_exact_same_text() {
         let key = [7u8; KEY_LEN];
@@ -477,9 +538,43 @@ mod tests {
     fn is_encrypted_does_not_mistake_a_markdown_note() {
         assert!(!is_encrypted(b"# Una nota normale\n"));
         assert!(!is_encrypted(b""));
-        assert!(!is_encrypted(b"FOXENC")); // magic senza versione
+        assert!(!is_encrypted(b"FOXENC")); // magic senza byte di versione
         assert!(is_encrypted(b"FOXENC\x01........"));
-        assert!(!is_encrypted(b"FOXENC\x02........"), "versione futura accettata");
+    }
+
+    #[test]
+    fn a_note_from_a_newer_foxnote_is_recognised_as_encrypted() {
+        // Il punto: una busta di versione futura deve risultare CIFRATA, non
+        // testo. Se `is_encrypted` la rifiutasse, `write_note` la scriverebbe in
+        // chiaro sopra e la distruggerebbe.
+        let futura = b"FOXENC\x7f qualunque cosa venga dopo";
+        assert!(is_encrypted(futura), "una busta futura non è stata riconosciuta");
+
+        let err = decrypt_text(&[0u8; KEY_LEN], futura).unwrap_err();
+        assert!(
+            err.contains("più recente"),
+            "l'errore non spiega che serve aggiornare: {err}"
+        );
+    }
+
+    #[test]
+    fn a_v1_note_written_by_an_older_foxnote_still_opens() {
+        // Fixture generato con il codice di v0.2.0 e messo sotto controllo di
+        // versione: è la sola prova che il formato v1 resta leggibile. Va
+        // aggiunto un fixture nuovo a ogni versione del formato, mai sostituito.
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let root = dir.to_string_lossy().to_string();
+        let master = unwrap_master(&root, "password-del-fixture")
+            .expect("keyfile del fixture illeggibile")
+            .expect("la password del fixture non apre più il keyfile");
+        let bytes = fs::read(dir.join("nota-v1.bin")).unwrap();
+
+        assert_eq!(envelope_version(&bytes), Some(1), "il fixture non è più v1");
+        assert_eq!(
+            decrypt_text(&master, &bytes).unwrap(),
+            fixture_plaintext(),
+            "una nota v1 non si legge più: compatibilità all'indietro rotta"
+        );
     }
 
     #[test]

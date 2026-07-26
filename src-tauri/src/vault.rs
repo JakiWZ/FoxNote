@@ -15,12 +15,36 @@ use crate::crypto::{self, CryptoState, KEY_LEN};
 /// `None` means "cannot be read as text here": a binary file, or an encrypted
 /// note while the vault is locked. The vault-wide scans below simply skip
 /// those, which is why search and tags cover encrypted notes only when unlocked.
-fn read_note(path: &Path, key: Option<&[u8; KEY_LEN]>) -> Option<(String, bool)> {
+fn read_note(path: &Path, key: Option<&[u8; KEY_LEN]>) -> Option<(String, NoteState)> {
     let bytes = fs::read(path).ok()?;
     if crypto::is_encrypted(&bytes) {
-        return key.and_then(|k| crypto::decrypt_text(k, &bytes).ok()).map(|t| (t, true));
+        // Le buste di versione sconosciuta non si decifrano: `decrypt_text`
+        // fallisce e la nota viene saltata, che è quello che vogliamo.
+        return key
+            .and_then(|k| crypto::decrypt_text(k, &bytes).ok())
+            .map(|t| (t, NoteState::Encrypted));
     }
-    String::from_utf8(bytes).ok().map(|t| (t, false))
+    String::from_utf8(bytes).ok().map(|t| (t, NoteState::Plain))
+}
+
+/// Lo stato del file che stiamo per riscrivere.
+#[derive(PartialEq, Clone, Copy)]
+enum NoteState {
+    /// Testo normale, o file non ancora esistente.
+    Plain,
+    /// Busta cifrata in un formato che sappiamo scrivere.
+    Encrypted,
+    /// Busta cifrata di una versione che questa build non conosce: scritta da
+    /// una FoxNote più recente. Non si tocca, in nessun modo.
+    UnknownVersion,
+}
+
+fn note_state(path: &Path) -> NoteState {
+    match fs::read(path) {
+        Ok(b) if crypto::is_supported(&b) => NoteState::Encrypted,
+        Ok(b) if crypto::is_encrypted(&b) => NoteState::UnknownVersion,
+        _ => NoteState::Plain,
+    }
 }
 
 /// Write note text back, keeping the file in whatever state it was in.
@@ -28,19 +52,27 @@ fn read_note(path: &Path, key: Option<&[u8; KEY_LEN]>) -> Option<(String, bool)>
 /// This is the guard that matters: a note that is encrypted on disk must never
 /// silently turn back into plain text just because something rewrote its
 /// wikilinks or autosaved it.
-fn write_note(path: &Path, text: &str, encrypted: bool, key: Option<&[u8; KEY_LEN]>) -> Result<(), String> {
-    if encrypted {
-        let key = key.ok_or("Il vault è bloccato: la nota cifrata non può essere salvata")?;
-        let sealed = crypto::encrypt_text(key, text)?;
-        fs::write(path, sealed).map_err(|e| e.to_string())
-    } else {
-        fs::write(path, text).map_err(|e| e.to_string())
+///
+/// E una busta di versione sconosciuta non va riscritta **affatto** — nemmeno
+/// ricifrandola nel formato che conosciamo, perché il contenuto originale
+/// andrebbe perso lo stesso. Meglio rifiutare il salvataggio e dirlo.
+fn write_note(
+    path: &Path,
+    text: &str,
+    state: NoteState,
+    key: Option<&[u8; KEY_LEN]>,
+) -> Result<(), String> {
+    match state {
+        NoteState::UnknownVersion => Err("Questa nota è stata scritta da una versione più \
+             recente di FoxNote: aggiorna l'app invece di sovrascriverla."
+            .into()),
+        NoteState::Encrypted => {
+            let key = key.ok_or("Il vault è bloccato: la nota cifrata non può essere salvata")?;
+            let sealed = crypto::encrypt_text(key, text)?;
+            fs::write(path, sealed).map_err(|e| e.to_string())
+        }
+        NoteState::Plain => fs::write(path, text).map_err(|e| e.to_string()),
     }
-}
-
-/// True when the file on disk is currently an encrypted note.
-fn is_encrypted_on_disk(path: &Path) -> bool {
-    fs::read(path).map(|b| crypto::is_encrypted(&b)).unwrap_or(false)
 }
 
 #[derive(Serialize)]
@@ -157,7 +189,7 @@ fn write_file_keyed(path: &str, content: &str, key: Option<&[u8; KEY_LEN]>) -> R
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    write_note(p, content, is_encrypted_on_disk(p), key)
+    write_note(p, content, note_state(p), key)
 }
 
 #[tauri::command]
@@ -378,10 +410,10 @@ fn rename_note_keyed(
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
-        if let Some((content, was_encrypted)) = read_note(path, key) {
+        if let Some((content, state)) = read_note(path, key) {
             let replaced = re.replace_all(&content, format!("${{1}}{new_stem}${{2}}"));
             if replaced != content {
-                let _ = write_note(path, replaced.as_ref(), was_encrypted, key);
+                let _ = write_note(path, replaced.as_ref(), state, key);
             }
         }
     }
@@ -427,11 +459,11 @@ fn rename_file_keyed(
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
-        if let Some((content, was_encrypted)) = read_note(path, key) {
+        if let Some((content, state)) = read_note(path, key) {
             let step1 = embed_re.replace_all(&content, format!("${{1}}{new_name}${{2}}"));
             let step2 = md_re.replace_all(&step1, format!("${{1}}${{2}}{new_name}${{3}}"));
             if step2 != content {
-                let _ = write_note(path, step2.as_ref(), was_encrypted, key);
+                let _ = write_note(path, step2.as_ref(), state, key);
             }
         }
     }
@@ -861,6 +893,28 @@ mod tests {
         assert!(
             !err.contains("parola"),
             "l'errore lascia trapelare il contenuto: {err}"
+        );
+    }
+
+    #[test]
+    fn a_note_from_a_newer_foxnote_is_never_overwritten_as_plaintext() {
+        // Il caso che il vecchio `is_encrypted` sbagliava: una busta di versione
+        // sconosciuta sembrava testo, e il primo salvataggio la cancellava.
+        let dir = tempdir("versione_futura");
+        let file = dir.join("dal futuro.md");
+        let futura = b"FOXENC\x7f contenuto di una FoxNote piu recente";
+        fs::write(&file, futura).unwrap();
+
+        // Leggerla fallisce, ma con un messaggio che dice cosa fare.
+        let err = read_file_keyed(&file.to_string_lossy(), Some(&TEST_KEY)).unwrap_err();
+        assert!(err.contains("più recente"), "errore poco chiaro: {err}");
+
+        // E soprattutto: salvarci sopra non la butta via.
+        let _ = write_file_keyed(&file.to_string_lossy(), "testo qualunque", Some(&TEST_KEY));
+        assert_eq!(
+            fs::read(&file).unwrap(),
+            futura,
+            "una nota di versione sconosciuta è stata sovrascritta"
         );
     }
 
