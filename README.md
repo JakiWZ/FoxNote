@@ -62,6 +62,12 @@ Da fare:
 - Cifratura di un'intera cartella in un colpo solo
 - Prestazioni su vault molto grandi (migliaia di note): mai misurate
 
+## Sicurezza
+
+- [Modello di minaccia](docs/MODELLO-DI-MINACCIA.md) — da cosa l'app protegge, da cosa no, e le prove raccolte.
+- [Formato di cifratura](docs/FORMATO-CIFRATURA.md) — la specifica completa, con un decifratore di riferimento indipendente da FoxNote.
+- [SECURITY.md](SECURITY.md) — come segnalare una vulnerabilità.
+
 ## Licenza
 
 MIT — vedi [LICENSE](LICENSE).

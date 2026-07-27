@@ -20,6 +20,12 @@ divulgazione.
 
 Solo l'ultima versione rilasciata riceve correzioni di sicurezza.
 
+Il **[modello di minaccia](docs/MODELLO-DI-MINACCIA.md)** dice da chi l'app
+protegge, da chi no, e quali difese sono state valutate e scartate — con il
+perché. Leggerlo prima di proporre irrobustimenti: alcune raccomandazioni
+diffuse (offuscamento, anti-debugging, certificate pinning) qui non si
+applicano, e il documento spiega la ragione.
+
 ## Cosa protegge l'app
 
 - **Contenuto delle note sanificato** (DOMPurify) prima di essere reso.
