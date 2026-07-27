@@ -369,7 +369,7 @@ fn search_vault_keyed(
         return Ok(vec![]);
     }
     let mut hits = Vec::new();
-    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+    for entry in WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
         let path = entry.path();
         if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
             continue;
@@ -413,7 +413,7 @@ fn collect_tags_keyed(
     use std::collections::HashMap;
     let re = regex::Regex::new(r"(?:^|\s)#([A-Za-z0-9_][\w/-]*)").map_err(|e| e.to_string())?;
     let mut counts: HashMap<String, usize> = HashMap::new();
-    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+    for entry in WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
         let path = entry.path();
         if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
             continue;
@@ -519,7 +519,7 @@ fn rename_file_keyed(
     let from_path = Path::new(&from);
     let old_full = from_path.file_name().and_then(|s| s.to_str()).ok_or("Nome non valido")?.to_string();
     let parent = from_path.parent().ok_or("Il file non ha una cartella superiore")?;
-    let to_path = parent.join(&new_name);
+    let to_path = parent.join(new_name);
     if to_path.exists() {
         return Err("Esiste già un elemento con questo nome".into());
     }
@@ -639,7 +639,7 @@ pub fn list_trash(root: String) -> Result<Vec<TrashEntry>, String> {
             is_dir: entry.path().is_dir(),
         });
     }
-    items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    items.sort_by_key(|a| a.name.to_lowercase());
     Ok(items)
 }
 
@@ -651,7 +651,7 @@ pub fn restore_trash(root: String, name: String) -> Result<(), String> {
     let src = trash.join(&name);
     assert_within(&trash, &src)?;
     // Strip the "N_" collision prefix added on delete, if present.
-    let restored_name = name.splitn(2, '_').nth(1).filter(|_| name.chars().next().map_or(false, |c| c.is_ascii_digit())).unwrap_or(&name);
+    let restored_name = name.split_once('_').map(|x| x.1).filter(|_| name.chars().next().is_some_and(|c| c.is_ascii_digit())).unwrap_or(&name);
     safe_name(restored_name)?;
     let dest = Path::new(&root).join(restored_name);
     if dest.exists() {
@@ -700,10 +700,10 @@ fn unlinked_mentions_keyed(
     exclude: &str,
     keys: &KeySet,
 ) -> Result<Vec<SearchHit>, String> {
-    let word_re = regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(&name))).map_err(|e| e.to_string())?;
-    let link_re = regex::Regex::new(&format!(r"(?i)\[\[[^\]]*{}[^\]]*\]\]", regex::escape(&name))).map_err(|e| e.to_string())?;
+    let word_re = regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(name))).map_err(|e| e.to_string())?;
+    let link_re = regex::Regex::new(&format!(r"(?i)\[\[[^\]]*{}[^\]]*\]\]", regex::escape(name))).map_err(|e| e.to_string())?;
     let mut hits = Vec::new();
-    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+    for entry in WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
         let path = entry.path();
         if path.to_string_lossy() == exclude { continue; }
         if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) { continue; }

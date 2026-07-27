@@ -317,8 +317,15 @@ struct Block {
     ct: Vec<u8>,
 }
 
+/// Quel che si ricava scorrendo una busta v2: id della chiave, nonce di base,
+/// numero di blocchi dichiarato e i blocchi effettivamente trovati.
+type BustaV2 = ([u8; KEY_ID_LEN], [u8; NONCE_LEN], u32, Vec<Block>);
+
+/// Le master key aperte con la password, e l'id di quella attiva.
+pub type ChiaviAperte = (HashMap<String, Zeroizing<[u8; KEY_LEN]>>, String);
+
 /// Scorre l'intestazione e i blocchi di una busta v2 senza decifrare nulla.
-fn parse_v2(bytes: &[u8]) -> Result<([u8; KEY_ID_LEN], [u8; NONCE_LEN], u32, Vec<Block>), String> {
+fn parse_v2(bytes: &[u8]) -> Result<BustaV2, String> {
     if bytes.len() < V2_HEADER_LEN {
         return Err("Nota cifrata danneggiata".into());
     }
@@ -512,7 +519,7 @@ pub fn keyfile_key_count(raw: &str) -> Result<usize, String> {
 fn parse_keyfile(raw: &str) -> Result<KeyFile, String> {
 
     // v2: l'elenco di chiavi.
-    if let Ok(kf) = serde_json::from_str::<KeyFile>(&raw) {
+    if let Ok(kf) = serde_json::from_str::<KeyFile>(raw) {
         if kf.v == 2 && kf.kdf == "argon2id" {
             return Ok(kf);
         }
@@ -520,7 +527,7 @@ fn parse_keyfile(raw: &str) -> Result<KeyFile, String> {
     // v1: chiave sola, senza identificatore. Le si assegna l'id convenzionale
     // di sotto, che è lo stesso che le note v1 non nominano.
     let old: KeyFileV1 =
-        serde_json::from_str(&raw).map_err(|_| "Keyfile danneggiato".to_string())?;
+        serde_json::from_str(raw).map_err(|_| "Keyfile danneggiato".to_string())?;
     if old.v != 1 || old.kdf != "argon2id" {
         return Err("Keyfile scritto da una versione più recente di FoxNote".into());
     }
@@ -645,7 +652,7 @@ pub fn init_keyfile(root: &str, password: &str) -> Result<(), String> {
 pub fn unwrap_all(
     root: &str,
     password: &str,
-) -> Result<Option<(HashMap<String, Zeroizing<[u8; KEY_LEN]>>, String)>, String> {
+) -> Result<Option<ChiaviAperte>, String> {
     let kf = read_keyfile(root)?;
     let mut keys = HashMap::new();
     for wk in &kf.keys {
@@ -669,7 +676,7 @@ pub fn unwrap_all(
 pub fn unwrap_all_for_test(
     root: &str,
     password: &str,
-) -> Result<Option<(HashMap<String, Zeroizing<[u8; KEY_LEN]>>, String)>, String> {
+) -> Result<Option<ChiaviAperte>, String> {
     unwrap_all(root, password)
 }
 

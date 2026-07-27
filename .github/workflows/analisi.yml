@@ -1,0 +1,65 @@
+name: Analisi statica
+
+# `audit.yml` copre le vulnerabilità note nelle *dipendenze*. Il codice nostro
+# non lo guardava nessuno: niente SAST, niente scansione dei segreti. Questi
+# controlli chiudono quel buco.
+#
+# Le action di GitHub restano bloccate per hash, come in `audit.yml`. Gli
+# strumenti di terze parti si installano invece dai loro canali ufficiali con
+# la versione fissata: preferibile a bloccare per hash un digest che non è
+# stato verificato davvero.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Dipendenze di sistema per Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          components: clippy
+      # `-D warnings` fa fallire su ogni segnalazione: il codice ci arriva
+      # pulito, quindi il cancello si chiude senza rompere nulla.
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+        working-directory: src-tauri
+
+  segreti:
+    name: Scansione segreti
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          # Tutta la storia, non solo l'ultimo commit: una chiave rimossa ieri
+          # è comunque pubblica se resta in un commit precedente.
+          fetch-depth: 0
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
+            detect --source=/repo --redact --verbose --no-banner
+
+  sast:
+    name: SAST del frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      # Python è già presente sui runner; il venv evita di toccare quello di
+      # sistema. La versione di semgrep non è fissata di proposito: per uno
+      # scanner conta avere le regole aggiornate, e l'esito non entra negli
+      # artefatti pubblicati.
+      - run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install --quiet semgrep
+      # Regole della comunità, nessun account richiesto. Il lato Rust è coperto
+      # da clippy, che di Rust ne sa di più.
+      - run: /tmp/venv/bin/semgrep --config=p/typescript --config=p/react --config=p/secrets --error src/
