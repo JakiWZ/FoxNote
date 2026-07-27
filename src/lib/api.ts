@@ -99,6 +99,9 @@ export const searchVault = (root: string, query: string) =>
   invoke<SearchHit[]>("search_vault", { root, query });
 export const listMarkdownFiles = (root: string) =>
   invoke<[string, string][]>("list_markdown_files", { root });
+/** I percorsi delle note cifrate: una chiamata per tutto l'albero, non una per riga. */
+export const listEncryptedNotes = (root: string) =>
+  invoke<string[]>("list_encrypted_notes", { root });
 export const collectTags = (root: string) =>
   invoke<[string, number][]>("collect_tags", { root });
 export const savePastedImage = (

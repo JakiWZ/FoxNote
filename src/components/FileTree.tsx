@@ -8,6 +8,8 @@ interface Props {
   onOpen: (path: string) => void;
   onContextMenu: (node: FileNode, x: number, y: number) => void;
   onMove: (from: string, toDir: string) => void;
+  /** Percorsi delle note cifrate, per il lucchetto. */
+  encrypted?: Set<string>;
 }
 
 // Shared drag/open state passed down the recursive tree.
@@ -21,6 +23,7 @@ interface Ctx {
   overPath: string | null;
   dragPath: string | null;
   wasDragging: () => boolean;
+  encrypted: Set<string>;
 }
 
 function TreeItem({ node, ctx }: { node: FileNode; ctx: Ctx }) {
@@ -88,6 +91,11 @@ function TreeItem({ node, ctx }: { node: FileNode; ctx: Ctx }) {
           <Icon name="file" size={14} />
         </span>
         <span>{node.name.replace(/\.md$/, "")}</span>
+        {ctx.encrypted.has(node.path) && (
+          <span className="tree-lock" title="Nota cifrata">
+            <Icon name="lock" size={11} />
+          </span>
+        )}
       </div>
     </div>
   );
@@ -99,6 +107,7 @@ export default function FileTree({
   onOpen,
   onContextMenu,
   onMove,
+  encrypted,
 }: Props) {
   const [openPaths, setOpenPaths] = useState<Set<string>>(new Set());
   const [dragPath, setDragPath] = useState<string | null>(null);
@@ -178,6 +187,7 @@ export default function FileTree({
     overPath,
     dragPath,
     wasDragging: () => draggedFlag.current,
+    encrypted: encrypted ?? new Set(),
   };
 
   if (nodes.length === 0) {

@@ -7,6 +7,7 @@ import {
   cryptoEncryptNote,
   cryptoLock,
   cryptoNoteEncrypted,
+  listEncryptedNotes,
   cryptoStatus,
   dirExists,
   gitIsRepo,
@@ -107,6 +108,8 @@ export default function App() {
   const [vault, setVault] = useState<string | null>(null);
   /** Il vault ha la cifratura attiva ma non è ancora sbloccato in questa sessione. */
   const [needsUnlock, setNeedsUnlock] = useState(false);
+  /** Percorsi delle note cifrate, per il lucchetto nell'albero. */
+  const [encrypted, setEncrypted] = useState<Set<string>>(new Set());
   const [vaults, setVaults] = useState<RecentVault[]>(() => loadVaults());
   const [missingVault, setMissingVault] = useState<string | null>(null);
   const [bootstrapped, setBootstrapped] = useState(false);
@@ -414,11 +417,42 @@ export default function App() {
   const refreshTree = useCallback(async (root: string) => {
     setTree(await listDir(root));
     setMdFiles(await listMarkdownFiles(root));
+    // Quali note mostrano il lucchetto. Non richiede il vault sbloccato.
+    setEncrypted(new Set(await listEncryptedNotes(root).catch(() => [])));
   }, []);
 
   useEffect(() => {
     if (vault) refreshTree(vault);
   }, [vault, refreshTree]);
+
+  // Blocco automatico: dopo N minuti senza attività la master key viene
+  // azzerata e il vault torna a chiedere la password. Senza questo la
+  // cifratura protegge il disco spento ma non il portatile lasciato aperto,
+  // che è lo scenario più comune.
+  useEffect(() => {
+    const minuti = settings.autoLockMinutes;
+    if (!vault || minuti <= 0 || needsUnlock) return;
+    let timer: number | undefined;
+    const riarma = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(async () => {
+        // Si blocca solo se c'era davvero qualcosa da bloccare, altrimenti la
+        // schermata di sblocco comparirebbe su vault senza cifratura.
+        const stato = await cryptoStatus(vault).catch(() => null);
+        if (!stato?.has_keyfile || !stato.unlocked) return;
+        await cryptoLock().catch(() => {});
+        setNeedsUnlock(true);
+        notify("Vault bloccato per inattività.");
+      }, minuti * 60_000);
+    };
+    const eventi = ["keydown", "mousedown", "wheel", "touchstart"] as const;
+    eventi.forEach((e) => window.addEventListener(e, riarma, { passive: true }));
+    riarma();
+    return () => {
+      clearTimeout(timer);
+      eventi.forEach((e) => window.removeEventListener(e, riarma));
+    };
+  }, [vault, settings.autoLockMinutes, needsUnlock, notify]);
 
   // Watch the vault on disk and refresh the tree (debounced) on external edits.
   const watchTimer = useRef<number | undefined>(undefined);
@@ -1367,6 +1401,7 @@ export default function App() {
                   onOpen={openFile}
                   onContextMenu={(node, x, y) => setMenu({ node, x, y })}
                   onMove={moveNode}
+                  encrypted={encrypted}
                 />
               </div>
             </>

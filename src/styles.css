@@ -1167,3 +1167,7 @@ body {
   text-transform: none; font-size: 15px; letter-spacing: 0; color: var(--text);
 }
 .unlock-panel input { width: 100%; margin-top: 12px; }
+
+/* Lucchetto accanto alle note cifrate nell'albero. */
+.tree-lock { display: inline-flex; align-items: center; margin-left: 5px; opacity: 0.55; flex-shrink: 0; }
+.tree-row:hover .tree-lock { opacity: 0.85; }

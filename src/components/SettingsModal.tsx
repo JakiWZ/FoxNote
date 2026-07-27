@@ -128,7 +128,34 @@ export default function SettingsModal({
             )}
 
             {cat === "crittografia" && (
-              <CryptoSettings vault={vault} onChanged={onCryptoChanged} />
+              <>
+                <CryptoSettings vault={vault} onChanged={onCryptoChanged} />
+                <div className="settings-group-label">Blocco automatico</div>
+                <section className="settings-card">
+                  <Row
+                    title="Blocca il vault dopo"
+                    hint="Minuti di inattività dopo i quali la chiave viene azzerata e va reinserita la password. 0 disattiva. Senza, la cifratura protegge il disco spento ma non il portatile lasciato aperto."
+                  >
+                    <div className="slider-row">
+                      <input
+                        type="range"
+                        min={0}
+                        max={120}
+                        step={5}
+                        value={draft.autoLockMinutes}
+                        onChange={(e) =>
+                          set("autoLockMinutes", Number(e.target.value))
+                        }
+                      />
+                      <span className="slider-value">
+                        {draft.autoLockMinutes === 0
+                          ? "mai"
+                          : `${draft.autoLockMinutes} min`}
+                      </span>
+                    </div>
+                  </Row>
+                </section>
+              </>
             )}
 
             {cat === "aspetto" && (

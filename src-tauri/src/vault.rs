@@ -669,6 +669,34 @@ fn unlinked_mentions_keyed(
     Ok(hits)
 }
 
+/// I percorsi delle note cifrate del vault.
+///
+/// Un comando solo per tutto l'albero invece di una domanda per nodo: l'albero
+/// si ridisegna spesso e una IPC per riga sarebbe uno spreco. Legge i primi
+/// byte di ogni nota, non il contenuto, e **non richiede il vault sbloccato**:
+/// serve a mostrare il lucchetto, non ad aprire niente.
+#[tauri::command]
+pub fn list_encrypted_notes(root: String) -> Result<Vec<String>, String> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) != Some("md") {
+            continue;
+        }
+        let mut head = [0u8; 7];
+        if let Ok(mut f) = fs::File::open(path) {
+            if f.read_exact(&mut head).is_ok() && crypto::is_encrypted(&head) {
+                out.push(path.to_string_lossy().to_string());
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// All Markdown files as (name-without-ext, full-path) pairs — used for the
 /// graph view and [[wikilink]] resolution.
 #[tauri::command]
@@ -1027,6 +1055,29 @@ mod tests {
         write_atomic(&file, b"contenuto").unwrap();
         assert!(!tmp_path(&file).unwrap().exists(), "temporaneo rimasto");
         assert_eq!(fs::read_to_string(&file).unwrap(), "contenuto");
+    }
+
+    #[test]
+    fn the_encrypted_notes_are_listed_without_unlocking_the_vault() {
+        // Il lucchetto nell'albero deve comparire anche a vault bloccato:
+        // sapere *che* una nota è cifrata non richiede poterla aprire.
+        let dir = tempdir("elenco_cifrate");
+        let sub = dir.join("sottocartella");
+        fs::create_dir_all(&sub).unwrap();
+        write_encrypted(&dir.join("segreta.md"), "contenuto");
+        write_encrypted(&sub.join("annidata.md"), "contenuto");
+        fs::write(dir.join("chiara.md"), "in chiaro").unwrap();
+        fs::write(dir.join("immagine.png"), b"\x89PNG").unwrap();
+
+        let mut elenco = list_encrypted_notes(dir.to_string_lossy().into()).unwrap();
+        elenco.sort();
+        assert_eq!(elenco.len(), 2, "elenco sbagliato: {elenco:?}");
+        assert!(elenco.iter().all(|p| p.ends_with(".md")));
+        assert!(elenco.iter().any(|p| p.ends_with("annidata.md")), "salta le sottocartelle");
+        assert!(
+            !elenco.iter().any(|p| p.ends_with("chiara.md")),
+            "una nota in chiaro è stata segnata come cifrata"
+        );
     }
 
     #[test]

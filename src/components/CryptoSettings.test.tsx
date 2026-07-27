@@ -3,6 +3,8 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import CryptoSettings from "./CryptoSettings";
 import UnlockPanel from "./UnlockPanel";
+import SettingsModal from "./SettingsModal";
+import { DEFAULT_SETTINGS, type Settings } from "../lib/settings";
 
 /** Stand in for the Rust side: `handlers` maps command name → return value. */
 function mockCrypto(handlers: Record<string, unknown>) {
@@ -146,6 +148,37 @@ describe("Impostazioni · Crittografia — cambio password", () => {
     mockCrypto({ crypto_status: SBLOCCATO });
     render(<CryptoSettings vault="/v" />);
     expect(await screen.findByText(/le note non vengono ricifrate/i)).toBeTruthy();
+  });
+});
+
+describe("Impostazioni · blocco automatico", () => {
+  it("is on by default, because a key left in memory protects nothing", () => {
+    // La cifratura senza blocco automatico protegge il disco spento ma non il
+    // portatile lasciato aperto, che è lo scenario più comune.
+    expect(DEFAULT_SETTINGS.autoLockMinutes).toBeGreaterThan(0);
+  });
+
+  it("offers the setting and lets it be turned off", () => {
+    let salvato: Settings | null = null;
+    mockCrypto({ crypto_status: SPENTA });
+    const { container } = render(
+      <SettingsModal
+        settings={DEFAULT_SETTINGS}
+        vault="/v"
+        onSave={(s) => (salvato = s)}
+        onClose={() => {}}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /crittografia/i }));
+    const slider = container.querySelector(
+      'input[type="range"]'
+    ) as HTMLInputElement;
+    expect(slider).toBeTruthy();
+
+    fireEvent.change(slider, { target: { value: "0" } });
+    expect(screen.getByText("mai")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^salva$/i }));
+    expect(salvato!.autoLockMinutes).toBe(0);
   });
 });
 

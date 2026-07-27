@@ -53,6 +53,7 @@ pub fn run() {
             vault::unlinked_mentions,
             vault::search_vault,
             vault::list_markdown_files,
+            vault::list_encrypted_notes,
             vault::collect_tags,
             vault::save_pasted_image,
             // crypto

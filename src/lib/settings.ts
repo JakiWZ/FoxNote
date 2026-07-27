@@ -57,6 +57,12 @@ export interface Settings {
   gitPullOnStartup: boolean;
   /** Message template for automatic commits; {date} is substituted. */
   gitCommitMessage: string;
+  /**
+   * Minuti di inattività dopo i quali il vault cifrato si richiude da solo;
+   * 0 disattiva. Senza, la cifratura protegge il disco spento ma non il
+   * portatile lasciato aperto: la master key resta in memoria a tempo indefinito.
+   */
+  autoLockMinutes: number;
   hotkeys: Hotkeys;
 }
 
@@ -81,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   gitPushAfterCommit: false,
   gitPullOnStartup: false,
   gitCommitMessage: "vault backup: {date}",
+  autoLockMinutes: 15,
   hotkeys: {
     palette: "mod+p",
     save: "mod+s",
