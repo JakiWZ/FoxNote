@@ -40,27 +40,52 @@ npm run tauri build    # crea il bundle .app / installer
 
 ```
 src/                    frontend React
-  components/           FileTree, Editor, Preview, GraphView, TerminalPanel
-  lib/api.ts            wrapper tipizzati dei comandi Rust
+  App.tsx              orchestrazione: routing viste, palette, menu
+  state/               SettingsProvider, ToastProvider, DialogProvider
+  hooks/               useTabs, useVaultTree, useCryptoSession,
+                       useGitAutomation, useGraph, useBacklinks, ...
+  components/
+    editor/            Editor, Preview, livePreview, slashComplete
+    views/             GraphView, Canvas, Bases, Kanban, Calendar
+    panels/            FileTree, GitPanel, StarredPanel, ActivityBar,
+                       CommandPalette
+    crypto/            CryptoSettings, UnlockPanel
+    shell/             Welcome, SettingsModal, TrashModal, Icon, Dialogs
+    terminal/          TerminalPanel
+  lib/                 api.ts, embeds, panels, settings, vaults
 src-tauri/src/
-  vault.rs              comandi filesystem + ricerca
-  terminal.rs           sessioni PTY e streaming
-  lib.rs                registrazione comandi
+  vault/mod.rs         comandi filesystem + ricerca (test in tests.rs)
+  vault/tests.rs       data integrity, confini del vault, write atomic
+  crypto/mod.rs        stato della sessione + comandi (test in tests.rs)
+  crypto/tests.rs      locked vault, poisoned mutex, folder encrypt/decrypt
+  benches/vault.rs     list/search/tags su 1k/5k/10k note
+  terminal.rs          sessioni PTY e streaming
+  lib.rs               registrazione comandi
 ```
 
 ## Roadmap
 
-Fatti dopo la prima stesura di questo elenco: live preview in-line, backlink e
+Fatte dopo la prima stesura di questo elenco: live preview in-line, backlink e
 outline, tag e ricerca per tag, riquadri ridimensionabili, impostazioni
 persistenti e tavolozza comandi (`⌘P`), build firmate per macOS, Linux e
-Windows, cifratura opzionale delle note.
+Windows, cifratura opzionale delle note (per singola nota, per cartella, con
+recupero parziale), blocco automatico del vault su inattività e su blur,
+benchmark delle scansioni con criterion, indicatore delle note cifrate
+nell'albero, terminale con tab multipli, integrazione Git opzionale.
 
 Da fare:
 
-- Blocco automatico del vault dopo inattività
-- Indicatore delle note cifrate nell'albero
-- Cifratura di un'intera cartella in un colpo solo
-- Prestazioni su vault molto grandi (migliaia di note): mai misurate
+- **Indice di ricerca** in Rust: oggi ogni scansione (search, tags, graph)
+  rilegge tutto il vault. A 10k note le scansioni costano ~130 ms ciascuna
+  (vedi `cargo bench --bench vault`). Un indice su disco cambierebbe l'ordine
+  di grandezza.
+- **Firma dell'updater**: oggi l'updater è verificato da minisign ma le chiavi
+  di firma vivono come segreto della CI. Documentare il flusso di ripristino
+  in caso di chiave persa.
+- **E2E su macOS**: oggi gli E2E girano solo su Ubuntu perché WKWebView non
+  ha un driver WebDriver pubblico. Valutare `tauri-driver` su macOS.
+- **Sincronizzazione opzionale**: oggi non c'è. Il modello di minaccia cita
+  esplicitamente che aggiungerla riaprirebbe la sezione avversari.
 
 ## Sicurezza
 

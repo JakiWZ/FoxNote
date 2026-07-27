@@ -63,3 +63,56 @@ jobs:
       # Regole della comunità, nessun account richiesto. Il lato Rust è coperto
       # da clippy, che di Rust ne sa di più.
       - run: /tmp/venv/bin/semgrep --config=p/typescript --config=p/react --config=p/secrets --error src/
+
+  lint:
+    name: ESLint del frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+      - run: npm install
+      # Lint fallisce solo sugli errori: i warning sono numerosi e non bloccanti,
+      # `-o` li lascia passare.
+      - run: npm run lint
+
+  # Build check su tutte le piattaforme supportate, su ogni push/PR. Senza
+  # questo, rotture di compilazione su Windows o Linux si vedono solo al tag,
+  # quando ormai la release è già in corso.
+  build-matrix:
+    name: Build check (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-latest
+          - platform: windows-latest
+          - platform: macos-latest
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Dipendenze di sistema per Tauri (Linux)
+        if: matrix.platform == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - run: npm install
+
+      # Compila il frontend (tsc + vite build) e il backend Rust. Non si fanno
+      # bundle: ci interessa solo sapere che il progetto compila in CI.
+      - run: npm run build
+      - run: cargo build --lib
+        working-directory: src-tauri

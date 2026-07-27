@@ -122,7 +122,8 @@ export default function FileTree({
   const toggleOpen = (p: string) =>
     setOpenPaths((s) => {
       const n = new Set(s);
-      n.has(p) ? n.delete(p) : n.add(p);
+      if (n.has(p)) n.delete(p);
+      else n.add(p);
       return n;
     });
 

@@ -288,7 +288,7 @@ export default function App() {
   const knownNotes = useMemo(() => new Set([...noteMap.keys()]), [noteMap]);
 
   /** Switch to a vault folder, recording it in the recent list. */
-  const useVault = useCallback(
+  const switchToVault = useCallback(
     (path: string) => {
       // Grant the asset protocol access to this folder only; without it local
       // images and PDFs cannot load, and a broader scope would expose the disk.
@@ -310,16 +310,16 @@ export default function App() {
 
   const openVault = async () => {
     const selected = await open({ directory: true, multiple: false });
-    if (typeof selected === "string") useVault(selected);
+    if (typeof selected === "string") switchToVault(selected);
   };
 
   /** Open a vault from the startup list, checking the folder still exists. */
   const pickVault = useCallback(
     async (path: string) => {
-      if (await dirExists(path)) useVault(path);
+      if (await dirExists(path)) switchToVault(path);
       else setMissingVault(path);
     },
-    [useVault]
+    [switchToVault]
   );
 
   const createVault = async () => {
@@ -336,7 +336,7 @@ export default function App() {
       `${selected}/Benvenuto.md`,
       "# Benvenuto in FoxNote\n\nQuesta è la tua prima nota. Digita `/` per inserire blocchi.\n"
     ).catch(() => {});
-    useVault(selected);
+    switchToVault(selected);
   };
 
   // On launch: reopen the last vault only if the user asked for it and it's still there.
@@ -345,14 +345,14 @@ export default function App() {
     (async () => {
       const last = lastVault();
       if (settings.autoOpenLastVault && last && (await dirExists(last.path))) {
-        if (!cancelled) useVault(last.path);
+        if (!cancelled) switchToVault(last.path);
       }
       if (!cancelled) setBootstrapped(true);
     })();
     return () => {
       cancelled = true;
     };
-    // Runs once at startup; later vault changes go through useVault.
+    // Runs once at startup; later vault changes go through switchToVault.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1290,7 +1290,8 @@ export default function App() {
                     onDoubleClick={() =>
                       setPinned((p) => {
                         const n = new Set(p);
-                        n.has(t.path) ? n.delete(t.path) : n.add(t.path);
+                        if (n.has(t.path)) n.delete(t.path);
+                        else n.add(t.path);
                         return n;
                       })
                     }
