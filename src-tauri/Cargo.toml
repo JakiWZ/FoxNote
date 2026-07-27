@@ -63,7 +63,7 @@ criterion = { version = "0.5", features = ["html_reports"] }
 
 # I bench devono raggiungere le funzioni interne "keyed" (che prendono un
 # KeySet invece dello State di Tauri): sono pub nel crate, e il crate lib è
-# dichiarato crate-type=["rlib", ...] apposta per poter essere usato dai bench.
+# dichiarato crate-type= ["rlib", ...] apposta per poter essere usato dai bench.
 [[bench]]
 name = "vault"
 harness = false

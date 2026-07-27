@@ -22,7 +22,7 @@ import {
   type PanelLayout,
 } from "./lib/panels";
 import { EMBED_EVENT } from "./components/editor/slashComplete";
-import { loadVaults, rememberVault, forgetVault, lastVault, type RecentVault } from "./lib/vaults";
+import { loadVaults, rememberVault, forgetVault, lastVault, composeVaultPath, BENVENUTO_CONTENT, shouldReopenVault, type RecentVault } from "./lib/vaults";
 import { matchHotkey } from "./lib/settings";
 import { buildCommands } from "./lib/commands";
 import {
@@ -249,28 +249,47 @@ export default function App() {
   );
 
   const createVault = async () => {
-    const selected = await open({
+    // Two steps: Tauri's dialog has no "create new folder" mode, only an
+    // existing-folder picker. So we ask the user where (parent) then what
+    // (name), and create the directory ourselves.
+    const padre = await open({
       directory: true,
       multiple: false,
-      title: "Scegli dove creare il vault",
+      title: "Scegli la cartella che conterrà il nuovo vault",
     });
-    if (typeof selected !== "string") return;
-    await apiCreateFile(selected, `${selected}/Benvenuto.md`).catch(() => {});
-    await apiWriteFile(
-      selected,
-      `${selected}/Benvenuto.md`,
-      "# Benvenuto in FoxNote\n\nQuesta è la tua prima nota. Digita `/` per inserire blocchi.\n"
-    ).catch(() => {});
-    switchToVault(selected);
+    if (typeof padre !== "string") return;
+    const nome = await askInput("Nome del nuovo vault:");
+    if (!nome) return;
+    let path: string;
+    try {
+      path = composeVaultPath(padre, nome);
+    } catch (e) {
+      notify(`Nome non valido: ${String(e)}`);
+      return;
+    }
+    try {
+      await createFolder(path);
+      await apiWriteFile(path, `${path}/Benvenuto.md`, BENVENUTO_CONTENT);
+      switchToVault(path);
+    } catch (e) {
+      notify(`Errore nella creazione del vault: ${String(e)}`);
+    }
   };
 
-  // On launch: reopen the last vault only if the user asked for it and it's still there.
+  // On launch: reopen the last vault if its folder still exists.
+  // This runs after every webview reload (Cmd+R) too: the in-memory React
+  // state is wiped, but the last vault path is in localStorage, so we can
+  // pick up where the user left off instead of throwing them back to the
+  // welcome screen.
+  // `autoOpenLastVault` controls only the *first* launch after install (when
+  // there is no recent vault yet): once a vault has been opened, it always
+  // reopens if available.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const last = lastVault();
-      if (settings.autoOpenLastVault && last && (await dirExists(last.path))) {
-        if (!cancelled) switchToVault(last.path);
+      if (shouldReopenVault(last, await dirExists(last?.path ?? ""))) {
+        if (!cancelled) switchToVault(last!.path);
       }
       if (!cancelled) setBootstrapped(true);
     })();

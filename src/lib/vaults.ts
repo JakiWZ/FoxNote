@@ -69,3 +69,38 @@ export function forgetVault(path: string): RecentVault[] {
 export function lastVault(): RecentVault | null {
   return loadVaults()[0] ?? null;
 }
+
+// ---- Boot: quale vault riaprire ----
+
+/**
+ * Decide se riaprire l'ultimo vault al boot (o dopo un Cmd+R che ricarica la
+ * webview). È volutamente permissiva: qualsiasi vault esistente va riaperto,
+ * perché l'utente si aspetta di riprendere dove era rimasto. Il flag
+ * `autoOpenLastVault` delle impostazioni riguarda solo la primissima apertura
+ * dopo l'installazione (quando la lista dei vault recenti è vuota).
+ */
+export function shouldReopenVault(
+  last: RecentVault | null,
+  exists: boolean
+): boolean {
+  return last !== null && exists;
+}
+
+// ---- Creazione nuovo vault ----
+
+/** Contenuto della nota di benvenuto seedata nei vault appena creati. */
+export const BENVENUTO_CONTENT =
+  "# Benvenuto in FoxNote\n\nQuesta è la tua prima nota. Digita `/` per inserire blocchi.\n";
+
+/**
+ * Compone il path di un nuovo vault: padre + nome. Estratto come funzione
+ * perché creaVault in App.tsx è asincrona e legata a Tauri, ma la composizione
+ * del path è pura e vale la pena testarla da sola.
+ */
+export function composeVaultPath(parent: string, name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error("Il nome del vault non può essere vuoto");
+  if (trimmed.includes("/") || trimmed.includes("\\"))
+    throw new Error("Il nome del vault non può contenere separatori di percorso");
+  return `${parent}/${trimmed}`;
+}

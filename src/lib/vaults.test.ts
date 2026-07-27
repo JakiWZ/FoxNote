@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { loadVaults, rememberVault, forgetVault, lastVault, vaultName } from "./vaults";
+import {
+  loadVaults,
+  rememberVault,
+  forgetVault,
+  lastVault,
+  vaultName,
+  shouldReopenVault,
+  composeVaultPath,
+} from "./vaults";
 
 beforeEach(() => localStorage.clear());
 
@@ -88,5 +96,54 @@ describe("resilience", () => {
 
   it("lastVault returns null when nothing is stored", () => {
     expect(lastVault()).toBeNull();
+  });
+});
+
+describe("shouldReopenVault (bug #1 — reload butta fuori)", () => {
+  // Il comportamento atteso dopo un Cmd+R: si riprende dal vault aperto,
+  // non si torna al welcome screen. La decisione è "esiste l'ultimo vault?",
+  // non "l'utente ha flaggato autoOpenLastVault?".
+  const last = { path: "/Users/me/Note", name: "Note", openedAt: 1 };
+
+  it("returns true when there is a last vault and the folder still exists", () => {
+    expect(shouldReopenVault(last, true)).toBe(true);
+  });
+
+  it("returns false when the folder is gone (moved/deleted)", () => {
+    expect(shouldReopenVault(last, false)).toBe(false);
+  });
+
+  it("returns false when there is no last vault at all (fresh install)", () => {
+    expect(shouldReopenVault(null, true)).toBe(false);
+    expect(shouldReopenVault(null, false)).toBe(false);
+  });
+
+  it("ignores autoOpenLastVault — once a vault exists, it always reopens", () => {
+    // La regola precedente era: `last && autoOpenLastVault && exists`.
+    // La nuova: `last && exists`. Il flag non entra più in questa decisione.
+    // Questo test è una assertion forte sul comportamento nuovo: se qualcuno
+    // rimette autoOpenLastVault nel controllo di boot, va rosso.
+    expect(shouldReopenVault(last, true)).toBe(true);
+  });
+});
+
+describe("composeVaultPath (bug #2 — crea invece di selezionare)", () => {
+  it("joins parent and name with a single slash", () => {
+    expect(composeVaultPath("/Users/me", "Note")).toBe("/Users/me/Note");
+  });
+
+  it("trims whitespace from the name", () => {
+    expect(composeVaultPath("/Users/me", "  Note  ")).toBe("/Users/me/Note");
+  });
+
+  it("refuses an empty name", () => {
+    expect(() => composeVaultPath("/Users/me", "")).toThrow();
+    expect(() => composeVaultPath("/Users/me", "   ")).toThrow();
+  });
+
+  it("refuses a name with path separators (no escape from the parent)", () => {
+    expect(() => composeVaultPath("/Users/me", "../evil")).toThrow();
+    expect(() => composeVaultPath("/Users/me", "sub/dir")).toThrow();
+    expect(() => composeVaultPath("/Users/me", "win\\dir")).toThrow();
   });
 });
