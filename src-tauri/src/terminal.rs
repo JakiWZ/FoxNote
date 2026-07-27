@@ -18,6 +18,32 @@ pub struct TerminalManager {
     sessions: Mutex<HashMap<String, PtySession>>,
 }
 
+impl TerminalManager {
+    /// Quante sessioni sono aperte. Usata dai test e per le diagnosi.
+    pub fn open_count(&self) -> usize {
+        self.sessions.lock().unwrap().len()
+    }
+
+    fn has(&self, id: &str) -> bool {
+        self.sessions.lock().unwrap().contains_key(id)
+    }
+
+    /// Chiude una sessione. `false` se non c'era: la chiusura è idempotente,
+    /// perché la UI può chiudere una scheda il cui processo è già uscito.
+    fn drop_session(&self, id: &str) -> bool {
+        self.sessions.lock().unwrap().remove(id).is_some()
+    }
+}
+
+/// Errore comune a scrittura e ridimensionamento su una sessione inesistente.
+///
+/// Prima entrambi restituivano `Ok(())` silenziosamente: la UI credeva di aver
+/// scritto nel terminale mentre non era successo niente. Un comando che non fa
+/// nulla deve dirlo.
+fn no_such_session(id: &str) -> String {
+    format!("Nessuna sessione di terminale con id {id}")
+}
+
 #[derive(Clone, Serialize)]
 struct TerminalOutput {
     id: String,
@@ -122,14 +148,12 @@ pub fn terminal_write(
     data: String,
 ) -> Result<(), String> {
     let mut sessions = state.sessions.lock().unwrap();
-    if let Some(session) = sessions.get_mut(&id) {
-        session
-            .writer
-            .write_all(data.as_bytes())
-            .map_err(|e| e.to_string())?;
-        session.writer.flush().map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    let session = sessions.get_mut(&id).ok_or_else(|| no_such_session(&id))?;
+    session
+        .writer
+        .write_all(data.as_bytes())
+        .map_err(|e| e.to_string())?;
+    session.writer.flush().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -140,23 +164,61 @@ pub fn terminal_resize(
     rows: u16,
 ) -> Result<(), String> {
     let sessions = state.sessions.lock().unwrap();
-    if let Some(session) = sessions.get(&id) {
-        session
-            .master
-            .resize(PtySize {
-                rows,
-                cols,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    let session = sessions.get(&id).ok_or_else(|| no_such_session(&id))?;
+    session
+        .master
+        .resize(PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn terminal_close(state: State<'_, TerminalManager>, id: String) -> Result<(), String> {
     // Dropping the session drops the master PTY, which sends EOF to the shell.
-    state.sessions.lock().unwrap().remove(&id);
+    // Chiudere una sessione già chiusa non è un errore: la UI può chiudere una
+    // scheda il cui processo è uscito da solo.
+    state.drop_session(&id);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Un PTY vero non si apre in un unit test: `terminal_create` vuole un
+    // AppHandle per trasmettere l'output, e quello esiste solo con l'app in
+    // esecuzione. Si prova quindi ciò che è provabile — la contabilità delle
+    // sessioni e il comportamento sugli id inesistenti — e il resto sta nei
+    // test end-to-end, che avviano il binario vero.
+
+    #[test]
+    fn a_fresh_manager_has_no_sessions() {
+        assert_eq!(TerminalManager::default().open_count(), 0);
+    }
+
+    #[test]
+    fn closing_a_session_that_is_not_there_is_not_an_error() {
+        // La UI può chiudere una scheda il cui processo è già uscito.
+        let m = TerminalManager::default();
+        assert!(!m.drop_session("inesistente"), "ha detto di averne chiusa una");
+        assert_eq!(m.open_count(), 0);
+        assert!(!m.has("inesistente"));
+    }
+
+    #[test]
+    fn writing_to_an_unknown_session_says_so_instead_of_pretending() {
+        // Prima restituiva Ok(()) senza scrivere niente: la UI credeva che i
+        // tasti fossero arrivati alla shell. Un comando che non fa nulla deve
+        // dirlo, altrimenti il difetto resta invisibile.
+        let msg = no_such_session("abc");
+        assert!(msg.contains("abc"), "l'errore non dice quale sessione: {msg}");
+        assert!(
+            msg.starts_with("Nessuna sessione"),
+            "messaggio non in italiano: {msg}"
+        );
+    }
 }

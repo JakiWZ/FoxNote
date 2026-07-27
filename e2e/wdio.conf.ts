@@ -19,12 +19,14 @@ export let sandboxVault = "";
 export const config: WebdriverIO.Config = {
   specs: ["./*.e2e.ts"],
   maxInstances: 1,
+  // `tauri:options` è una capability specifica del fornitore: WebDriver la
+  // passa così com'è a tauri-driver, ma non sta nei tipi standard.
   capabilities: [
     {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      "tauri:options": { application: binary } as any,
+      "tauri:options": { application: binary },
       browserName: "wry",
-    },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any,
   ],
   reporters: ["spec"],
   framework: "mocha",

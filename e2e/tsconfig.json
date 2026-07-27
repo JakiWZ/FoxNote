@@ -1,0 +1,16 @@
+{
+  // I test e2e stavano fuori da qualunque typecheck: `tsconfig.json` include
+  // solo `src`. Restavano quindi senza alcuna verifica, e su macOS non si
+  // possono nemmeno eseguire — cioè non li controllava niente.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node", "@wdio/globals/types", "mocha"],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["."]
+}
