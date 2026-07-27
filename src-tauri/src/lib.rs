@@ -5,6 +5,12 @@ mod terminal;
 mod vault;
 mod watcher;
 
+// Visibilità per i benchmark (vedi `benches/vault.rs`). Le tre scansioni che
+// misuriamo prendono un `KeySet` invece dello State di Tauri, così non serve
+// una runtime Tauri per provarle.
+pub use crypto::KeySet;
+pub use vault::{collect_tags_keyed, list_markdown_files, search_vault_keyed};
+
 use crypto::CryptoState;
 use terminal::TerminalManager;
 use watcher::WatcherState;

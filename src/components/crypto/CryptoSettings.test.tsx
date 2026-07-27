@@ -161,6 +161,24 @@ describe("Impostazioni · chiave del vault", () => {
     expect(screen.getByText(/anche sapendo la\s+password/i)).toBeTruthy();
   });
 
+  it("warns when no keyfile backup has ever been made", async () => {
+    // Il keyfile è un punto singolo di rottura: se si corrompe, le note
+    // cifrate sono perdute anche con la password giusta. L'app deve dirlo,
+    // non star zitta.
+    mockCrypto({ crypto_status: SBLOCCATO });
+    render(<CryptoSettings vault="/v" />);
+    expect(await screen.findByText(/Non hai ancora una copia della chiave/i)).toBeTruthy();
+  });
+
+  it("does not nag after a backup has been made recently", async () => {
+    mockCrypto({ crypto_status: SBLOCCATO });
+    localStorage.setItem("foxnote.keyfile.backup./v", String(Date.now()));
+    render(<CryptoSettings vault="/v" />);
+    await screen.findByRole("button", { name: /esporta/i });
+    expect(screen.queryByText(/Non hai ancora una copia della chiave/i)).toBeNull();
+    expect(screen.queryByText(/L'ultimo backup della chiave è vecchio/i)).toBeNull();
+  });
+
   it("says that rotating the key leaves existing notes alone", async () => {
     mockCrypto({ crypto_status: SBLOCCATO });
     render(<CryptoSettings vault="/v" />);

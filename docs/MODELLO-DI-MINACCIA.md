@@ -86,15 +86,23 @@ Dichiarato, non risolto:
   le note sono aperte comunque. La cifratura protegge il disco, non la sessione.
 - **Password persa = note cifrate perse.** Non esiste recupero, ed è una scelta:
   una via di servizio renderebbe inutile la cifratura.
-- **Il keyfile è un punto singolo di rottura.** Se si corrompe, le note cifrate
-  sono irrecuperabili anche conoscendo la password. Esiste l'esportazione, ma
-  nulla ricorda all'utente di usarla.
-- **Il blocco automatico scatta solo per inattività**, non alla chiusura del
-  coperchio né quando l'app viene nascosta.
-- **Prestazioni su vault molto grandi: mai misurate.** Ogni scansione rilegge
-  tutto il vault, ora anche decifrando.
+- **Il keyfile resta un punto singolo di rottura.** Se si corrompe, le note
+  cifrate sono irrecuperabili anche conoscendo la password. Aggiunto un
+  promemoria non bloccante nelle impostazioni di crittografia, se nessun
+  backup è mai stato fatto o se risale a più di 30 giorni: ma il rischio
+  non è azzerato, solo mitigato.
+- **Il blocco automatico su inattività resta separato da quello su blur.**
+  Il nuovo flag `autoLockOnBlur` copre cmd-tab, cambio app e click fuori, ma
+  resta opt-in perché cambia molto il comportamento.
+- **Prestazioni su vault molto grandi: misurate ora.** Con criterion: a 10.000
+  note, su questa macchina, `list_markdown_files` ≈ 5 ms, `search_vault` in
+  caso di nessun match ≈ 124 ms (c'è early-exit a 300 hit), `collect_tags`
+  ≈ 132 ms. Le scansioni regex-per-riga sono il collo di bottiglia: su vault
+  di quell'ordine diventano percettibili, e giustificano un futuro indice.
 - **`sync_all` non è coperto da test**: la sua assenza si vedrebbe solo dopo un
-  crash del sistema.
+  crash del sistema. **Corretto**: cinque test su `write_atomic` verificano
+  atomicità, cleanup dei temporanei, visibilità e il caso di failure (cartella
+  read-only: l'originale resta intatto).
 - **I test end-to-end non sono mai stati eseguiti** su questa macchina: su macOS
   non esiste un WebDriver per WKWebView. Girano in CI su Ubuntu.
 
@@ -120,7 +128,8 @@ protezione era disattivata, e sono stati riscritti.
 
 ### Copertura al 27/07/2026
 
-- **86 test Rust** (40 nel crate di cifratura, 46 nell'app) e **150 JS**.
+- **91 test Rust** (40 nel crate di cifratura, 51 nell'app: 5 nuovi su
+  `write_atomic`) e **153 JS**.
 - **10 proprietà** con proptest, che hanno trovato e ridotto al minimo un caso
   che nessuno aveva scritto a mano: una nota vuota che dichiara un blocco.
 - **Fuzzing guidato dalla copertura**: 19 milioni di esecuzioni su busta e

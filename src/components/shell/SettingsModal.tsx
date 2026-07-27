@@ -154,6 +154,16 @@ export default function SettingsModal({
                       </span>
                     </div>
                   </Row>
+                  <Row
+                    title="Blocca quando la finestra perde il focus"
+                    hint="Appena cambi app (cmd-tab), clicchi fuori o blocca lo schermo, la master key viene azzerata. Più cauto del timer: copre anche chi si allontana senza smettere di scrivere."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={draft.autoLockOnBlur}
+                      onChange={(e) => set("autoLockOnBlur", e.target.checked)}
+                    />
+                  </Row>
                 </section>
               </>
             )}

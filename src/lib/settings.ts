@@ -63,6 +63,13 @@ export interface Settings {
    * portatile lasciato aperto: la master key resta in memoria a tempo indefinito.
    */
   autoLockMinutes: number;
+  /**
+   * Blocca il vault non appena la finestra perde il focus (lascio il laptop,
+   * cambio app, cmd-tab). Più prudente del solo timer di inattività: copre
+   * anche lo scenario "lascio la scrivenza senza toccare il mouse". Off di
+   * default per non cambiare il comportamento a chi non lo vuole.
+   */
+  autoLockOnBlur: boolean;
   hotkeys: Hotkeys;
 }
 
@@ -88,6 +95,7 @@ export const DEFAULT_SETTINGS: Settings = {
   gitPullOnStartup: false,
   gitCommitMessage: "vault backup: {date}",
   autoLockMinutes: 15,
+  autoLockOnBlur: false,
   hotkeys: {
     palette: "mod+p",
     save: "mod+s",

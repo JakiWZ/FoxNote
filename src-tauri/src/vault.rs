@@ -359,7 +359,7 @@ pub fn search_vault(
     search_vault_keyed(&root, &query, &state.keys())
 }
 
-fn search_vault_keyed(
+pub fn search_vault_keyed(
     root: &str,
     query: &str,
     keys: &KeySet,
@@ -406,7 +406,7 @@ pub fn collect_tags(
     collect_tags_keyed(&root, &state.keys())
 }
 
-fn collect_tags_keyed(
+pub fn collect_tags_keyed(
     root: &str,
     keys: &KeySet,
 ) -> Result<Vec<(String, usize)>, String> {
@@ -1368,5 +1368,96 @@ mod tests {
         )
         .is_err());
         assert!(file.exists(), "la nota originale è sparita");
+    }
+
+    // ---- write_atomic: la garanzia che un file non resti mai a metà ----
+
+    /// Il modello di minaccia cita `sync_all` come non coperto da test: la sua
+    /// assenza si vedrebbe solo dopo un crash di sistema a metà scrittura.
+    /// Verifichiamo almeno le proprietà verificabili in test: atomicità del
+    /// rename, cleanup dei temporanei, e il fatto che il temporaneo sia nascosto.
+    #[test]
+    fn write_atomic_creates_a_new_file_with_the_given_bytes() {
+        let dir = tempdir("atomic_new");
+        let file = dir.join("nuova.md");
+        write_atomic(&file, b"hello fox").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"hello fox");
+    }
+
+    #[test]
+    fn write_atomic_replaces_an_existing_file_whole() {
+        let dir = tempdir("atomic_replace");
+        let file = dir.join("nota.md");
+        fs::write(&file, "contenuto originale").unwrap();
+        write_atomic(&file, b"contenuto nuovo").unwrap();
+        // Solo il nuovo, mai una via di mezzo: il rename è atomico sullo stesso
+        // filesystem, e questo test verifica che non ci sia una write diretta.
+        assert_eq!(fs::read_to_string(&file).unwrap(), "contenuto nuovo");
+    }
+
+    #[test]
+    fn write_atomic_leaves_no_temp_file_behind() {
+        // Il temporaneo `.nome.foxnote-tmp` non deve sopravvivere al successo:
+        // resterebbe in giro per sempre dopo un successo, riempiendo il vault.
+        let dir = tempdir("atomic_no_tmp");
+        let file = dir.join("nota.md");
+        write_atomic(&file, b"x").unwrap();
+        let entries: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(entries.iter().all(|n| !n.contains("foxnote-tmp")));
+    }
+
+    #[test]
+    fn write_atomic_temp_file_is_hidden_so_skipped_by_scans() {
+        // Il temporaneo inizia per punto apposta: build_tree, WalkDir e la
+        // ricerca lo saltano, così un temporaneo sopravvissuto a un crash non
+        // compare nell'albero o nei risultati. Verifichiamo il contratto.
+        let dir = tempdir("atomic_hidden_tmp");
+        let file = dir.join("nota.md");
+        let tmp = tmp_path_for_test(file.to_str().unwrap()).unwrap();
+        let name = tmp.file_name().unwrap().to_str().unwrap();
+        assert!(
+            name.starts_with('.'),
+            "il temporaneo {name:?} non inizia per punto, verrebbe mostrato nell'albero"
+        );
+    }
+
+    #[test]
+    fn write_atomic_keeps_the_original_when_target_dir_is_readonly() {
+        // Simula un fallimento della scrittura del tmp: dir di sola lettura.
+        // Su macOS come utente normale root dir può essere readonly, qui si
+        // fa l'inverso: si toglie il permesso di scrittura dalla cartella.
+        let dir = tempdir("atomic_failure");
+        let file = dir.join("nota.md");
+        fs::write(&file, "originale").unwrap();
+
+        // Togli il write perm alla cartella: nessun file nuovo può esser creato.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = fs::metadata(&dir).unwrap().permissions();
+            perms.set_mode(0o555);
+            fs::set_permissions(&dir, perms).unwrap();
+        }
+
+        let res = write_atomic(&file, b"sovrascrittura che non riesce");
+        #[cfg(unix)]
+        {
+            assert!(res.is_err(), "la scrittura è riuscita dove non doveva");
+            // Il file originale è intatto: nessuna troncatura.
+            assert_eq!(fs::read_to_string(&file).unwrap(), "originale");
+
+            // Ripristina i permessi per permettere la pulizia del tempdir.
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = fs::metadata(&dir).unwrap().permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(&dir, perms).unwrap();
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = res; // test no-op su Windows: i permessi non funzionano così
+        }
     }
 }

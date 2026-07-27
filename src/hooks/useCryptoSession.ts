@@ -8,6 +8,7 @@ import { cryptoLock, cryptoStatus, listEncryptedNotes } from "../lib/api";
 export function useCryptoSession(
   vault: string | null,
   autoLockMinutes: number,
+  autoLockOnBlur: boolean,
   notify: (msg: string) => void,
   /** Bumped by anything that should also reset the inactivity timer. */
   treeRefreshKey: number
@@ -58,6 +59,35 @@ export function useCryptoSession(
       eventi.forEach((e) => window.removeEventListener(e, rearm));
     };
   }, [vault, autoLockMinutes, needsUnlock, notify, treeRefreshKey]);
+
+  // Auto-lock on blur: if the window loses focus (cmd-tab, click on another
+  // app, screen lock), drop the master key immediately. More cautious than the
+  // inactivity timer: covers the "I left the desk" case without waiting.
+  useEffect(() => {
+    if (!vault || !autoLockOnBlur || needsUnlock) return;
+    let timer: number | undefined;
+    const onBlur = () => {
+      // Defer by 200 ms: a quick cmd-tab back should not lock the vault, and
+      // some Mac spaces animations fire blur even when the window stays
+      // focused in practice.
+      clearTimeout(timer);
+      timer = window.setTimeout(async () => {
+        const stato = await cryptoStatus(vault).catch(() => null);
+        if (!stato?.has_keyfile || !stato.unlocked) return;
+        await cryptoLock().catch(() => {});
+        setNeedsUnlock(true);
+        notify("Vault bloccato: la finestra non è più in primo piano.");
+      }, 200);
+    };
+    const onFocus = () => clearTimeout(timer);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [vault, autoLockOnBlur, needsUnlock, notify]);
 
   const refreshEncrypted = useCallback(async (root: string) => {
     try {

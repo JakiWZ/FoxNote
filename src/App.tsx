@@ -178,6 +178,7 @@ export default function App() {
   const { needsUnlock, setNeedsUnlock } = useCryptoSession(
     vault,
     settings.autoLockMinutes,
+    settings.autoLockOnBlur,
     notify,
     refreshKey
   );

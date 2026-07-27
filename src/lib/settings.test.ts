@@ -83,6 +83,17 @@ describe("git automation defaults", () => {
   });
 });
 
+describe("auto-lock", () => {
+  it("locks on inactivity by default, but not on blur", () => {
+    // The inactivity timer is on: a master key left in memory indefinitely
+    // protects nothing. Blur is off: it changes behaviour too much to default
+    // it on without asking.
+    const s = loadSettings();
+    expect(s.autoLockMinutes).toBeGreaterThan(0);
+    expect(s.autoLockOnBlur).toBe(false);
+  });
+});
+
 describe("hotkeys", () => {
   const key = (init: Partial<KeyboardEventInit> & { key: string }) =>
     new KeyboardEvent("keydown", init);

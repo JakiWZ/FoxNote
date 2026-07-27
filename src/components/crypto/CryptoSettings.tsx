@@ -94,6 +94,13 @@ export default function CryptoSettings({ vault, onChanged }: Props) {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /**
+   * Timestamp dell'ultimo backup del keyfile per questo vault, o null se non
+   * è mai stato esportato. Il keyfile è un punto singolo di rottura: se si
+   * corrompe, le note cifrate sono perse anche con la password giusta.
+   * Tenere traccia serve a ricordare all'utente di farlo, non a obbligarlo.
+   */
+  const [backupAt, setBackupAt] = useState<number | null>(null);
 
   const refresh = useCallback(async () => {
     if (!vault) return;
@@ -102,11 +109,23 @@ export default function CryptoSettings({ vault, onChanged }: Props) {
     } catch {
       setStatus(null);
     }
+    try {
+      const raw = localStorage.getItem(`foxnote.keyfile.backup.${vault}`);
+      setBackupAt(raw ? Number(raw) : null);
+    } catch {
+      setBackupAt(null);
+    }
   }, [vault]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  /** true se il backup è assente o risale a più di 30 giorni fa. */
+  const backupStale = (() => {
+    if (!backupAt) return true;
+    return Date.now() - backupAt > 30 * 24 * 3600_000;
+  })();
 
   const clearFields = () => {
     setPw1("");
@@ -365,10 +384,21 @@ export default function CryptoSettings({ vault, onChanged }: Props) {
                       defaultPath: "foxnote-key-backup.json",
                     });
                     if (typeof dest === "string") {
-                      await run(
-                        () => cryptoExportKeyfile(vault, dest),
-                        "Copia della chiave salvata."
-                      );
+                      await run(async () => {
+                        await cryptoExportKeyfile(vault, dest);
+                        // Registra la data del backup per il promemoria:
+                        // ci serves a non rompere le scatole a chi l'ha appena
+                        // fatto, e a richiamare chi se n'è dimenticato.
+                        try {
+                          localStorage.setItem(
+                            `foxnote.keyfile.backup.${vault}`,
+                            String(Date.now())
+                          );
+                        } catch {
+                          /* localStorage non disponibile: best-effort */
+                        }
+                      }, "Copia della chiave salvata.");
+                      setBackupAt(Date.now());
                     }
                   }}
                 >
@@ -376,6 +406,23 @@ export default function CryptoSettings({ vault, onChanged }: Props) {
                 </button>
               </div>
             </div>
+
+            {backupStale && (
+              <div className="setting-row">
+                <div className="setting-info">
+                  <div className="setting-title crypto-warning">
+                    {backupAt
+                      ? "L'ultimo backup della chiave è vecchio."
+                      : "Non hai ancora una copia della chiave."}
+                  </div>
+                  <div className="setting-hint">
+                    Senza un backup sicuro, un keyfile corrotto rende le note
+                    cifrate <strong>irrecuperabili anche con la password</strong>.
+                    Esporta una copia in un posto protetto.
+                  </div>
+                </div>
+              </div>
+            )}
 
             {status?.unlocked && (
               <div className="setting-row">
