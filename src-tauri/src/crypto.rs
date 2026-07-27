@@ -100,6 +100,21 @@ pub struct CryptoState {
     inner: Mutex<Session>,
 }
 
+/// Prende il lock recuperandolo se è **avvelenato**.
+///
+/// `lock().unwrap()` va in panico quando un altro thread è morto tenendo il
+/// lock, e da quel momento **ogni** accesso successivo va in panico: il vault
+/// resterebbe inservibile per il resto della sessione, senza alcun modo di
+/// rimediare se non riavviare l'app.
+///
+/// Recuperare è la scelta giusta qui perché i dati protetti sono strutture
+/// semplici — una mappa di chiavi, una mappa di sessioni, un `Option` — e un
+/// panico a metà aggiornamento non lascia invarianti rotte da cui non si possa
+/// leggere. **Chiudere l'utente fuori dalle proprie note è il danno peggiore.**
+pub(crate) fn lock_or_recover<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|avvelenato| avvelenato.into_inner())
+}
+
 #[derive(Default)]
 struct Session {
     /// id esadecimale → chiave in chiaro. Tutte quelle che il keyfile conteneva.
@@ -745,7 +760,7 @@ pub fn rotate_key(root: &str, password: &str) -> Result<String, String> {
 
 impl CryptoState {
     fn store(&self, keys: HashMap<String, Zeroizing<[u8; KEY_LEN]>>, active: String) {
-        let mut s = self.inner.lock().unwrap();
+        let mut s = lock_or_recover(&self.inner);
         s.keys = keys;
         s.active = Some(active);
     }
@@ -753,7 +768,7 @@ impl CryptoState {
     /// Azzera le chiavi: `Zeroizing` sovrascrive la memoria quando i valori
     /// sostituiti vengono rilasciati.
     fn clear(&self) {
-        let mut s = self.inner.lock().unwrap();
+        let mut s = lock_or_recover(&self.inner);
         s.keys.clear();
         s.active = None;
     }
@@ -762,7 +777,7 @@ impl CryptoState {
     /// legge provandole tutte, perché una nota può essere anteriore a una
     /// rotazione e nominare una chiave che non è più quella attiva.
     pub fn keys(&self) -> KeySet {
-        let s = self.inner.lock().unwrap();
+        let s = lock_or_recover(&self.inner);
         match s.active.as_ref() {
             Some(a) => key_set(&s.keys, a),
             None => KeySet::new(),
@@ -770,12 +785,12 @@ impl CryptoState {
     }
 
     fn unlocked(&self) -> bool {
-        let s = self.inner.lock().unwrap();
+        let s = lock_or_recover(&self.inner);
         s.active.as_ref().is_some_and(|a| s.keys.contains_key(a))
     }
 
     fn key_count(&self) -> usize {
-        self.inner.lock().unwrap().keys.len()
+        lock_or_recover(&self.inner).keys.len()
     }
 }
 
@@ -1237,6 +1252,35 @@ mod tests {
             text,
             "dopo il cambio password la nota non si legge più"
         );
+    }
+
+    // ---- Mutex avvelenati ----
+
+    #[test]
+    fn a_poisoned_lock_does_not_lock_the_user_out_of_the_vault() {
+        // Si avvelena il mutex per davvero: un thread va in panico mentre tiene
+        // il lock. Con `lock().unwrap()` da qui in poi ogni accesso andrebbe in
+        // panico e il vault resterebbe inservibile fino al riavvio dell'app.
+        let stato = std::sync::Arc::new(CryptoState::default());
+        let master = Zeroizing::new([5u8; KEY_LEN]);
+        let mut chiavi = HashMap::new();
+        chiavi.insert("ab".repeat(KEY_ID_LEN), master);
+        stato.store(chiavi, "ab".repeat(KEY_ID_LEN));
+
+        let s2 = std::sync::Arc::clone(&stato);
+        let morto = std::thread::spawn(move || {
+            let _guardia = lock_or_recover(&s2.inner);
+            panic!("panico deliberato mentre si tiene il lock");
+        });
+        assert!(morto.join().is_err(), "il thread doveva morire");
+        assert!(stato.inner.is_poisoned(), "il mutex non risulta avvelenato");
+
+        // Dopo l'avvelenamento il vault deve restare utilizzabile.
+        assert_eq!(stato.key_count(), 1, "le chiavi non si leggono più");
+        assert!(stato.unlocked(), "il vault risulta bloccato dopo il panico");
+        assert_eq!(stato.keys().len(), 1);
+        stato.clear();
+        assert_eq!(stato.key_count(), 0, "non si riesce nemmeno a bloccare");
     }
 
     // ---- Formato v2 a blocchi ----

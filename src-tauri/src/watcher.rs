@@ -3,6 +3,8 @@
 use std::path::Path;
 use std::sync::Mutex;
 
+use crate::crypto::lock_or_recover;
+
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use tauri::{AppHandle, Emitter, State};
 
@@ -31,6 +33,6 @@ pub fn watch_vault(
         .map_err(|e| e.to_string())?;
 
     // Replacing the stored watcher drops (and stops) any previous one.
-    *state.watcher.lock().unwrap() = Some(watcher);
+    *lock_or_recover(&state.watcher) = Some(watcher);
     Ok(())
 }

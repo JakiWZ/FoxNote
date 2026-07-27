@@ -3,6 +3,8 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::Mutex;
 
+use crate::crypto::lock_or_recover;
+
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -21,17 +23,17 @@ pub struct TerminalManager {
 impl TerminalManager {
     /// Quante sessioni sono aperte. Usata dai test e per le diagnosi.
     pub fn open_count(&self) -> usize {
-        self.sessions.lock().unwrap().len()
+        lock_or_recover(&self.sessions).len()
     }
 
     fn has(&self, id: &str) -> bool {
-        self.sessions.lock().unwrap().contains_key(id)
+        lock_or_recover(&self.sessions).contains_key(id)
     }
 
     /// Chiude una sessione. `false` se non c'era: la chiusura è idempotente,
     /// perché la UI può chiudere una scheda il cui processo è già uscito.
     fn drop_session(&self, id: &str) -> bool {
-        self.sessions.lock().unwrap().remove(id).is_some()
+        lock_or_recover(&self.sessions).remove(id).is_some()
     }
 }
 
@@ -101,7 +103,7 @@ pub fn terminal_create(
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
-    state.sessions.lock().unwrap().insert(
+    lock_or_recover(&state.sessions).insert(
         id.clone(),
         PtySession {
             master: pair.master,
@@ -147,7 +149,7 @@ pub fn terminal_write(
     id: String,
     data: String,
 ) -> Result<(), String> {
-    let mut sessions = state.sessions.lock().unwrap();
+    let mut sessions = lock_or_recover(&state.sessions);
     let session = sessions.get_mut(&id).ok_or_else(|| no_such_session(&id))?;
     session
         .writer
@@ -163,7 +165,7 @@ pub fn terminal_resize(
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
-    let sessions = state.sessions.lock().unwrap();
+    let sessions = lock_or_recover(&state.sessions);
     let session = sessions.get(&id).ok_or_else(|| no_such_session(&id))?;
     session
         .master
