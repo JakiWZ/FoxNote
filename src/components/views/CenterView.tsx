@@ -1,0 +1,189 @@
+// Center view router: picks one of graph / canvas / base / kanban based on
+// the `center` prop, falls back to the editor (which is rendered by App.tsx
+// so it can own the editor ref and the toolbar).
+import { Suspense, lazy } from "react";
+import Icon from "../shell/Icon";
+const GraphView = lazy(() => import("./GraphView"));
+const Canvas = lazy(() => import("./Canvas"));
+const Bases = lazy(() => import("./Bases"));
+const Kanban = lazy(() => import("./Kanban"));
+import type { GraphNode, GraphLink } from "./GraphView";
+import type { CanvasData } from "./Canvas";
+
+type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban";
+type GraphMode = "global" | "local";
+
+interface Props {
+  center: CenterViewKind;
+  // Graph
+  graph: { nodes: GraphNode[]; links: GraphLink[] };
+  graphMode: GraphMode;
+  setGraphMode: (m: GraphMode) => void;
+  buildGraph: () => Promise<void>;
+  buildLocalGraph: (centerName: string | undefined) => Promise<void>;
+  onFitReady: (fit: () => void) => void;
+  onFit: () => void;
+  // Canvas
+  canvasPath: string | null;
+  canvasData: CanvasData;
+  saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<void>;
+  // Base / Kanban
+  mdFiles: [string, string][];
+  vault: string;
+  readNote: (path: string) => Promise<string>;
+  activeTab: { path: string; name: string; content: string } | null;
+  openFile: (path: string) => void | Promise<void>;
+  setCenter: (v: CenterViewKind) => void;
+  updateContent: (path: string, content: string) => void;
+  writeFile: (path: string, content: string) => Promise<void>;
+  notify: (msg: string) => void;
+  dark: boolean;
+}
+
+function Lazy({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<div className="lazy-fallback">Caricamento…</div>}>
+      {children}
+    </Suspense>
+  );
+}
+
+export default function CenterView(props: Props) {
+  const {
+    center, graph, graphMode, setGraphMode, buildGraph, buildLocalGraph,
+    onFitReady, onFit, canvasPath, canvasData, saveCanvas, mdFiles, vault,
+    readNote, activeTab, openFile, setCenter, updateContent, writeFile, notify,
+    dark,
+  } = props;
+
+  if (center === "graph") {
+    return (
+      <Lazy>
+        <>
+          <div className="tabbar">
+            <div className="tab active">
+              <Icon name="graph" size={14} /> Graph view
+            </div>
+          </div>
+          <div className="editor-host">
+            <GraphView
+              nodes={graph.nodes}
+              links={graph.links}
+              dark={dark}
+              onOpen={openFile}
+              onFitReady={onFitReady}
+            >
+              <div className="graph-toggle">
+                <button
+                  className={graphMode === "global" ? "active" : ""}
+                  onClick={() => {
+                    setGraphMode("global");
+                    void buildGraph();
+                  }}
+                >
+                  Globale
+                </button>
+                <button
+                  className={graphMode === "local" ? "active" : ""}
+                  onClick={() => {
+                    setGraphMode("local");
+                    void buildLocalGraph(activeTab?.name);
+                  }}
+                >
+                  Locale
+                </button>
+                <button title="Adatta il grafo alla vista" onClick={onFit}>
+                  Adatta
+                </button>
+              </div>
+            </GraphView>
+          </div>
+        </>
+      </Lazy>
+    );
+  }
+
+  if (center === "canvas") {
+    return (
+      <Lazy>
+        <>
+          <div className="tabbar">
+            <div className="tab active">
+              <Icon name="graph" size={14} />{" "}
+              {canvasPath?.split("/").pop()?.replace(/\.canvas$/, "")}
+            </div>
+          </div>
+          <div className="editor-host">
+            <Canvas
+              key={canvasPath ?? "canvas"}
+              data={canvasData}
+              dark={dark}
+              noteNames={mdFiles}
+              onSave={(data) => saveCanvas(data, canvasPath)}
+              onOpenNote={openFile}
+            />
+          </div>
+        </>
+      </Lazy>
+    );
+  }
+
+  if (center === "base") {
+    return (
+      <Lazy>
+        <>
+          <div className="tabbar">
+            <div className="tab active">
+              <Icon name="hash" size={14} /> Base
+            </div>
+          </div>
+          <div className="editor-host">
+            <Bases
+              noteNames={mdFiles}
+              vault={vault}
+              readNote={readNote}
+              onOpenNote={openFile}
+            />
+          </div>
+        </>
+      </Lazy>
+    );
+  }
+
+  if (center === "kanban" && activeTab) {
+    return (
+      <Lazy>
+        <>
+          <div className="tabbar">
+            <div className="tab active">
+              <Icon name="list" size={14} /> Kanban · {activeTab.name}
+            </div>
+            <button
+              className="navbtn"
+              title="Torna all'editor"
+              onClick={() => setCenter("editor")}
+              style={{ marginLeft: 8 }}
+            >
+              <Icon name="pen" size={14} />
+            </button>
+          </div>
+          <div className="editor-host">
+            <Kanban
+              key={activeTab.path}
+              content={activeTab.content}
+              onChange={(c) => {
+                updateContent(activeTab.path, c);
+                void writeFile(activeTab.path, c)
+                  .then(() => localStorage.removeItem(`foxnote.draft.${activeTab.path}`))
+                  .catch((e) => notify(`Errore nel salvataggio: ${String(e)}`));
+              }}
+            />
+          </div>
+        </>
+      </Lazy>
+    );
+  }
+
+  // editor / no active tab for kanban: nothing to render here, App handles it.
+  return null;
+}

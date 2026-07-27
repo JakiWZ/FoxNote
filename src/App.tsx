@@ -10,29 +10,19 @@ import {
   writeFile as apiWriteFile,
   searchVault,
 } from "./lib/api";
-import FileTree from "./components/panels/FileTree";
-import Editor, { type EditorHandle } from "./components/editor/Editor";
+import type { EditorHandle } from "./components/editor/Editor";
+import EditorArea from "./components/editor/EditorArea";
 // These views are rendered conditionally, so their libraries (highlight.js,
 // KaTeX, mermaid, xterm, d3-force) stay out of the startup bundle.
-const Preview = lazy(() => import("./components/editor/Preview"));
-const GraphView = lazy(() => import("./components/views/GraphView"));
-const Canvas = lazy(() => import("./components/views/Canvas"));
-const Bases = lazy(() => import("./components/views/Bases"));
-const Kanban = lazy(() => import("./components/views/Kanban"));
-const Calendar = lazy(() => import("./components/views/Calendar"));
 const TerminalPanel = lazy(() => import("./components/terminal/TerminalPanel"));
-const GitPanel = lazy(() => import("./components/panels/GitPanel"));
+import TabBar from "./components/shell/TabBar";
+import CenterView from "./components/views/CenterView";
 import type { CanvasData } from "./components/views/Canvas";
-import CommandPalette from "./components/panels/CommandPalette";
-import SettingsModal from "./components/shell/SettingsModal";
-import UnlockPanel from "./components/crypto/UnlockPanel";
-import TrashModal from "./components/shell/TrashModal";
-import Welcome, { HelpPanel } from "./components/shell/Welcome";
+import PanelHost from "./components/panels/PanelHost";
+import Welcome from "./components/shell/Welcome";
 import Icon from "./components/shell/Icon";
 import ActivityBar from "./components/panels/ActivityBar";
-import StarredPanel from "./components/panels/StarredPanel";
-import ContextMenu from "./components/shell/ContextMenu";
-import { EmbedDialog, InputDialog, ToastBox } from "./components/shell/Dialogs";
+import AppModals from "./components/shell/AppModals";
 import {
   loadLayout,
   saveLayout,
@@ -53,7 +43,7 @@ import {
 import { useVaultTree } from "./hooks/useVaultTree";
 import { useCryptoSession } from "./hooks/useCryptoSession";
 import { useGitAutomation } from "./hooks/useGitAutomation";
-import { useTabs, draftKey } from "./hooks/useTabs";
+import { useTabs } from "./hooks/useTabs";
 import { useGraph } from "./hooks/useGraph";
 import { useBacklinks } from "./hooks/useBacklinks";
 import { useUnlinked } from "./hooks/useUnlinked";
@@ -238,10 +228,6 @@ export default function App() {
     apiWriteFile(inVault(), path, content);
   const createFile = (path: string) => apiCreateFile(inVault(), path);
   const createFolder = (path: string) => apiCreateFolder(inVault(), path);
-
-  // FoxNote notes are always .md — strip any extension the user typed.
-  const ensureExt = (name: string) =>
-    `${name.trim().replace(/\.[^./\\]+$/, "")}.md`;
 
   // note name (lower-case) -> path, for wikilink resolution
   const noteMap = useMemo(() => {
@@ -600,211 +586,36 @@ export default function App() {
     );
   }
 
-  /** One panel's chrome + body, rendered by whichever sidebar holds it. */
-  const renderPanel = (id: PanelId) => {
-    if (id === "starred")
-      return (
-        <>
-          <div className="sidepanel-header">
-            <span>Preferiti</span>
-          </div>
-          <div className="sidepanel-body">
-            <StarredPanel
-              starred={starred}
-              activePath={activePath}
-              onOpen={openFile}
-              onRemove={toggleStar}
-            />
-          </div>
-        </>
-      );
-    if (id === "files")
-      return (
-        <>
-          <div className="sidepanel-header">
-            <span>{vault.split("/").pop()}</span>
-            <div className="actions">
-              <button
-                title="Nuova nota"
-                onClick={async () => {
-                  const name = await askInput("Nome della nuova nota:");
-                  if (name) {
-                    const path = `${vault}/${ensureExt(name)}`;
-                    try {
-                      await createFile(path);
-                      await refreshTree(vault);
-                      openFile(path);
-                    } catch (e) {
-                      notify(`Errore nella creazione della nota: ${String(e)}`);
-                    }
-                  }
-                }}
-              >
-                <Icon name="plus" size={16} />
-              </button>
-              <button
-                title="Nuova cartella"
-                onClick={async () => {
-                  const name = await askInput("Nome della cartella:");
-                  if (name) {
-                    try {
-                      await createFolder(`${vault}/${name.trim()}`);
-                      await refreshTree(vault);
-                    } catch (e) {
-                      notify(`Errore nella creazione della cartella: ${String(e)}`);
-                    }
-                  }
-                }}
-              >
-                <Icon name="folder" size={15} />
-              </button>
-              {templateFiles.length > 0 && (
-                <button
-                  title="Nuova nota da template"
-                  onClick={() => setTemplatePicker(true)}
-                >
-                  <Icon name="file" size={15} />
-                </button>
-              )}
-              <button title="Aggiorna" onClick={() => refreshTree(vault)}>
-                <Icon name="refresh" size={15} />
-              </button>
-            </div>
-          </div>
-          <div className="sidepanel-body" data-folder-path={vault}>
-            <FileTree
-              nodes={tree}
-              activePath={activePath}
-              onOpen={openFile}
-              onContextMenu={(node, x, y) => setMenu({ node, x, y })}
-              onMove={moveNode}
-              encrypted={encrypted}
-            />
-          </div>
-        </>
-      );
-    if (id === "search")
-      return (
-        <>
-          <div className="sidepanel-header">
-            <span>Cerca nel vault</span>
-          </div>
-          <input
-            className="search-input"
-            placeholder="Cerca…"
-            autoFocus
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <div className="sidepanel-body">
-            {hits.map((h, i) => (
-              <div
-                key={i}
-                className="search-hit"
-                onClick={() => openFile(h.path)}
-              >
-                <div className="file">
-                  {h.name.replace(/\.md$/, "")} : {h.line}
-                </div>
-                <div className="snippet">{h.text}</div>
-              </div>
-            ))}
-            {search && hits.length === 0 && (
-              <div className="tree-empty">Nessun risultato</div>
-            )}
-          </div>
-        </>
-      );
-    if (id === "outline")
-      return (
-        <>
-          <div className="sidepanel-header">
-            <span>Struttura</span>
-          </div>
-          <div className="sidepanel-body">
-            {outline.length === 0 ? (
-              <div className="tree-empty">Nessun titolo</div>
-            ) : (
-              outline.map((h, i) => (
-                <div
-                  key={i}
-                  className="outline-item"
-                  style={{ paddingLeft: 8 + (h.level - 1) * 14 }}
-                  onClick={() => {
-                    if (mode === "live" || mode === "source") setMode("split");
-                    setTimeout(() => {
-                      document
-                        .getElementById("h-" + h.slug)
-                        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                    }, 60);
-                  }}
-                >
-                  {h.text}
-                </div>
-              ))
-            )}
-          </div>
-        </>
-      );
-    if (id === "git")
-      return (
-        <>
-          <div className="sidepanel-header">
-            <span>Controllo versione</span>
-            <div className="actions">
-              <button title="Aggiorna" onClick={() => setGitRefresh((n) => n + 1)}>
-                <Icon name="refresh" size={14} />
-              </button>
-            </div>
-          </div>
-          <div className="sidepanel-body">
-            <LazyView>
-              <GitPanel vault={vault} onNotify={notify} refreshKey={gitRefresh} />
-            </LazyView>
-          </div>
-        </>
-      );
-    if (id === "tags")
-      return (
-        <>
-          <div className="sidepanel-header">
-            <span>Tag</span>
-          </div>
-          <div className="sidepanel-body">
-            {tags.length === 0 ? (
-              <div className="tree-empty">Nessun tag</div>
-            ) : (
-              tags.map(([tag, count]) => (
-                <div
-                  key={tag}
-                  className="tag-item"
-                  onClick={() => {
-                    openPanel("search");
-                    setSearch("#" + tag);
-                  }}
-                >
-                  <span>#{tag}</span>
-                  <span className="tag-count">{count}</span>
-                </div>
-              ))
-            )}
-          </div>
-        </>
-      );
-    if (id === "calendar")
-      return (
-        <>
-          <div className="sidepanel-header">
-            <span>Calendario</span>
-          </div>
-          <div className="sidepanel-body">
-            <LazyView>
-              <Calendar existing={dailyDates} onOpenDay={openDay} />
-            </LazyView>
-          </div>
-        </>
-      );
-    return null;
+  /** Common props for both sidebars' panel host. */
+  const panelHostProps = {
+    vault,
+    tree,
+    activePath,
+    openFile,
+    setMenu,
+    moveNode,
+    encrypted,
+    askInput,
+    createFile,
+    createFolder,
+    refreshTree,
+    notify,
+    templateFiles,
+    setTemplatePicker,
+    starred,
+    toggleStar,
+    search,
+    setSearch,
+    hits,
+    outline,
+    mode,
+    setMode,
+    tags,
+    openPanel,
+    dailyDates,
+    openDay,
+    gitRefresh,
+    setGitRefresh,
   };
 
   return (
@@ -839,7 +650,7 @@ export default function App() {
         {layout.activeLeft && (
           <>
             <div className="sidepanel" style={{ width: sidebarW }}>
-              {renderPanel(layout.activeLeft)}
+              <PanelHost id={layout.activeLeft} {...panelHostProps} />
             </div>
             <div
               className="resizer-v"
@@ -853,409 +664,76 @@ export default function App() {
         {/* Main area */}
         <div className="main">
           <LazyView>
-          {center === "graph" ? (
+          <CenterView
+            center={center}
+            graph={graph}
+            graphMode={graphMode}
+            setGraphMode={setGraphMode}
+            buildGraph={buildGraph}
+            buildLocalGraph={buildLocalGraph}
+            onFitReady={(fit) => { graphFitRef.current = fit; }}
+            onFit={() => graphFitRef.current?.()}
+            canvasPath={canvasPath}
+            canvasData={canvasData}
+            saveCanvas={saveCanvas}
+            mdFiles={mdFiles}
+            vault={vault}
+            readNote={readFile}
+            activeTab={activeTab}
+            openFile={openFile}
+            setCenter={setCenter}
+            updateContent={updateContent}
+            writeFile={writeFile}
+            notify={notify}
+            dark={dark}
+          />
+          {(center === "editor" || (center === "kanban" && !activeTab)) && (
             <>
-              <div className="tabbar">
-                <div className="tab active">
-                  <Icon name="graph" size={14} /> Graph view
-                </div>
-              </div>
-              <div className="editor-host">
-                <GraphView
-                  nodes={graph.nodes}
-                  links={graph.links}
-                  dark={dark}
-                  onOpen={openFile}
-                  onFitReady={(fit) => {
-                    graphFitRef.current = fit;
-                  }}
-                >
-                  <div className="graph-toggle">
-                    <button
-                      className={graphMode === "global" ? "active" : ""}
-                      onClick={() => {
-                        setGraphMode("global");
-                        buildGraph();
-                      }}
-                    >
-                      Globale
-                    </button>
-                    <button
-                      className={graphMode === "local" ? "active" : ""}
-                      onClick={() => {
-                        setGraphMode("local");
-                        buildLocalGraph(activeTab?.name);
-                      }}
-                    >
-                      Locale
-                    </button>
-                    <button
-                      title="Adatta il grafo alla vista"
-                      onClick={() => graphFitRef.current?.()}
-                    >
-                      Adatta
-                    </button>
-                  </div>
-                </GraphView>
-              </div>
-            </>
-          ) : center === "canvas" ? (
-            <>
-              <div className="tabbar">
-                <div className="tab active">
-                  <Icon name="graph" size={14} />{" "}
-                  {canvasPath?.split("/").pop()?.replace(/\.canvas$/, "")}
-                </div>
-              </div>
-              <div className="editor-host">
-                <Canvas
-                  key={canvasPath ?? "canvas"}
-                  data={canvasData}
-                  dark={dark}
-                  noteNames={mdFiles}
-                  onSave={(data) => saveCanvas(data, canvasPath)}
-                  onOpenNote={openFile}
-                />
-              </div>
-            </>
-          ) : center === "base" ? (
-            <>
-              <div className="tabbar">
-                <div className="tab active">
-                  <Icon name="hash" size={14} /> Base
-                </div>
-              </div>
-              <div className="editor-host">
-                <Bases
-                  noteNames={mdFiles}
-                  vault={vault}
-                  readNote={readFile}
-                  onOpenNote={openFile}
-                />
-              </div>
-            </>
-          ) : center === "kanban" && activeTab ? (
-            <>
-              <div className="tabbar">
-                <div className="tab active">
-                  <Icon name="list" size={14} /> Kanban · {activeTab.name}
-                </div>
-                <button
-                  className="navbtn"
-                  title="Torna all'editor"
-                  onClick={() => setCenter("editor")}
-                  style={{ marginLeft: 8 }}
-                >
-                  <Icon name="pen" size={14} />
-                </button>
-              </div>
-              <div className="editor-host">
-                <Kanban
-                  key={activeTab.path}
-                  content={activeTab.content}
-                  onChange={(c) => {
-                    updateContent(activeTab.path, c);
-                    writeFile(activeTab.path, c)
-                      .then(() => localStorage.removeItem(draftKey(activeTab.path)))
-                      .catch((e) => notify(`Errore nel salvataggio: ${String(e)}`));
-                  }}
-                />
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="tabbar">
-                <button
-                  className="navbtn"
-                  disabled={!canGoBack}
-                  title="Indietro"
-                  onClick={navBackClick}
-                >
-                  <Icon name="arrowLeft" size={15} />
-                </button>
-                <button
-                  className="navbtn"
-                  disabled={!canGoForward}
-                  title="Avanti"
-                  onClick={navForwardClick}
-                >
-                  <Icon name="arrowRight" size={15} />
-                </button>
-                {[...tabs]
-                  .sort(
-                    (a, b) =>
-                      (pinned.has(b.path) ? 1 : 0) - (pinned.has(a.path) ? 1 : 0)
-                  )
-                  .map((t) => (
-                  <div
-                    key={t.path}
-                    className={"tab" + (t.path === activePath ? " active" : "")}
-                    onClick={() => setActivePath(t.path)}
-                    onDoubleClick={() =>
-                      setPinned((p) => {
-                        const n = new Set(p);
-                        if (n.has(t.path)) n.delete(t.path);
-                        else n.add(t.path);
-                        return n;
-                      })
-                    }
-                    title={
-                      t.recovered
-                        ? "Testo recuperato da una nota danneggiata: ha dei vuoti e non viene salvato da solo"
-                        : "Doppio click per fissare/sfissare"
-                    }
-                  >
-                    {t.dirty && <span className="dirty">●</span>}
-                    <span>{t.name}</span>
-                    {t.recovered && <span className="tab-recovered">recuperata</span>}
-                    {pinned.has(t.path) ? (
-                      <button
-                        className="pin"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setPinned((p) => {
-                            const n = new Set(p);
-                            n.delete(t.path);
-                            return n;
-                          });
-                        }}
-                      >
-                        <Icon name="pin" size={12} />
-                      </button>
-                    ) : (
-                      <button
-                        className="close"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          closeTab(t.path);
-                        }}
-                      >
-                        <Icon name="x" size={13} />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
+              <TabBar
+                tabs={tabs}
+                activePath={activePath}
+                pinned={pinned}
+                canGoBack={canGoBack}
+                canGoForward={canGoForward}
+                setActivePath={setActivePath}
+                setPinned={setPinned}
+                closeTab={closeTab}
+                onNavBack={navBackClick}
+                onNavForward={navForwardClick}
+              />
 
               {activeTab ? (
-                <>
-                  <div className="editor-toolbar">
-                    <div className="mode-switch">
-                      {([
-                        ["live", "Live"],
-                        ["source", "Sorgente"],
-                        ["split", "Split"],
-                        ["preview", "Anteprima"],
-                      ] as const).map(([m, label]) => (
-                        <button
-                          key={m}
-                          className={mode === m ? "active" : ""}
-                          onClick={() => setMode(m)}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    {mode !== "preview" && (
-                      <div className="format-group">
-                        <button onClick={() => editorRef.current?.wrapSelection("**", "**")} title="Grassetto (⌘B)">
-                          <b>B</b>
-                        </button>
-                        <button onClick={() => editorRef.current?.wrapSelection("*", "*")} title="Corsivo (⌘I)">
-                          <i>I</i>
-                        </button>
-                        <button onClick={() => editorRef.current?.wrapSelection("~~", "~~")} title="Barrato">
-                          <s>S</s>
-                        </button>
-                        <span className="divider" />
-                        <button onClick={() => editorRef.current?.toggleLinePrefix("# ")} title="Titolo 1">
-                          H1
-                        </button>
-                        <button onClick={() => editorRef.current?.toggleLinePrefix("## ")} title="Titolo 2">
-                          H2
-                        </button>
-                        <button onClick={() => editorRef.current?.toggleLinePrefix("### ")} title="Titolo 3">
-                          H3
-                        </button>
-                        <span className="divider" />
-                        <button onClick={() => editorRef.current?.toggleLinePrefix("- ")} title="Elenco">
-                          <Icon name="list" size={15} />
-                        </button>
-                        <button onClick={() => editorRef.current?.toggleLinePrefix("- [ ] ")} title="Attività">
-                          <Icon name="task" size={15} />
-                        </button>
-                        <button onClick={() => editorRef.current?.toggleLinePrefix("> ")} title="Citazione">
-                          <Icon name="quote" size={15} />
-                        </button>
-                        <span className="divider" />
-                        <button onClick={() => editorRef.current?.wrapSelection("`", "`")} title="Codice">
-                          <Icon name="code" size={15} />
-                        </button>
-                        <button onClick={() => editorRef.current?.wrapSelection("==", "==")} title="Evidenzia">
-                          <Icon name="highlight" size={15} />
-                        </button>
-                        <button onClick={() => editorRef.current?.insertBlock("[$]()")} title="Link">
-                          <Icon name="link" size={15} />
-                        </button>
-                      </div>
-                    )}
-                    <span className="spacer" />
-                    <div className="toolbar-menu-wrap">
-                      <button
-                        title="Altre azioni"
-                        onClick={() => setToolbarMenu((v) => !v)}
-                      >
-                        <Icon name="more" size={16} />
-                      </button>
-                      {toolbarMenu && (
-                        <div className="toolbar-menu">
-                          <button
-                            onClick={() => {
-                              setToolbarMenu(false);
-                              setCenter("kanban");
-                            }}
-                          >
-                            <Icon name="list" size={14} /> Vista Kanban
-                          </button>
-                          <button
-                            onClick={() => {
-                              setToolbarMenu(false);
-                              openInRightPane(activeTab);
-                            }}
-                          >
-                            <Icon name="split" size={14} /> Apri a lato
-                          </button>
-                          <span className="menu-divider" />
-                          <button
-                            onClick={() => {
-                              setToolbarMenu(false);
-                              exportNote("html", activeTab);
-                            }}
-                          >
-                            <Icon name="download" size={14} /> Esporta HTML
-                          </button>
-                          <button
-                            onClick={() => {
-                              setToolbarMenu(false);
-                              exportNote("pdf", activeTab);
-                            }}
-                          >
-                            <Icon name="download" size={14} /> Esporta PDF
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                    <button onClick={() => saveTab()} title="Salva (⌘S)">
-                      <Icon name="save" size={14} /> Salva
-                    </button>
-                  </div>
-                  <div className="editor-host">
-                    {mode !== "preview" && (
-                      <div className="editor-pane">
-                        <Editor
-                          ref={editorRef}
-                          key={activeTab.path}
-                          path={activeTab.path}
-                          content={activeTab.content}
-                          dark={dark}
-                          live={mode === "live"}
-                          vault={vault}
-                          getNoteNames={() => mdFiles.map(([n]) => n)}
-                          onChange={(v) => updateContent(activeTab.path, v)}
-                          onSave={() => saveTab(activeTab.path)}
-                          onNotify={notify}
-                          wrap={settings.wrap}
-                          lineNumbers={settings.lineNumbers}
-                        />
-                      </div>
-                    )}
-                    {(mode === "preview" || mode === "split") && (
-                      <div className="editor-pane" style={{ borderLeft: mode === "split" ? "1px solid var(--border)" : undefined }}>
-                        <Preview
-                          content={activeTab.content}
-                          vault={vault}
-                          knownNotes={knownNotes}
-                          resolveNote={resolveNote}
-                          onWikiClick={openWiki}
-                          onTagClick={(tag) => {
-                            openPanel("search");
-                            setSearch("#" + tag);
-                          }}
-                          onToggleTask={(idx) => toggleTask(activeTab.path, idx)}
-                        />
-                        {backlinks.length > 0 && (
-                          <div className="backlinks">
-                            <div className="backlinks-header">
-                              <Icon name="link" size={13} /> {backlinks.length} backlink
-                            </div>
-                            {backlinks.map((b) => (
-                              <div
-                                key={b.path}
-                                className="search-hit"
-                                onClick={() => openFile(b.path)}
-                              >
-                                <div className="file">{b.name}</div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        {unlinked.length > 0 && (
-                          <div className="backlinks">
-                            <div className="backlinks-header">
-                              {unlinked.length} menzioni non collegate
-                            </div>
-                            {unlinked.map((h, i) => (
-                              <div
-                                key={i}
-                                className="search-hit"
-                                onClick={() => openFile(h.path)}
-                              >
-                                <div className="file">
-                                  {h.name.replace(/\.md$/, "")} : {h.line}
-                                </div>
-                                <div className="snippet">{h.text}</div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    {rightTab && (
-                      <div
-                        className="editor-pane"
-                        style={{ borderLeft: "1px solid var(--border)" }}
-                      >
-                        <div className="editor-toolbar">
-                          <span style={{ fontSize: 12, color: "var(--text-muted)", padding: "4px 8px" }}>
-                            {rightTab.dirty && (
-                              <span className="dirty">● </span>
-                            )}
-                            {rightTab.name}
-                          </span>
-                          <span className="spacer" />
-                          <button onClick={saveRight} title="Salva (⌘S)">
-                            <Icon name="save" size={14} /> Salva
-                          </button>
-                          <button onClick={() => setRightTab(null)} title="Chiudi riquadro">
-                            <Icon name="x" size={14} />
-                          </button>
-                        </div>
-                        <Editor
-                          key={"right-" + rightTab.path}
-                          path={rightTab.path}
-                          content={rightTab.content}
-                          dark={dark}
-                          live
-                          vault={vault}
-                          onNotify={notify}
-                          getNoteNames={() => mdFiles.map(([n]) => n)}
-                          onChange={updateRight}
-                          onSave={saveRight}
-                        />
-                      </div>
-                    )}
-                  </div>
-                </>
+              <EditorArea
+                activeTab={activeTab}
+                mode={mode}
+                setMode={setMode}
+                editorRef={editorRef}
+                toolbarMenu={toolbarMenu}
+                setToolbarMenu={setToolbarMenu}
+                setCenter={setCenter}
+                openInRightPane={openInRightPane}
+                exportNote={exportNote}
+                saveTab={saveTab}
+                vault={vault}
+                dark={dark}
+                settings={settings}
+                mdFiles={mdFiles}
+                updateContent={updateContent}
+                notify={notify}
+                knownNotes={knownNotes}
+                resolveNote={resolveNote}
+                openWiki={openWiki}
+                openPanel={openPanel}
+                setSearch={setSearch}
+                toggleTask={toggleTask}
+                backlinks={backlinks}
+                unlinked={unlinked}
+                openFile={openFile}
+                rightTab={rightTab}
+                setRightTab={setRightTab}
+                saveRight={saveRight}
+                updateRight={updateRight}
+              />
               ) : (
                 <div className="empty-state">
                   <h2>Nessuna nota aperta</h2>
@@ -1298,7 +776,7 @@ export default function App() {
               }
             />
             <div className="sidepanel sidepanel-right" style={{ width: rightSidebarW }}>
-              {renderPanel(layout.activeRight)}
+              <PanelHost id={layout.activeRight} {...panelHostProps} />
             </div>
           </>
         )}
@@ -1311,130 +789,51 @@ export default function App() {
         />
       </div>
 
-      {/* Status bar */}
-      <div className="statusbar">
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "var(--accent)" }}>
-          <Icon name="fox" size={13} /> FoxNote
-        </span>
-        <span>{mdFiles.length} note</span>
-        {activeTab && (
-          <span>
-            {activeTab.content.length} caratteri ·{" "}
-            {activeTab.content.split(/\s+/).filter(Boolean).length} parole
-          </span>
-        )}
-        <span className="spacer" style={{ flex: 1 }} />
-        <span className="clickable statusitem" onClick={() => setPalette(true)}>
-          <Icon name="command" size={12} /> Apri nota
-        </span>
-        <span
-          className="clickable statusitem"
-          onClick={() => setShowTerminal((s) => !s)}
-        >
-          <Icon name="terminal" size={12} /> Terminale
-        </span>
-      </div>
-
-      {/* Command palette */}
-      {palette && (
-        <CommandPalette
-          files={mdFiles}
-          onPick={openFile}
-          commands={commands}
-          commandMode={paletteCmd}
-          recent={recent}
-          onClose={() => {
-            setPalette(false);
-            setPaletteCmd(false);
-          }}
-        />
-      )}
-
-      {/* Template picker */}
-      {templatePicker && (
-        <CommandPalette
-          files={templateFiles}
-          onPick={newFromTemplate}
-          onClose={() => setTemplatePicker(false)}
-        />
-      )}
-
-      {/* Trash */}
-      {showTrash && (
-        <TrashModal
-          vault={vault}
-          onChanged={() => refreshTree(vault)}
-          onClose={() => setShowTrash(false)}
-          confirm={askConfirm}
-          notify={notify}
-        />
-      )}
-
-      {/* Settings */}
-      {showSettings && (
-        <SettingsModal
-          settings={settings}
-          onSave={(s) => setSettings(s)}
-          onClose={() => setShowSettings(false)}
-          vault={vault}
-          onCryptoChanged={() => {
-            setNeedsUnlock(false);
-            void refreshTree(vault);
-          }}
-        />
-      )}
-
-      {/* Context menu */}
-      {menu && (
-        <ContextMenu
-          node={menu.node}
-          x={menu.x}
-          y={menu.y}
-          starred={starred}
-          onAction={runMenuAction}
-        />
-      )}
-
-      {/* Unlock screen for a vault that has encryption turned on */}
-      {needsUnlock && vault && (
-        <UnlockPanel
-          vault={vault}
-          onUnlocked={() => {
-            setNeedsUnlock(false);
-            void refreshTree(vault);
-          }}
-          onSkip={() => setNeedsUnlock(false)}
-        />
-      )}
-
-      {/* Help / shortcuts reference */}
-      {showHelp && (
-        <HelpPanel settings={settings} onClose={() => setShowHelp(false)} />
-      )}
-
-      {/* Transient error/notification toast */}
-      {toast && <ToastBox msg={toast} onClose={dismissToast} />}
-
-      {/* In-app prompt / confirm (native JS dialogs are blocked in WKWebView) */}
-      {embedDialog && (
-        <EmbedDialog
-          onCancel={() => setEmbedDialog(false)}
-          onConfirm={(url) => {
-            setEmbedDialog(false);
-            editorRef.current?.insertBlock("```embed\n" + url + "\n```\n$");
-          }}
-        />
-      )}
-      {dialog && (
-        <InputDialog
-          key={dialog.title}
-          kind={dialog.kind}
-          title={dialog.title}
-          initial={dialog.initial}
-          onCancel={() => closeDialog(null)}
-          onConfirm={(v) => closeDialog(v)}
-        />
-      )}
+      <AppModals
+        mdFilesLength={mdFiles.length}
+        activeTab={activeTab}
+        onOpenPalette={() => setPalette(true)}
+        onToggleTerminal={() => setShowTerminal((s) => !s)}
+        palette={palette}
+        paletteCmd={paletteCmd}
+        commands={commands}
+        recent={recent}
+        onPaletteClose={() => { setPalette(false); setPaletteCmd(false); }}
+        onPickFile={openFile}
+        paletteFiles={mdFiles}
+        templatePicker={templatePicker}
+        templateFiles={templateFiles}
+        onTemplatePick={newFromTemplate}
+        onTemplateClose={() => setTemplatePicker(false)}
+        showTrash={showTrash}
+        onTrashClose={() => setShowTrash(false)}
+        onTrashChanged={() => refreshTree(vault)}
+        showSettings={showSettings}
+        settings={settings}
+        vault={vault}
+        onSettingsSave={(s) => setSettings(s)}
+        onSettingsClose={() => setShowSettings(false)}
+        onCryptoChanged={() => { setNeedsUnlock(false); void refreshTree(vault); }}
+        menu={menu}
+        starred={starred}
+        onMenuAction={runMenuAction}
+        needsUnlock={needsUnlock}
+        onUnlocked={() => { setNeedsUnlock(false); void refreshTree(vault); }}
+        onSkipUnlock={() => setNeedsUnlock(false)}
+        showHelp={showHelp}
+        onHelpClose={() => setShowHelp(false)}
+        toast={toast}
+        onToastClose={dismissToast}
+        embedDialog={embedDialog}
+        onEmbedCancel={() => setEmbedDialog(false)}
+        onEmbedConfirm={() => setEmbedDialog(false)}
+        editorRef={editorRef}
+        dialog={dialog}
+        onDialogCancel={() => closeDialog(null)}
+        onDialogConfirm={(v) => closeDialog(v)}
+        notify={notify}
+        askConfirm={askConfirm}
+      />
     </div>
   );
 }
