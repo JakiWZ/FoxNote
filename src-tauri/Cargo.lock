@@ -1146,6 +1146,7 @@ dependencies = [
  "argon2",
  "base64 0.22.1",
  "chacha20poly1305",
+ "foxnote-crypto",
  "notify",
  "portable-pty",
  "proptest",
@@ -1158,6 +1159,19 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-updater",
  "walkdir",
+ "zeroize",
+]
+
+[[package]]
+name = "foxnote-crypto"
+version = "0.2.0"
+dependencies = [
+ "argon2",
+ "base64 0.22.1",
+ "chacha20poly1305",
+ "proptest",
+ "serde",
+ "serde_json",
  "zeroize",
 ]
 

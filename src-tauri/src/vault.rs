@@ -982,11 +982,11 @@ mod tests {
     const TEST_KEY: [u8; KEY_LEN] = [42u8; KEY_LEN];
 
     /// L'id della chiave di prova: le buste v2 lo scrivono e la lettura lo cerca.
-    const TEST_ID: [u8; crypto::KEY_ID_LEN] = [0xAB; crypto::KEY_ID_LEN];
+    const TEST_ID: [u8; foxnote_crypto::KEY_ID_LEN] = [0xAB; foxnote_crypto::KEY_ID_LEN];
 
     /// Vault sbloccato, con la sola chiave di prova.
     fn test_keys() -> KeySet {
-        vec![crypto::SessionKey {
+        vec![foxnote_crypto::SessionKey {
             id: TEST_ID,
             key: zeroize::Zeroizing::new(TEST_KEY),
         }]

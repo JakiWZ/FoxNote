@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Fuzzing: i semi si versionano (src-tauri/fuzz/seeds), il corpus generato no —
+# cresce a migliaia di file a ogni esecuzione e non è una prova di niente.
+src-tauri/fuzz/corpus/
+src-tauri/fuzz/artifacts/
+src-tauri/fuzz/target/

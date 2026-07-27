@@ -1,0 +1,34 @@
+[package]
+name = "foxnote-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+zeroize = "1"
+foxnote-crypto = { path = "../crypto" }
+
+[[bin]]
+name = "busta"
+path = "fuzz_targets/busta.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "keyfile"
+path = "fuzz_targets/keyfile.rs"
+test = false
+doc = false
+bench = false
+
+# Il fuzzing non deve mai essere ottimizzato via: serve che i controlli restino.
+[profile.release]
+debug = true
+
+# Crate a sé: cargo-fuzz vuole nightly, e non deve entrare nel workspace.
+[workspace]

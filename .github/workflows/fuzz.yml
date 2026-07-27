@@ -1,0 +1,55 @@
+name: Fuzzing notturno
+
+# proptest gira a ogni push dentro `cargo test` e copre le proprietà a cui
+# abbiamo pensato. Questo è la ricerca guidata dalla copertura, che costa troppo
+# per stare su ogni commit: gira di notte, a tempo limitato, e **non blocca**.
+#
+# Se trova qualcosa, il caso va riportato come test unitario nel crate: il
+# corpus non è la prova, il test lo è.
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    # Non blocca nulla: è ricerca, non un cancello.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [busta, keyfile]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # nightly
+        with:
+          toolchain: nightly
+
+      - name: Installa cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+
+      # Senza semi il fuzzer non supera nemmeno il magic della busta: la
+      # copertura resta a 90 invece di 518, e non prova niente di utile.
+      - name: Prepara il corpus dai semi versionati
+        run: |
+          mkdir -p src-tauri/fuzz/corpus/${{ matrix.target }}
+          cp src-tauri/fuzz/seeds/${{ matrix.target }}/* \
+             src-tauri/fuzz/corpus/${{ matrix.target }}/
+
+      - name: Fuzzing (10 minuti)
+        working-directory: src-tauri
+        run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=600
+
+      # Se il fuzzer trova un caso lo scrive in `artifacts`: va conservato,
+      # altrimenti la segnalazione non è riproducibile.
+      - name: Conserva i casi trovati
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: casi-fuzzing-${{ matrix.target }}
+          path: src-tauri/fuzz/artifacts/

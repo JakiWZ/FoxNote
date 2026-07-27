@@ -1,3 +1,9 @@
+[workspace]
+members = [".", "crypto"]
+# Il crate di fuzzing sta fuori: si compila solo con nightly e non deve
+# entrare nelle build normali né in `cargo test --workspace`.
+exclude = ["fuzz"]
+
 [package]
 name = "foxnote-app"
 version = "0.2.0"
@@ -41,6 +47,7 @@ walkdir = "2"
 notify = "6"
 regex = "1"
 base64 = "0.22"
+foxnote-crypto = { path = "crypto" }
 # Cifratura delle note: Argon2id per derivare la chiave dalla password,
 # XChaCha20-Poly1305 per le note, zeroize per non lasciare la chiave in memoria.
 argon2 = "0.5"
