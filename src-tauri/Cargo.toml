@@ -17,6 +17,18 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+# Il binario pubblicato conteneva 40 222 simboli e 703 percorsi assoluti della
+# macchina di compilazione, `/Users/<utente>/...` compreso: informazione inutile
+# per chi usa l'app, e peso in più su un progetto il cui argomento è la
+# leggerezza. Niente di tutto questo serve in produzione — i backtrace di
+# release non sono comunque leggibili senza i simboli di debug completi.
+[profile.release]
+strip = "symbols"
+# I percorsi assoluti si tolgono con `--remap-path-prefix`, impostato nel
+# workflow di rilascio: `trim-paths` sarebbe più comodo ma non è ancora
+# stabilizzato (Cargo 1.97 lo rifiuta), e i percorsi che contano sono comunque
+# quelli della macchina che produce le build pubblicate.
+
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-opener = "2"

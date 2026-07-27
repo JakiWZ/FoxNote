@@ -21,11 +21,14 @@ pub struct TerminalManager {
 }
 
 impl TerminalManager {
-    /// Quante sessioni sono aperte. Usata dai test e per le diagnosi.
+    /// Quante sessioni sono aperte. Serve ai test: i comandi non ne hanno
+    /// bisogno, ma senza questa lettura la contabilità non sarebbe verificabile.
+    #[cfg(test)]
     pub fn open_count(&self) -> usize {
         lock_or_recover(&self.sessions).len()
     }
 
+    #[cfg(test)]
     fn has(&self, id: &str) -> bool {
         lock_or_recover(&self.sessions).contains_key(id)
     }

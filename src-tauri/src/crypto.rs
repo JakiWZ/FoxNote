@@ -689,7 +689,10 @@ pub fn unwrap_all(
     Ok(Some((keys, kf.active)))
 }
 
-/// La master key attiva, per chi deve solo cifrare. Comoda nei test.
+/// La master key attiva, per chi deve solo cifrare. Serve solo ai test: il
+/// codice vero passa sempre da `unwrap_all`, perché per *leggere* servono
+/// anche le chiavi non più attive.
+#[cfg(test)]
 pub fn unwrap_master(
     root: &str,
     password: &str,

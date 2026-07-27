@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use walkdir::WalkDir;
 
-use crate::crypto::{self, CryptoState, KeySet, KEY_LEN};
+use crate::crypto::{self, CryptoState, KeySet};
 
 /// Read a note as text, transparently decrypting it when it is an encrypted
 /// note and the vault is unlocked. Returns the text plus whether it was
@@ -211,7 +211,11 @@ fn read_file_keyed(path: &str, keys: &KeySet) -> Result<String, String> {
     reject_traversal(path)?;
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     if crypto::is_encrypted(&bytes) {
-        let key = keys.first().ok_or("Nota cifrata: sblocca il vault per aprirla")?;
+        // Il vault bloccato ha un messaggio suo: dire «sblocca il vault» è più
+        // utile dell'errore generico che darebbe `decrypt_any` su zero chiavi.
+        if keys.is_empty() {
+            return Err("Nota cifrata: sblocca il vault per aprirla".into());
+        }
         return crypto::decrypt_any(keys, &bytes);
     }
     String::from_utf8(bytes).map_err(|e| e.to_string())
@@ -767,6 +771,7 @@ pub fn list_markdown_files(root: String) -> Result<Vec<(String, String)>, String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::crypto::KEY_LEN;
     use std::fs;
 
     fn tempdir(name: &str) -> PathBuf {
