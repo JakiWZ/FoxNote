@@ -153,6 +153,13 @@ export const cryptoEncryptFolder = (root: string, dir: string) =>
   invoke<number>("crypto_encrypt_folder", { root, dir });
 export const cryptoDecryptFolder = (root: string, dir: string) =>
   invoke<number>("crypto_decrypt_folder", { root, dir });
+/**
+ * Recupera i blocchi leggibili di una nota danneggiata, con i buchi marcati.
+ * Va offerto solo dopo che l'apertura normale è fallita: una nota monca non
+ * deve mai comparire al posto di quella intera senza che l'utente lo sappia.
+ */
+export const cryptoRecoverNote = (root: string, path: string) =>
+  invoke<string>("crypto_recover_note", { root, path });
 export const cryptoNoteEncrypted = (path: string) =>
   invoke<boolean>("crypto_note_encrypted", { path });
 export const cryptoEncryptNote = (root: string, path: string) =>

@@ -10,6 +10,7 @@ import {
   cryptoEncryptNote,
   cryptoLock,
   cryptoNoteEncrypted,
+  cryptoRecoverNote,
   listEncryptedNotes,
   cryptoStatus,
   dirExists,
@@ -90,6 +91,14 @@ interface Tab {
   name: string;
   content: string;
   dirty: boolean;
+  /**
+   * Testo ricostruito da una nota danneggiata, con dei buchi. **Non va mai
+   * salvato da solo**: sovrascriverebbe l'originale, e con esso l'unica copia
+   * dei blocchi che oggi non sappiamo leggere ma che potrebbero tornare
+   * leggibili — per esempio con la chiave giusta, o dopo un ripristino da
+   * backup. Il salvataggio resta possibile, ma solo se lo chiede l'utente.
+   */
+  recovered?: boolean;
 }
 type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban";
 type EditorMode = "live" | "source" | "preview" | "split";
@@ -600,12 +609,35 @@ export default function App() {
       }
       // Una nota cifrata a vault bloccato fallisce qui: va detto, non ignorato.
       let content: string;
+      let recuperata = false;
       try {
         content = await readFile(path);
       } catch (e) {
         notify(String(e));
-        if (await cryptoNoteEncrypted(path).catch(() => false)) setNeedsUnlock(true);
-        return;
+        const cifrata = await cryptoNoteEncrypted(path).catch(() => false);
+        if (!cifrata) return;
+        // Vault bloccato: si chiede la password, non si tenta un recupero.
+        const stato = vault ? await cryptoStatus(vault).catch(() => null) : null;
+        if (!stato?.unlocked) {
+          setNeedsUnlock(true);
+          return;
+        }
+        // Sbloccato ma illeggibile: la nota è danneggiata. Il recupero
+        // parziale è una scelta esplicita, perché restituisce un testo con
+        // dei buchi e non deve mai sostituire di nascosto quello intero.
+        const ok = await askConfirm(
+          "Questa nota è danneggiata e non si apre per intero. Provo a recuperare " +
+            "i blocchi ancora leggibili? Il testo avrà dei vuoti segnalati, e non " +
+            "verrà salvato finché non lo salvi tu."
+        );
+        if (!ok || !vault) return;
+        try {
+          content = await cryptoRecoverNote(vault, path);
+          recuperata = true;
+        } catch (e2) {
+          notify(`Recupero non riuscito: ${String(e2)}`);
+          return;
+        }
       }
       const name = path.split("/").pop()!.replace(/\.md$/, "");
       let finalContent = content;
@@ -626,7 +658,10 @@ export default function App() {
       } catch {
         /* ignore corrupted/unavailable storage */
       }
-      setTabs((ts) => [...ts, { path, name, content: finalContent, dirty }]);
+      setTabs((ts) => [
+        ...ts,
+        { path, name, content: finalContent, dirty, recovered: recuperata },
+      ]);
       setActivePath(path);
     },
     [tabs, pushHistory, askConfirm, notify]
@@ -683,13 +718,13 @@ export default function App() {
   // Debounced autosave: save the active tab ~1.8s after the last edit.
   const autosaveTimer = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (!activeTab?.dirty) return;
+    if (!activeTab?.dirty || activeTab.recovered) return;
     clearTimeout(autosaveTimer.current);
     autosaveTimer.current = window.setTimeout(() => {
       saveTab(activeTab.path);
     }, 1800);
     return () => clearTimeout(autosaveTimer.current);
-  }, [activeTab?.content, activeTab?.dirty, activeTab?.path, saveTab]);
+  }, [activeTab?.content, activeTab?.dirty, activeTab?.recovered, activeTab?.path, saveTab]);
 
   const rightAutosaveTimer = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -1766,10 +1801,15 @@ export default function App() {
                         return n;
                       })
                     }
-                    title="Doppio click per fissare/sfissare"
+                    title={
+                      t.recovered
+                        ? "Testo recuperato da una nota danneggiata: ha dei vuoti e non viene salvato da solo"
+                        : "Doppio click per fissare/sfissare"
+                    }
                   >
                     {t.dirty && <span className="dirty">●</span>}
                     <span>{t.name}</span>
+                    {t.recovered && <span className="tab-recovered">recuperata</span>}
                     {pinned.has(t.path) ? (
                       <button
                         className="pin"

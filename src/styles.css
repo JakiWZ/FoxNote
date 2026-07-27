@@ -1171,3 +1171,11 @@ body {
 /* Lucchetto accanto alle note cifrate nell'albero. */
 .tree-lock { display: inline-flex; align-items: center; margin-left: 5px; opacity: 0.55; flex-shrink: 0; }
 .tree-row:hover .tree-lock { opacity: 0.85; }
+
+/* Scheda aperta con un testo recuperato da una nota danneggiata: ha dei vuoti
+   e non viene salvata dall'autosave, quindi va detto in modo persistente. */
+.tab-recovered {
+  font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--danger); border: 1px solid var(--danger); border-radius: 3px;
+  padding: 0 4px; margin-left: 5px; opacity: .85;
+}

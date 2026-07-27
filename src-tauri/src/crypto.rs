@@ -951,6 +951,22 @@ pub fn crypto_decrypt_folder(
     Ok(fatte)
 }
 
+/// Recupera quanto è possibile da una nota danneggiata, marcando i buchi.
+///
+/// È volutamente un comando a sé e non un ripiego automatico di `read_file`:
+/// mostrare una nota monca senza dirlo sarebbe peggio che non aprirla. Qui è
+/// l'utente a chiederlo, sapendo che riavrà un testo con dei vuoti.
+#[tauri::command]
+pub fn crypto_recover_note(
+    root: String,
+    path: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<String, String> {
+    crate::vault::assert_within(Path::new(&root), Path::new(&path))?;
+    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    recover_text(&state.keys(), &bytes)
+}
+
 /// Salva una copia del keyfile altrove. Il keyfile è oggi un punto singolo di
 /// rottura: se si corrompe, le note cifrate sono perse anche sapendo la
 /// password. La copia va protetta quanto il vault.
@@ -1474,6 +1490,26 @@ mod tests {
             recuperato.len(),
             testo.len()
         );
+    }
+
+    #[test]
+    fn recovering_refuses_a_note_it_cannot_help_with() {
+        // Il recupero parziale esiste solo per il formato a blocchi: su una
+        // busta v1 non c'è niente da salvare, ed è meglio dirlo che restituire
+        // una stringa vuota facendo credere che la nota fosse vuota.
+        let k = sk([21u8; KEY_LEN]);
+        let mut v1 = Vec::new();
+        v1.extend_from_slice(MAGIC);
+        v1.push(1);
+        v1.extend_from_slice(&[0u8; NONCE_LEN]);
+        v1.extend_from_slice(&[9u8; 32]);
+        let err = recover_text(&vec![k.clone()], &v1).unwrap_err();
+        assert!(err.contains("v2"), "errore poco chiaro: {err}");
+
+        // E su una nota cifrata con una chiave che non abbiamo, idem.
+        let altra = SessionKey { id: [7u8; KEY_ID_LEN], key: Zeroizing::new([8u8; KEY_LEN]) };
+        let busta = encrypt_text(&altra, "roba").unwrap();
+        assert!(recover_text(&vec![k], &busta).is_err());
     }
 
     #[test]
