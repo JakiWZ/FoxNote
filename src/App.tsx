@@ -43,6 +43,7 @@ import { useWorkspaces } from "./hooks/useWorkspaces";
 import { useOutline } from "./hooks/useOutline";
 import { useFileOps } from "./hooks/useFileOps";
 import { useMenuActions } from "./hooks/useMenuActions";
+import { useVaultTabs } from "./hooks/useVaultTabs";
 import "./styles.css";
 
 type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban";
@@ -218,9 +219,17 @@ export default function App() {
   }, [mdFiles]);
   const knownNotes = useMemo(() => new Set([...noteMap.keys()]), [noteMap]);
 
+  // Ref filled below by useVaultTabs, once openFile exists. switchToVault and
+  // onHome need to save the tabs of the vault being left, but they're defined
+  // before openFile (which useVaultTabs depends on) — so they go through a ref.
+  const saveTabsRef = useRef<() => void>(() => {});
+
   /** Switch to a vault folder, recording it in the recent list. */
   const switchToVault = useCallback(
     (path: string) => {
+      // Persist the tabs of the vault we are leaving, so returning later
+      // (via switcher, Home → reopen, or app restart) brings them back.
+      saveTabsRef.current?.();
       void allowVaultAssets(path).catch(() => {});
       localStorage.setItem(LS_VAULT, path);
       setVaults(rememberVault(path));
@@ -332,6 +341,44 @@ export default function App() {
     const p = navForward();
     if (p) openFile(p, true);
   };
+
+  // ---- Per-vault tab persistence (save on leave, restore on enter) ----
+  const { saveBeforeLeave } = useVaultTabs(vault, tabs, openFile);
+  saveTabsRef.current = saveBeforeLeave;
+
+  /** Home button (ActivityBar left, fondo): salva i tab e torna al welcome. */
+  const onHome = useCallback(async () => {
+    const dirty = tabs.filter((t) => t.dirty).length;
+    if (dirty > 0) {
+      const ok = await askConfirm(
+        `Hai ${dirty} ${dirty === 1 ? "nota non salvata" : "note non salvate"}. ` +
+          `Tornare al menu comunque? Le modifiche restano in FoxNote finché non riapri il vault.`
+      );
+      if (!ok) return;
+    }
+    saveBeforeLeave();
+    setVault(null);
+  }, [tabs, askConfirm, saveBeforeLeave]);
+
+  /**
+   * VaultSwitcher callback: cambia vault. Se ci sono tab dirty, chiede
+   * conferma prima (i tab non salvati verrebbero persi al reset).
+   */
+  const onSwitchVault = useCallback(
+    async (path: string) => {
+      if (path === vault) return;
+      const dirty = tabs.filter((t) => t.dirty).length;
+      if (dirty > 0) {
+        const ok = await askConfirm(
+          `Hai ${dirty} ${dirty === 1 ? "nota non salvata" : "note non salvate"} ` +
+            `nel vault corrente. Cambiarlo comunque?`
+        );
+        if (!ok) return;
+      }
+      switchToVault(path);
+    },
+    [vault, tabs, askConfirm, switchToVault]
+  );
 
   // ---- File operations (daily note, canvas, templates, export, ...) ----
   const fileOps = useFileOps({
@@ -612,6 +659,9 @@ export default function App() {
         setShowTrash={setShowTrash}
         setShowSettings={setShowSettings}
         setShowHelp={setShowHelp}
+        onHome={onHome}
+        vaults={vaults}
+        onSwitchVault={onSwitchVault}
         center={center}
         graph={graph}
         graphMode={graphMode}

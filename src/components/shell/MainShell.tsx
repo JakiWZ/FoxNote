@@ -6,6 +6,7 @@
 import { Suspense, lazy } from "react";
 import ActivityBar from "../panels/ActivityBar";
 import PanelHost, { type PanelHostProps } from "../panels/PanelHost";
+import VaultSwitcher from "../panels/VaultSwitcher";
 import TabBar from "./TabBar";
 import CenterView from "../views/CenterView";
 import EditorArea from "../editor/EditorArea";
@@ -19,6 +20,7 @@ import type { CanvasData } from "../views/Canvas";
 import type { Backlink } from "../../hooks/useBacklinks";
 import type { SearchHit } from "../../lib/api";
 import type { Settings } from "../../lib/settings";
+import type { RecentVault } from "../../lib/vaults";
 
 const TerminalPanel = lazy(() => import("../terminal/TerminalPanel"));
 
@@ -51,6 +53,10 @@ export interface MainShellProps {
   setShowTrash: (v: boolean) => void;
   setShowSettings: (v: boolean) => void;
   setShowHelp: (v: boolean) => void;
+  // Home button (ActivityBar left, fondo) + vault switcher
+  onHome: () => void;
+  vaults: RecentVault[];
+  onSwitchVault: (path: string) => void;
   // Center
   center: CenterViewKind;
   graph: { nodes: GraphNode[]; links: GraphLink[] };
@@ -121,6 +127,7 @@ export default function MainShell(props: MainShellProps) {
     layout, applyLayout, panelHostProps,
     sidebarW, setSidebarW, rightSidebarW, setRightSidebarW,
     dark, toggleTheme, setShowTerminal, setShowTrash, setShowSettings, setShowHelp,
+    onHome, vaults, onSwitchVault,
     center, graph, graphMode, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas,
     mdFiles, vault, readNote,
@@ -144,6 +151,14 @@ export default function MainShell(props: MainShellProps) {
           extras={
             <>
               <div className="spacer" />
+              {/* Vault switcher: nascosto se c'è un solo vault recente. */}
+              {vaults.length > 1 && (
+                <VaultSwitcher
+                  current={vault}
+                  vaults={vaults}
+                  onSwitch={onSwitchVault}
+                />
+              )}
               <button title="Cambia tema" onClick={toggleTheme}>
                 <Icon name={dark ? "sun" : "moon"} />
               </button>
@@ -158,6 +173,15 @@ export default function MainShell(props: MainShellProps) {
               </button>
               <button onClick={() => setShowHelp(true)} title="Aiuto">
                 <Icon name="command" />
+              </button>
+              {/* Home in fondo assoluto: secondo spacer + bottone volpe. */}
+              <div className="spacer" />
+              <button
+                className="home-btn"
+                onClick={onHome}
+                title="Torna al menu principale"
+              >
+                <Icon name="fox" />
               </button>
             </>
           }

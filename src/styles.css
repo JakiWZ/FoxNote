@@ -70,6 +70,54 @@ body {
 .activitybar button.active { color: var(--accent); background: var(--accent-soft); }
 .activitybar .spacer { flex: 1; }
 
+/* Vault switcher + Home button nella barra sinistra */
+.vault-switcher { position: relative; }
+.vault-menu {
+  position: absolute;
+  bottom: 0;
+  left: 100%;
+  margin-left: 6px;
+  min-width: 200px;
+  max-width: 280px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  z-index: 2900;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.vault-menu button {
+  width: 100%;
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 13px;
+  color: var(--text);
+  text-align: left;
+  border-radius: 4px;
+}
+.vault-menu button:hover { background: var(--bg-hover); }
+.vault-menu button.current { color: var(--accent); }
+.vault-menu .vault-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vault-menu .dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+/* Home: in fondo alla barra, separata dal resto con un piccolo margine */
+.activitybar .home-btn { margin-top: 4px; }
+
 /* Right-hand mirror of the activity bar */
 .activitybar-right { border-right: none; border-left: 1px solid var(--border); }
 /* Highlighted while a panel icon is dragged over this bar */
