@@ -1,4 +1,5 @@
 mod crypto;
+mod fuzz;
 mod git;
 mod terminal;
 mod vault;

@@ -689,6 +689,23 @@ pub fn unwrap_all(
     Ok(Some((keys, kf.active)))
 }
 
+/// Espone l'analisi della busta v2 ai test di proprietà: è il punto dove entra
+/// input non fidato, quindi è quello che va messo alla prova.
+/// Restituisce (numero dichiarato, numero trovato).
+#[cfg(test)]
+pub(crate) fn parse_v2_for_test(bytes: &[u8]) -> Result<(u32, usize, usize), String> {
+    let (_, _, total, blocks) = parse_v2(bytes)?;
+    Ok((total, blocks.len(), V2_HEADER_LEN))
+}
+
+#[cfg(test)]
+pub(crate) fn unwrap_all_for_test(
+    root: &str,
+    password: &str,
+) -> Result<Option<(HashMap<String, Zeroizing<[u8; KEY_LEN]>>, String)>, String> {
+    unwrap_all(root, password)
+}
+
 /// La master key attiva, per chi deve solo cifrare. Serve solo ai test: il
 /// codice vero passa sempre da `unwrap_all`, perché per *leggere* servono
 /// anche le chiavi non più attive.
@@ -1341,6 +1358,20 @@ mod tests {
             );
             assert!(decrypt_text(&k.key, &busta).is_err());
         }
+    }
+
+    #[test]
+    fn an_empty_note_claiming_one_block_is_rejected() {
+        // Caso minimo trovato da proptest e ridotto da lui: una nota vuota che
+        // dichiara un blocco. Non l'avrei scritto a mano — pensavo ai valori
+        // enormi, non a `1` su un file che non ne contiene nemmeno uno.
+        let k = sk([31u8; KEY_LEN]);
+        let mut busta = encrypt_text(&k, "").unwrap();
+        dichiara_blocchi(&mut busta, 1);
+        assert!(
+            parse_v2(&busta).is_err(),
+            "accettata una nota vuota che dichiara un blocco"
+        );
     }
 
     #[test]

@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc f89cb3d6b3281aadcee50035bf4a6e0dc2324f78ad441332a0e7ad2efe6e254a # shrinks to testo = "", dichiarati = 1, guasta_intestazione = true

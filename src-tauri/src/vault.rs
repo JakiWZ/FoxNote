@@ -118,6 +118,22 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
+// Accessi riservati ai test di proprietà in `fuzz.rs`: le funzioni sotto sono
+// private di proposito, ma sono anche il punto in cui entra input non fidato,
+// quindi vanno messe alla prova.
+#[cfg(test)]
+pub(crate) fn safe_name_for_test(s: &str) -> Result<(), String> {
+    safe_name(s)
+}
+#[cfg(test)]
+pub(crate) fn reject_traversal_for_test(s: &str) -> Result<(), String> {
+    reject_traversal(s)
+}
+#[cfg(test)]
+pub(crate) fn tmp_path_for_test(s: &str) -> Result<PathBuf, String> {
+    tmp_path(Path::new(s))
+}
+
 #[derive(Serialize)]
 pub struct FileNode {
     name: String,
