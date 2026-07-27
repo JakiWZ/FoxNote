@@ -351,7 +351,21 @@ fn parse_v2(bytes: &[u8]) -> Result<([u8; KEY_ID_LEN], [u8; NONCE_LEN], u32, Vec
     let mut base = [0u8; NONCE_LEN];
     base.copy_from_slice(&bytes[n_off + 4..V2_HEADER_LEN]);
 
-    let mut blocks = Vec::with_capacity(total as usize);
+    // Il numero di blocchi arriva dal file e **non è fidato**: non va mai usato
+    // per dimensionare un'allocazione. Ogni blocco occupa almeno 4 byte di
+    // lunghezza più 16 di tag Poly1305, quindi oltre questa soglia il file
+    // dichiara più di quanto possa contenere ed è malformato.
+    //
+    // Prima si passava `total` a `Vec::with_capacity`: con il campo a
+    // 0xFFFFFFFF venivano chiesti 137 GB. Su macOS la riserva è virtuale e non
+    // si nota, ma su Windows — che non fa overcommit — l'allocazione fallisce e
+    // Rust abortisce il processo. Bastava un byte corrotto in una nota.
+    let max_blocchi = (bytes.len() - V2_HEADER_LEN) / (4 + 16);
+    if total as usize > max_blocchi {
+        return Err("Nota cifrata danneggiata".into());
+    }
+
+    let mut blocks = Vec::new();
     let mut pos = V2_HEADER_LEN;
     let mut index = 0u32;
     while pos < bytes.len() {
@@ -1235,6 +1249,51 @@ mod tests {
         }
         assert!(s.len() > CHUNK_SIZE * 2, "il fixture non riempie due blocchi");
         s
+    }
+
+    /// Sostituisce il campo «numero di blocchi» nell'intestazione di una busta v2.
+    fn dichiara_blocchi(busta: &mut [u8], n: u32) {
+        let off = HEADER_LEN + KEY_ID_LEN;
+        busta[off..off + 4].copy_from_slice(&n.to_be_bytes());
+    }
+
+    #[test]
+    fn an_envelope_claiming_impossible_blocks_is_rejected_before_allocating() {
+        // Il numero di blocchi viene dal file. Passandolo a `Vec::with_capacity`
+        // un campo a 0xFFFFFFFF chiedeva 137 GB (un Block pesa 32 byte): su
+        // macOS la riserva è virtuale e passa inosservata, su Windows — che non
+        // fa overcommit — l'allocazione fallisce e il processo abortisce.
+        // Bastava un byte corrotto in una nota.
+        //
+        // `parse_v2` deve rifiutare **da solo**, prima di allocare: non basta
+        // che se ne accorga `decrypt_v2` dopo, con il Vec già riservato.
+        let k = sk([1u8; KEY_LEN]);
+        let mut busta = encrypt_text(&k, "una nota qualunque").unwrap();
+
+        for assurdo in [u32::MAX, u32::MAX / 2, 100_000] {
+            dichiara_blocchi(&mut busta, assurdo);
+            assert!(
+                parse_v2(&busta).is_err(),
+                "parse_v2 ha accettato una busta che dichiara {assurdo} blocchi"
+            );
+            assert!(decrypt_text(&k.key, &busta).is_err());
+        }
+    }
+
+    #[test]
+    fn a_truthful_block_count_is_still_accepted() {
+        // Il limite non deve tagliare fuori le note legittime, comprese quelle
+        // vuote (zero blocchi) e quelle su più blocchi.
+        let k = sk([2u8; KEY_LEN]);
+        for testo in ["", "corta", &testo_multiblocco()] {
+            let busta = encrypt_text(&k, testo).unwrap();
+            assert!(
+                parse_v2(&busta).is_ok(),
+                "una busta legittima da {} byte è stata rifiutata",
+                busta.len()
+            );
+            assert_eq!(decrypt_text(&k.key, &busta).unwrap(), testo);
+        }
     }
 
     #[test]
