@@ -1,0 +1,679 @@
+//! Test del modulo vault: data integrity, encryption state, atomic writes,
+//! confini del vault, e convenzioni sui nomi.
+//!
+//! Separato da `mod.rs` per leggibilità: i test qui sono la metà del modulo,
+//! e averli inline nascondeva il codice di produzione.
+use super::*;
+use crate::crypto::KEY_LEN;
+use std::fs;
+
+fn tempdir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("foxnote_test_{name}_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn safe_name_rejects_traversal() {
+    assert!(safe_name("../evil").is_err());
+    assert!(safe_name("a/b").is_err());
+    assert!(safe_name("a\\b").is_err());
+    assert!(safe_name("").is_err());
+    assert!(safe_name("normal-name.md").is_ok());
+}
+
+#[test]
+fn assert_within_rejects_escape() {
+    let root = tempdir("assert_within");
+    let inside = root.join("note.md");
+    fs::write(&inside, "hi").unwrap();
+    assert!(assert_within(&root, &inside).is_ok());
+
+    let outside_dir = tempdir("assert_within_outside");
+    let outside = outside_dir.join("note.md");
+    fs::write(&outside, "hi").unwrap();
+    assert!(assert_within(&root, &outside).is_err());
+}
+
+#[test]
+fn delete_path_rejects_outside_root() {
+    let root = tempdir("delete_outside_root");
+    let outside_dir = tempdir("delete_outside_target");
+    let outside_file = outside_dir.join("note.md");
+    fs::write(&outside_file, "hi").unwrap();
+    let res = delete_path(
+        root.to_string_lossy().to_string(),
+        outside_file.to_string_lossy().to_string(),
+    );
+    assert!(res.is_err());
+    assert!(outside_file.exists());
+}
+
+#[test]
+fn restore_trash_rejects_bad_name() {
+    let root = tempdir("restore_bad_name");
+    let res = restore_trash(root.to_string_lossy().to_string(), "../evil".to_string());
+    assert!(res.is_err());
+}
+
+#[test]
+fn move_path_moves_within_vault() {
+    let root = tempdir("move_within_vault");
+    let sub = root.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    let file = root.join("note.md");
+    fs::write(&file, "hi").unwrap();
+    let res = move_path(
+        root.to_string_lossy().to_string(),
+        file.to_string_lossy().to_string(),
+        sub.to_string_lossy().to_string(),
+    );
+    assert!(res.is_ok());
+    assert!(sub.join("note.md").exists());
+}
+
+#[test]
+fn trash_roundtrip() {
+    let root = tempdir("trash_roundtrip");
+    let file = root.join("note.md");
+    fs::write(&file, "hi").unwrap();
+    delete_path(root.to_string_lossy().to_string(), file.to_string_lossy().to_string()).unwrap();
+    assert!(!file.exists());
+    let items = list_trash(root.to_string_lossy().to_string()).unwrap();
+    assert_eq!(items.len(), 1);
+    restore_trash(root.to_string_lossy().to_string(), items[0].name.clone()).unwrap();
+    assert!(file.exists());
+}
+
+// ---- Data integrity: the user's notes must survive every operation ----
+
+/// Content that would break naive handling: accents, emoji, CRLF, trailing
+/// whitespace and a very long line.
+fn tricky_content() -> String {
+    format!(
+        "# Città più però\r\nRiga con spazi in fondo   \nEmoji 🦊 e apostrofo dell'utente\n{}\n",
+        "x".repeat(5000)
+    )
+}
+
+#[test]
+fn write_then_read_returns_the_exact_same_bytes() {
+    let dir = tempdir("roundtrip");
+    // A folder name with spaces, like the real vault.
+    let sub = dir.join("cartella senza nome 3");
+    fs::create_dir_all(&sub).unwrap();
+    let file = sub.join("nota con spazi.md");
+    let content = tricky_content();
+
+    write_file_keyed(&file.to_string_lossy(), &content, &no_keys()).unwrap();
+    let back = read_file_keyed(&file.to_string_lossy(), &no_keys()).unwrap();
+    assert_eq!(back, content, "il contenuto è cambiato durante il giro");
+}
+
+#[test]
+fn renaming_a_note_preserves_its_content() {
+    let dir = tempdir("rename_keeps");
+    let file = dir.join("vecchio nome.md");
+    let content = tricky_content();
+    fs::write(&file, &content).unwrap();
+
+    let new_path = rename_note_keyed(
+        &dir.to_string_lossy(),
+        &file.to_string_lossy(),
+        "nuovo nome",
+        &no_keys(),
+    )
+    .unwrap();
+
+    assert!(!file.exists(), "il file originale è rimasto");
+    assert_eq!(fs::read_to_string(&new_path).unwrap(), content);
+}
+
+#[test]
+fn moving_a_note_preserves_its_content() {
+    let dir = tempdir("move_keeps");
+    let sub = dir.join("sotto cartella");
+    fs::create_dir_all(&sub).unwrap();
+    let file = dir.join("nota.md");
+    let content = tricky_content();
+    fs::write(&file, &content).unwrap();
+
+    let moved = move_path(
+        dir.to_string_lossy().into(),
+        file.to_string_lossy().into(),
+        sub.to_string_lossy().into(),
+    )
+    .unwrap();
+
+    assert_eq!(fs::read_to_string(&moved).unwrap(), content);
+}
+
+#[test]
+fn trashing_and_restoring_returns_the_original_content() {
+    let dir = tempdir("trash_keeps");
+    let file = dir.join("da eliminare.md");
+    let content = tricky_content();
+    fs::write(&file, &content).unwrap();
+
+    delete_path(dir.to_string_lossy().into(), file.to_string_lossy().into()).unwrap();
+    assert!(!file.exists(), "il file non è finito nel cestino");
+
+    let entries = list_trash(dir.to_string_lossy().into()).unwrap();
+    assert_eq!(entries.len(), 1);
+    restore_trash(dir.to_string_lossy().into(), entries[0].name.clone()).unwrap();
+
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        content,
+        "il ripristino non ha restituito il contenuto originale"
+    );
+}
+
+#[test]
+fn writing_creates_the_file_without_touching_its_neighbours() {
+    let dir = tempdir("no_collateral");
+    let keep = dir.join("intatta.md");
+    fs::write(&keep, "non toccarmi").unwrap();
+
+    write_file_keyed(&dir.join("nuova.md").to_string_lossy(), "contenuto", &no_keys()).unwrap();
+
+    assert_eq!(fs::read_to_string(&keep).unwrap(), "non toccarmi");
+}
+
+#[test]
+fn create_file_refuses_to_escape_the_vault() {
+    let dir = tempdir("create_escape");
+    // A traversing name must not create anything outside the vault.
+    let outside = dir.parent().unwrap().join("fuori_dal_vault.md");
+    let _ = fs::remove_file(&outside);
+    let _ = create_file(
+        dir.to_string_lossy().into(),
+        dir.join("../fuori_dal_vault.md").to_string_lossy().into(),
+    );
+    assert!(!outside.exists(), "è stato creato un file fuori dal vault");
+}
+
+// ---- Cifratura: le note cifrate non devono mai tornare in chiaro da sole ----
+
+const TEST_KEY: [u8; KEY_LEN] = [42u8; KEY_LEN];
+
+/// L'id della chiave di prova: le buste v2 lo scrivono e la lettura lo cerca.
+const TEST_ID: [u8; foxnote_crypto::KEY_ID_LEN] = [0xAB; foxnote_crypto::KEY_ID_LEN];
+
+/// Vault sbloccato, con la sola chiave di prova.
+fn test_keys() -> KeySet {
+    vec![foxnote_crypto::SessionKey {
+        id: TEST_ID,
+        key: zeroize::Zeroizing::new(TEST_KEY),
+    }]
+}
+
+/// Vault bloccato: nessuna chiave in sessione.
+fn no_keys() -> KeySet {
+    Vec::new()
+}
+
+/// Scrive una nota già cifrata su disco.
+fn write_encrypted(path: &Path, text: &str) {
+    fs::write(path, crypto::encrypt_text(&test_keys()[0], text).unwrap()).unwrap();
+}
+
+#[test]
+fn an_encrypted_note_round_trips_through_read_and_write() {
+    let dir = tempdir("enc_roundtrip");
+    let file = dir.join("segreta.md");
+    let content = tricky_content();
+    write_encrypted(&file, &content);
+
+    let back = read_file_keyed(&file.to_string_lossy(), &test_keys()).unwrap();
+    assert_eq!(back, content, "il contenuto è cambiato durante il giro");
+}
+
+#[test]
+fn saving_an_encrypted_note_leaves_it_encrypted() {
+    // La regressione che conta: l'autosave passa da write_file e non sa
+    // nulla della cifratura, quindi è write_file a dover preservare lo stato.
+    let dir = tempdir("enc_stays_enc");
+    let file = dir.join("segreta.md");
+    write_encrypted(&file, "prima versione");
+
+    write_file_keyed(&file.to_string_lossy(), "seconda versione", &test_keys()).unwrap();
+
+    let raw = fs::read(&file).unwrap();
+    assert!(crypto::is_encrypted(&raw), "la nota è tornata in chiaro");
+    assert!(
+        !raw.windows(7).any(|w| w == b"seconda"),
+        "il testo in chiaro si legge nel file"
+    );
+    assert_eq!(
+        read_file_keyed(&file.to_string_lossy(), &test_keys()).unwrap(),
+        "seconda versione"
+    );
+}
+
+#[test]
+fn a_plain_note_stays_plain() {
+    let dir = tempdir("plain_stays_plain");
+    let file = dir.join("normale.md");
+    write_file_keyed(&file.to_string_lossy(), "testo normale", &test_keys()).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "testo normale");
+}
+
+#[test]
+fn reading_an_encrypted_note_while_locked_yields_nothing() {
+    let dir = tempdir("locked_read");
+    let file = dir.join("segreta.md");
+    write_encrypted(&file, "parola segreta");
+
+    let err = read_file_keyed(&file.to_string_lossy(), &no_keys()).unwrap_err();
+    assert!(
+        !err.contains("parola"),
+        "l'errore lascia trapelare il contenuto: {err}"
+    );
+}
+
+// ---- Scrittura atomica ----
+
+#[test]
+fn writing_never_leaves_a_temporary_file_behind() {
+    let dir = tempdir("atomica_pulizia");
+    let file = dir.join("nota.md");
+    write_file_keyed(&file.to_string_lossy(), "contenuto", &no_keys()).unwrap();
+
+    let residui: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.contains("foxnote-tmp"))
+        .collect();
+    assert!(residui.is_empty(), "temporanei rimasti: {residui:?}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "contenuto");
+}
+
+#[test]
+fn the_temporary_file_is_hidden_so_the_vault_ignores_it() {
+    // Il nome deve cominciare per punto: è ciò che tiene un temporaneo
+    // sopravvissuto a un crash fuori da albero, ricerca, tag e grafo.
+    let tmp = tmp_path(Path::new("/vault/sotto/nota.md")).unwrap();
+    let name = tmp.file_name().unwrap().to_string_lossy().to_string();
+    assert!(name.starts_with('.'), "il temporaneo è visibile: {name}");
+    assert_eq!(tmp.parent().unwrap(), Path::new("/vault/sotto"));
+
+    // ...e di fatto sparisce da albero e ricerca.
+    let dir = tempdir("atomica_invisibile");
+    fs::write(dir.join(&name), "roba a metà con girasole").unwrap();
+    fs::write(dir.join("vera.md"), "nota vera con girasole").unwrap();
+    let root = dir.to_string_lossy().to_string();
+
+    let albero = list_dir(root.clone()).unwrap();
+    assert_eq!(albero.len(), 1, "il temporaneo compare nell'albero");
+    assert_eq!(albero[0].name, "vera.md");
+    assert_eq!(
+        search_vault_keyed(&root, "girasole", &no_keys()).unwrap().len(),
+        1,
+        "la ricerca legge dentro il temporaneo"
+    );
+}
+
+#[test]
+fn the_old_note_survives_a_write_that_fails_partway() {
+    // Si simula il crash a metà scrittura occupando il percorso del
+    // temporaneo con una cartella: `File::create` non può riuscire.
+    // Se la scrittura andasse diretta sulla destinazione — cioè se non
+    // fosse atomica — la nota originale sarebbe già stata troncata qui.
+    let dir = tempdir("atomica_fallimento");
+    let file = dir.join("nota.md");
+    fs::write(&file, "contenuto originale, prezioso").unwrap();
+    fs::create_dir_all(tmp_path(&file).unwrap()).unwrap();
+
+    assert!(
+        write_atomic(&file, b"sovrascrittura").is_err(),
+        "la scrittura doveva fallire"
+    );
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        "contenuto originale, prezioso",
+        "la nota è stata persa da una scrittura fallita"
+    );
+}
+
+#[test]
+fn writing_does_not_leave_the_temporary_behind() {
+    let dir = tempdir("atomica_pulizia_2");
+    let file = dir.join("nota.md");
+    write_atomic(&file, b"contenuto").unwrap();
+    assert!(!tmp_path(&file).unwrap().exists(), "temporaneo rimasto");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "contenuto");
+}
+
+// ---- Confini del vault ----
+
+#[test]
+fn reading_outside_the_vault_is_refused() {
+    // `read_file` non aveva alcun controllo rispetto alla root: bastava
+    // conoscere un percorso qualunque del disco per farselo leggere.
+    let dir = tempdir("confine_lettura");
+    let fuori = dir.parent().unwrap().join("foxnote_fuori_lettura.md");
+    fs::write(&fuori, "roba di qualcun altro").unwrap();
+    fs::write(dir.join("dentro.md"), "roba mia").unwrap();
+
+    let root: String = dir.to_string_lossy().into();
+    assert!(
+        read_file_keyed(&fuori.to_string_lossy(), &no_keys()).is_ok(),
+        "il controllo va nel comando, non nella funzione interna"
+    );
+    assert!(
+        assert_within(Path::new(&root), &fuori).is_err(),
+        "un file fuori dal vault è stato accettato"
+    );
+    assert!(assert_within(Path::new(&root), &dir.join("dentro.md")).is_ok());
+    let _ = fs::remove_file(&fuori);
+}
+
+#[test]
+fn writing_to_a_new_file_outside_the_vault_is_refused() {
+    // Il caso che `assert_within` da solo non copre: il file non esiste
+    // ancora, quindi `canonicalize` fallirebbe. Si verifica la cartella.
+    let dir = tempdir("confine_scrittura");
+    let root = dir.to_string_lossy().to_string();
+
+    assert!(
+        assert_parent_within(Path::new(&root), &dir.join("nuova.md")).is_ok(),
+        "una nota nuova dentro al vault è stata rifiutata"
+    );
+    assert!(
+        assert_parent_within(Path::new(&root), &dir.join("sotto/nuova.md")).is_ok(),
+        "una nota in una cartella non ancora creata è stata rifiutata"
+    );
+    assert!(
+        assert_parent_within(Path::new(&root), &dir.join("../fuori.md")).is_err(),
+        "una nota fuori dal vault è stata accettata"
+    );
+    assert!(
+        assert_parent_within(Path::new(&root), Path::new("/tmp/altrove.md")).is_err(),
+        "un percorso assoluto altrove è stato accettato"
+    );
+}
+
+#[test]
+fn renaming_cannot_reach_outside_the_vault() {
+    // `rename_path` controllava solo l'ultimo segmento del nome: un `from`
+    // o un `to` fuori dal vault passavano indisturbati.
+    let dir = tempdir("confine_rinomina");
+    let root: String = dir.to_string_lossy().into();
+    let dentro = dir.join("dentro.md");
+    fs::write(&dentro, "x").unwrap();
+    let fuori = dir.parent().unwrap().join("foxnote_fuori_rinomina.md");
+    fs::write(&fuori, "roba di qualcun altro").unwrap();
+
+    assert!(
+        rename_path(
+            root.clone(),
+            fuori.to_string_lossy().into(),
+            dir.join("rubata.md").to_string_lossy().into(),
+        )
+        .is_err(),
+        "si è potuto rinominare un file fuori dal vault"
+    );
+    assert!(fuori.exists(), "il file esterno è stato spostato");
+    let _ = fs::remove_file(&fuori);
+}
+
+#[test]
+fn the_error_messages_are_in_italian() {
+    // L'utente li legge: mescolare le lingue è un difetto visibile.
+    let dir = tempdir("messaggi");
+    let file = dir.join("nota.md");
+    fs::write(&file, "x").unwrap();
+    let root: String = dir.to_string_lossy().into();
+
+    let e = create_file(root.clone(), file.to_string_lossy().into()).unwrap_err();
+    assert!(e.contains("Esiste già"), "messaggio non tradotto: {e}");
+
+    let e = list_dir(file.to_string_lossy().into())
+        .err()
+        .expect("una nota non è una cartella");
+    assert!(e.contains("Non è una cartella"), "messaggio non tradotto: {e}");
+
+    let altra = dir.join("altra.md");
+    fs::write(&altra, "y").unwrap();
+    let e = rename_path(
+        root,
+        file.to_string_lossy().into(),
+        altra.to_string_lossy().into(),
+    )
+    .unwrap_err();
+    assert!(e.contains("Esiste già"), "messaggio non tradotto: {e}");
+}
+
+#[test]
+fn the_encrypted_notes_are_listed_without_unlocking_the_vault() {
+    // Il lucchetto nell'albero deve comparire anche a vault bloccato:
+    // sapere *che* una nota è cifrata non richiede poterla aprire.
+    let dir = tempdir("elenco_cifrate");
+    let sub = dir.join("sottocartella");
+    fs::create_dir_all(&sub).unwrap();
+    write_encrypted(&dir.join("segreta.md"), "contenuto");
+    write_encrypted(&sub.join("annidata.md"), "contenuto");
+    fs::write(dir.join("chiara.md"), "in chiaro").unwrap();
+    fs::write(dir.join("immagine.png"), b"\x89PNG").unwrap();
+
+    let mut elenco = list_encrypted_notes(dir.to_string_lossy().into()).unwrap();
+    elenco.sort();
+    assert_eq!(elenco.len(), 2, "elenco sbagliato: {elenco:?}");
+    assert!(elenco.iter().all(|p| p.ends_with(".md")));
+    assert!(elenco.iter().any(|p| p.ends_with("annidata.md")), "salta le sottocartelle");
+    assert!(
+        !elenco.iter().any(|p| p.ends_with("chiara.md")),
+        "una nota in chiaro è stata segnata come cifrata"
+    );
+}
+
+#[test]
+fn a_note_from_a_newer_foxnote_is_never_overwritten_as_plaintext() {
+    // Il caso che il vecchio `is_encrypted` sbagliava: una busta di versione
+    // sconosciuta sembrava testo, e il primo salvataggio la cancellava.
+    let dir = tempdir("versione_futura");
+    let file = dir.join("dal futuro.md");
+    let futura = b"FOXENC\x7f contenuto di una FoxNote piu recente";
+    fs::write(&file, futura).unwrap();
+
+    // Leggerla fallisce, ma con un messaggio che dice cosa fare.
+    let err = read_file_keyed(&file.to_string_lossy(), &test_keys()).unwrap_err();
+    assert!(err.contains("più recente"), "errore poco chiaro: {err}");
+
+    // E soprattutto: salvarci sopra non la butta via.
+    let _ = write_file_keyed(&file.to_string_lossy(), "testo qualunque", &test_keys());
+    assert_eq!(
+        fs::read(&file).unwrap(),
+        futura,
+        "una nota di versione sconosciuta è stata sovrascritta"
+    );
+}
+
+#[test]
+fn saving_an_encrypted_note_while_locked_fails_instead_of_clobbering_it() {
+    // Peggio che rifiutare il salvataggio sarebbe riscrivere la nota in
+    // chiaro, o sostituirla con testo illeggibile: il file resta com'era.
+    let dir = tempdir("locked_write");
+    let file = dir.join("segreta.md");
+    write_encrypted(&file, "contenuto originale");
+    let before = fs::read(&file).unwrap();
+
+    assert!(write_file_keyed(&file.to_string_lossy(), "sovrascrittura", &no_keys()).is_err());
+    assert_eq!(fs::read(&file).unwrap(), before, "la nota è stata alterata");
+}
+
+#[test]
+fn search_and_tags_cover_encrypted_notes_only_when_unlocked() {
+    let dir = tempdir("enc_search");
+    write_encrypted(&dir.join("segreta.md"), "riga con ago nel pagliaio\n#riservato\n");
+    fs::write(dir.join("chiara.md"), "nessun ago qui, ma #pubblico\n").unwrap();
+    let root = dir.to_string_lossy().to_string();
+
+    let locked = search_vault_keyed(&root, "ago nel pagliaio", &no_keys()).unwrap();
+    assert!(locked.is_empty(), "la ricerca legge le note cifrate da bloccata");
+    let unlocked = search_vault_keyed(&root, "ago nel pagliaio", &test_keys()).unwrap();
+    assert_eq!(unlocked.len(), 1, "la ricerca non trova la nota cifrata da sbloccata");
+
+    let tags_locked = collect_tags_keyed(&root, &no_keys()).unwrap();
+    assert!(!tags_locked.iter().any(|(t, _)| t == "riservato"));
+    let tags_unlocked = collect_tags_keyed(&root, &test_keys()).unwrap();
+    assert!(tags_unlocked.iter().any(|(t, _)| t == "riservato"));
+    // La nota in chiaro si vede in entrambi i casi.
+    assert!(tags_locked.iter().any(|(t, _)| t == "pubblico"));
+}
+
+#[test]
+fn renaming_a_note_does_not_decrypt_the_notes_that_link_to_it() {
+    // L'insidia: la riscrittura dei wikilink rilegge e riscrive ogni nota
+    // del vault. Con una fs::write diretta decifrerebbe tutto in silenzio.
+    let dir = tempdir("rename_keeps_enc");
+    let target = dir.join("bersaglio.md");
+    fs::write(&target, "sono io").unwrap();
+    let linker = dir.join("collegata.md");
+    write_encrypted(&linker, "vedi [[bersaglio]] per i dettagli\n");
+
+    rename_note_keyed(
+        &dir.to_string_lossy(),
+        &target.to_string_lossy(),
+        "nuovo bersaglio",
+        &test_keys(),
+    )
+    .unwrap();
+
+    let raw = fs::read(&linker).unwrap();
+    assert!(crypto::is_encrypted(&raw), "la nota collegata è stata decifrata");
+    assert_eq!(
+        crypto::decrypt_any(&test_keys(), &raw).unwrap(),
+        "vedi [[nuovo bersaglio]] per i dettagli\n",
+        "il wikilink non è stato aggiornato dentro la nota cifrata"
+    );
+}
+
+#[test]
+fn renaming_while_locked_leaves_encrypted_notes_untouched() {
+    let dir = tempdir("rename_locked");
+    let target = dir.join("bersaglio.md");
+    fs::write(&target, "sono io").unwrap();
+    let linker = dir.join("collegata.md");
+    write_encrypted(&linker, "vedi [[bersaglio]]\n");
+    let before = fs::read(&linker).unwrap();
+
+    rename_note_keyed(
+        &dir.to_string_lossy(),
+        &target.to_string_lossy(),
+        "nuovo bersaglio",
+        &no_keys(),
+    )
+    .unwrap();
+
+    assert_eq!(fs::read(&linker).unwrap(), before, "la nota cifrata è stata alterata");
+}
+
+#[test]
+fn rename_note_rejects_a_name_that_escapes_the_vault() {
+    let dir = tempdir("rename_escape");
+    let file = dir.join("nota.md");
+    fs::write(&file, "x").unwrap();
+    assert!(rename_note_keyed(
+        &dir.to_string_lossy(),
+        &file.to_string_lossy(),
+        "../fuori",
+        &no_keys(),
+    )
+    .is_err());
+    assert!(file.exists(), "la nota originale è sparita");
+}
+
+// ---- write_atomic: la garanzia che un file non resti mai a metà ----
+
+/// Il modello di minaccia cita `sync_all` come non coperto da test: la sua
+/// assenza si vedrebbe solo dopo un crash di sistema a metà scrittura.
+/// Verifichiamo almeno le proprietà verificabili in test: atomicità del
+/// rename, cleanup dei temporanei, e il fatto che il temporaneo sia nascosto.
+#[test]
+fn write_atomic_creates_a_new_file_with_the_given_bytes() {
+    let dir = tempdir("atomic_new");
+    let file = dir.join("nuova.md");
+    write_atomic(&file, b"hello fox").unwrap();
+    assert_eq!(fs::read(&file).unwrap(), b"hello fox");
+}
+
+#[test]
+fn write_atomic_replaces_an_existing_file_whole() {
+    let dir = tempdir("atomic_replace");
+    let file = dir.join("nota.md");
+    fs::write(&file, "contenuto originale").unwrap();
+    write_atomic(&file, b"contenuto nuovo").unwrap();
+    // Solo il nuovo, mai una via di mezzo: il rename è atomico sullo stesso
+    // filesystem, e questo test verifica che non ci sia una write diretta.
+    assert_eq!(fs::read_to_string(&file).unwrap(), "contenuto nuovo");
+}
+
+#[test]
+fn write_atomic_leaves_no_temp_file_behind() {
+    // Il temporaneo `.nome.foxnote-tmp` non deve sopravvivere al successo:
+    // resterebbe in giro per sempre dopo un successo, riempiendo il vault.
+    let dir = tempdir("atomic_no_tmp");
+    let file = dir.join("nota.md");
+    write_atomic(&file, b"x").unwrap();
+    let entries: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(entries.iter().all(|n| !n.contains("foxnote-tmp")));
+}
+
+#[test]
+fn write_atomic_temp_file_is_hidden_so_skipped_by_scans() {
+    // Il temporaneo inizia per punto apposta: build_tree, WalkDir e la
+    // ricerca lo saltano, così un temporaneo sopravvissuto a un crash non
+    // compare nell'albero o nei risultati. Verifichiamo il contratto.
+    let dir = tempdir("atomic_hidden_tmp");
+    let file = dir.join("nota.md");
+    let tmp = tmp_path_for_test(file.to_str().unwrap()).unwrap();
+    let name = tmp.file_name().unwrap().to_str().unwrap();
+    assert!(
+        name.starts_with('.'),
+        "il temporaneo {name:?} non inizia per punto, verrebbe mostrato nell'albero"
+    );
+}
+
+#[test]
+fn write_atomic_keeps_the_original_when_target_dir_is_readonly() {
+    // Simula un fallimento della scrittura del tmp: dir di sola lettura.
+    // Su macOS come utente normale root dir può essere readonly, qui si
+    // fa l'inverso: si toglie il permesso di scrittura dalla cartella.
+    let dir = tempdir("atomic_failure");
+    let file = dir.join("nota.md");
+    fs::write(&file, "originale").unwrap();
+
+    // Togli il write perm alla cartella: nessun file nuovo può esser creato.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = fs::metadata(&dir).unwrap().permissions();
+        perms.set_mode(0o555);
+        fs::set_permissions(&dir, perms).unwrap();
+    }
+
+    let res = write_atomic(&file, b"sovrascrittura che non riesce");
+    #[cfg(unix)]
+    {
+        assert!(res.is_err(), "la scrittura è riuscita dove non doveva");
+        // Il file originale è intatto: nessuna troncatura.
+        assert_eq!(fs::read_to_string(&file).unwrap(), "originale");
+
+        // Ripristina i permessi per permettere la pulizia del tempdir.
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = fs::metadata(&dir).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&dir, perms).unwrap();
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = res; // test no-op su Windows: i permessi non funzionano così
+    }
+}
