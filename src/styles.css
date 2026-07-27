@@ -73,11 +73,6 @@ body {
 /* Vault switcher + Home button nella barra sinistra */
 .vault-switcher { position: relative; }
 .vault-menu {
-  position: absolute;
-  bottom: 0;
-  left: 100%;
-  margin-left: 6px;
-  width: 280px;
   background: var(--bg-alt);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -86,8 +81,25 @@ body {
   z-index: 2900;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
 }
+/* La freccia è un quadrato ruotato di 45° che sporge dal lato del popover
+   verso il bottone. Definita con ::before sul container per non doverne
+   calcolare la posizione con precisione nel JS: la ancoriamo al bordo. */
+.vault-menu-arrow {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: var(--bg-alt);
+  border-left: 1px solid var(--border);
+  border-top: 1px solid var(--border);
+  transform: rotate(45deg);
+  top: 18px;
+}
+.vault-menu-arrow.arrow-left-top { left: -6px; }
+.vault-menu-arrow.arrow-left-bottom { left: -6px; bottom: 18px; top: auto; }
+.vault-menu-arrow.arrow-right-top { right: -6px; transform: rotate(225deg); }
+.vault-menu-arrow.arrow-right-bottom { right: -6px; bottom: 18px; top: auto; transform: rotate(225deg); }
 .vault-menu-header {
   display: flex;
   align-items: center;
@@ -116,8 +128,9 @@ body {
   display: flex;
   flex-direction: column;
   padding: 4px;
-  max-height: 320px;
   overflow-y: auto;
+  min-height: 0;
+  flex: 1;
 }
 .vault-menu-empty {
   padding: 12px 8px;

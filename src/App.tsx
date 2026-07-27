@@ -245,7 +245,11 @@ export default function App() {
   );
 
   const openVault = async () => {
-    const selected = await open({ directory: true, multiple: false });
+    const selected = await open({
+      directory: true,
+      multiple: false,
+      title: "Apri cartella come vault",
+    });
     if (typeof selected === "string") switchToVault(selected);
   };
 

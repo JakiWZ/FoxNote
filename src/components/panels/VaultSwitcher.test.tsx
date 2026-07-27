@@ -86,6 +86,18 @@ describe("VaultSwitcher — selezione", () => {
   });
 });
 
+describe("VaultSwitcher — posizionamento", () => {
+  it("il popover usa position: fixed quando aperto (così non esce dal viewport)", () => {
+    const { container } = render(
+      <VaultSwitcher current="/a/Work" vaults={TWO} {...PROPS} />
+    );
+    fireEvent.click(screen.getByTitle(/Vault corrente/));
+    const menu = container.querySelector(".vault-menu") as HTMLElement;
+    expect(menu).toBeTruthy();
+    expect(menu.style.position).toBe("fixed");
+  });
+});
+
 describe("VaultSwitcher — footer actions", () => {
   it("click 'Crea nuovo vault' chiama onCreateVault e chiude", () => {
     const onCreateVault = vi.fn();
