@@ -66,13 +66,17 @@ export const gitInit = (root: string) => invoke<string>("git_init", { root });
 export const gitSetRemote = (root: string, url: string) =>
   invoke<void>("git_set_remote", { root, url });
 export const listDir = (path: string) => invoke<FileNode[]>("list_dir", { path });
-export const readFile = (path: string) => invoke<string>("read_file", { path });
-export const writeFile = (path: string, content: string) =>
-  invoke<void>("write_file", { path, content });
-export const createFile = (path: string) => invoke<void>("create_file", { path });
-export const createFolder = (path: string) => invoke<void>("create_folder", { path });
-export const renamePath = (from: string, to: string) =>
-  invoke<void>("rename_path", { from, to });
+/** `root` serve al backend per rifiutare percorsi fuori dal vault. */
+export const readFile = (root: string, path: string) =>
+  invoke<string>("read_file", { root, path });
+export const writeFile = (root: string, path: string, content: string) =>
+  invoke<void>("write_file", { root, path, content });
+export const createFile = (root: string, path: string) =>
+  invoke<void>("create_file", { root, path });
+export const createFolder = (root: string, path: string) =>
+  invoke<void>("create_folder", { root, path });
+export const renamePath = (root: string, from: string, to: string) =>
+  invoke<void>("rename_path", { root, from, to });
 export const renameNote = (root: string, from: string, newName: string) =>
   invoke<string>("rename_note", { root, from, newName });
 export const renameFile = (root: string, from: string, newName: string) =>

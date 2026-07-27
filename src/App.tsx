@@ -20,11 +20,11 @@ import {
   gitPush,
   gitPull,
   listDir,
-  readFile,
-  writeFile,
-  createFile,
-  createFolder,
-  renamePath,
+  readFile as apiReadFile,
+  writeFile as apiWriteFile,
+  createFile as apiCreateFile,
+  createFolder as apiCreateFolder,
+  renamePath as apiRenamePath,
   renameNote,
   renameFile,
   movePath,
@@ -113,6 +113,21 @@ export default function App() {
   const [needsUnlock, setNeedsUnlock] = useState(false);
   /** Percorsi delle note cifrate, per il lucchetto nell'albero. */
   const [encrypted, setEncrypted] = useState<Set<string>>(new Set());
+
+  // Ogni operazione sul filesystem dichiara a quale vault appartiene: il
+  // backend rifiuta i percorsi che ne escono. Questi involucri lo passano una
+  // volta sola, invece di ripeterlo — e sbagliarlo — a ogni chiamata. Il ref
+  // evita che diventino dipendenze di mezza applicazione.
+  const vaultRef = useRef<string | null>(null);
+  vaultRef.current = vault;
+  const inVault = () => vaultRef.current ?? "";
+  const readFile = (path: string) => apiReadFile(inVault(), path);
+  const writeFile = (path: string, content: string) =>
+    apiWriteFile(inVault(), path, content);
+  const createFile = (path: string) => apiCreateFile(inVault(), path);
+  const createFolder = (path: string) => apiCreateFolder(inVault(), path);
+  const renamePath = (from: string, to: string) =>
+    apiRenamePath(inVault(), from, to);
   const [vaults, setVaults] = useState<RecentVault[]>(() => loadVaults());
   const [missingVault, setMissingVault] = useState<string | null>(null);
   const [bootstrapped, setBootstrapped] = useState(false);
@@ -515,8 +530,9 @@ export default function App() {
     });
     if (typeof selected !== "string") return;
     // Seed the folder so a brand-new vault isn't an empty screen.
-    await createFile(`${selected}/Benvenuto.md`).catch(() => {});
-    await writeFile(
+    await apiCreateFile(selected, `${selected}/Benvenuto.md`).catch(() => {});
+    await apiWriteFile(
+      selected,
       `${selected}/Benvenuto.md`,
       "# Benvenuto in FoxNote\n\nQuesta è la tua prima nota. Digita `/` per inserire blocchi.\n"
     ).catch(() => {});

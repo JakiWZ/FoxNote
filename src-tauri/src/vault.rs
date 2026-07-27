@@ -73,16 +73,6 @@ fn write_note(path: &Path, text: &str, state: NoteState, keys: &KeySet) -> Resul
     }
 }
 
-/// Scrive `bytes` in `path` senza mai lasciare il file a metà.
-///
-/// Un `fs::write` diretto tronca il file e poi lo riempie: se il processo muore
-/// o il disco si riempie nel mezzo, resta una nota mozza. Su una nota in chiaro
-/// è un fastidio recuperabile a occhio; su una nota cifrata il troncamento è
-/// definitivo, perché il tag non torna più e non c'è niente da leggere.
-///
-/// Qui si scrive su un temporaneo, lo si forza su disco con `sync_all` e solo
-/// allora lo si sposta al suo posto: `rename` sullo stesso filesystem è atomico,
-/// quindi la nota o è quella vecchia o è quella nuova, mai una via di mezzo.
 /// Il temporaneo che affianca `path` durante la scrittura.
 ///
 /// **Deve cominciare per punto**: `build_tree` e tutte le scansioni WalkDir
@@ -97,6 +87,16 @@ fn tmp_path(path: &Path) -> Result<PathBuf, String> {
     Ok(parent.join(format!(".{name}.foxnote-tmp")))
 }
 
+/// Scrive `bytes` in `path` senza mai lasciare il file a metà.
+///
+/// Un `fs::write` diretto tronca il file e poi lo riempie: se il processo muore
+/// o il disco si riempie nel mezzo, resta una nota mozza. Su una nota in chiaro
+/// è un fastidio recuperabile a occhio; su una nota cifrata il troncamento è
+/// definitivo, perché il tag non torna più e non c'è niente da leggere.
+///
+/// Qui si scrive su un temporaneo, lo si forza su disco con `sync_all` e solo
+/// allora lo si sposta al suo posto: `rename` sullo stesso filesystem è atomico,
+/// quindi la nota o è quella vecchia o è quella nuova, mai una via di mezzo.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
 
@@ -189,7 +189,7 @@ pub fn dir_exists(path: String) -> bool {
 pub fn list_dir(path: String) -> Result<Vec<FileNode>, String> {
     let dir = PathBuf::from(&path);
     if !dir.is_dir() {
-        return Err(format!("Not a directory: {path}"));
+        return Err(format!("Non è una cartella: {path}"));
     }
     Ok(build_tree(&dir))
 }
@@ -198,7 +198,12 @@ pub fn list_dir(path: String) -> Result<Vec<FileNode>, String> {
 /// rest of the app never has to know a note is encrypted: the file keeps its
 /// `.md` name and this returns its plain text.
 #[tauri::command]
-pub fn read_file(path: String, state: tauri::State<'_, CryptoState>) -> Result<String, String> {
+pub fn read_file(
+    root: String,
+    path: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<String, String> {
+    assert_within(Path::new(&root), Path::new(&path))?;
     read_file_keyed(&path, &state.keys())
 }
 
@@ -218,10 +223,12 @@ fn read_file_keyed(path: &str, keys: &KeySet) -> Result<String, String> {
 /// and no note is ever downgraded to plaintext by accident.
 #[tauri::command]
 pub fn write_file(
+    root: String,
     path: String,
     content: String,
     state: tauri::State<'_, CryptoState>,
 ) -> Result<(), String> {
+    assert_parent_within(Path::new(&root), Path::new(&path))?;
     write_file_keyed(&path, &content, &state.keys())
 }
 
@@ -236,11 +243,12 @@ fn write_file_keyed(path: &str, content: &str, keys: &KeySet) -> Result<(), Stri
 }
 
 #[tauri::command]
-pub fn create_file(path: String) -> Result<(), String> {
+pub fn create_file(root: String, path: String) -> Result<(), String> {
+    assert_parent_within(Path::new(&root), Path::new(&path))?;
     reject_traversal(&path)?;
     safe_name(Path::new(&path).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
     if Path::new(&path).exists() {
-        return Err("File already exists".into());
+        return Err("Esiste già un file con questo nome".into());
     }
     if let Some(parent) = Path::new(&path).parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -249,17 +257,23 @@ pub fn create_file(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn create_folder(path: String) -> Result<(), String> {
+pub fn create_folder(root: String, path: String) -> Result<(), String> {
+    assert_parent_within(Path::new(&root), Path::new(&path))?;
     reject_traversal(&path)?;
     safe_name(Path::new(&path).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
     fs::create_dir_all(&path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn rename_path(from: String, to: String) -> Result<(), String> {
+pub fn rename_path(root: String, from: String, to: String) -> Result<(), String> {
+    let base = Path::new(&root);
+    // Prima non si controllava nulla rispetto al vault: `safe_name` guarda solo
+    // l'ultimo segmento, quindi un `from` o un `to` fuori dal vault passavano.
+    assert_within(base, Path::new(&from))?;
+    assert_parent_within(base, Path::new(&to))?;
     safe_name(Path::new(&to).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
     if Path::new(&to).exists() {
-        return Err("Target already exists".into());
+        return Err("Esiste già un elemento con questo nome".into());
     }
     fs::rename(&from, &to).map_err(|e| e.to_string())
 }
@@ -273,7 +287,7 @@ pub fn delete_path(root: String, path: String) -> Result<(), String> {
     let trash = Path::new(&root).join(".trash");
     fs::create_dir_all(&trash).map_err(|e| e.to_string())?;
 
-    let name = p.file_name().ok_or("Invalid name")?.to_string_lossy().to_string();
+    let name = p.file_name().ok_or("Nome non valido")?.to_string_lossy().to_string();
     // Avoid clobbering an existing trashed item with the same name.
     let mut dest = trash.join(&name);
     let mut n = 1;
@@ -428,13 +442,13 @@ fn rename_note_keyed(
     let old_stem = from_path
         .file_stem()
         .and_then(|s| s.to_str())
-        .ok_or("Invalid file name")?
+        .ok_or("Nome del file non valido")?
         .to_string();
     let new_stem = new_name.trim_end_matches(".md").to_string();
-    let parent = from_path.parent().ok_or("No parent directory")?;
+    let parent = from_path.parent().ok_or("La nota non ha una cartella superiore")?;
     let to_path = parent.join(format!("{new_stem}.md"));
     if to_path.exists() {
-        return Err("Target already exists".into());
+        return Err("Esiste già un elemento con questo nome".into());
     }
     fs::rename(from_path, &to_path).map_err(|e| e.to_string())?;
 
@@ -483,11 +497,11 @@ fn rename_file_keyed(
 ) -> Result<String, String> {
     safe_name(new_name)?;
     let from_path = Path::new(&from);
-    let old_full = from_path.file_name().and_then(|s| s.to_str()).ok_or("Invalid name")?.to_string();
-    let parent = from_path.parent().ok_or("No parent")?;
+    let old_full = from_path.file_name().and_then(|s| s.to_str()).ok_or("Nome non valido")?.to_string();
+    let parent = from_path.parent().ok_or("Il file non ha una cartella superiore")?;
     let to_path = parent.join(&new_name);
     if to_path.exists() {
-        return Err("Target already exists".into());
+        return Err("Esiste già un elemento con questo nome".into());
     }
     fs::rename(from_path, &to_path).map_err(|e| e.to_string())?;
 
@@ -521,7 +535,7 @@ pub fn move_path(root: String, from: String, to_dir: String) -> Result<String, S
     let from_path = Path::new(&from);
     assert_within(root_path, from_path)?;
     assert_within(root_path, Path::new(&to_dir))?;
-    let name = from_path.file_name().ok_or("Invalid name")?;
+    let name = from_path.file_name().ok_or("Nome non valido")?;
     let dest = Path::new(&to_dir).join(name);
     if dest == from_path {
         return Ok(from.clone());
@@ -563,6 +577,27 @@ pub(crate) fn assert_within(base: &Path, child: &Path) -> Result<(), String> {
     } else {
         Err("Percorso fuori dal vault".into())
     }
+}
+
+/// Come `assert_within`, ma per un file che **non esiste ancora**.
+///
+/// `canonicalize` richiede che il percorso esista, quindi su una nota da creare
+/// non si può usare: si risolve la cartella che la conterrà, che esiste, e si
+/// verifica quella. Il nome finale passa comunque da `safe_name`.
+fn assert_parent_within(base: &Path, child: &Path) -> Result<(), String> {
+    reject_traversal(&child.to_string_lossy())?;
+    let parent = child.parent().ok_or("Percorso senza cartella superiore")?;
+    // Se nemmeno la cartella esiste, la si risolve risalendo fino alla prima
+    // che esiste: serve a impedire percorsi che escono dal vault passando per
+    // cartelle non ancora create.
+    let mut esistente = parent;
+    while !esistente.exists() {
+        esistente = match esistente.parent() {
+            Some(p) => p,
+            None => return Err("Percorso fuori dal vault".into()),
+        };
+    }
+    assert_within(base, esistente)
 }
 
 #[derive(Serialize)]
@@ -914,7 +949,10 @@ mod tests {
         // A traversing name must not create anything outside the vault.
         let outside = dir.parent().unwrap().join("fuori_dal_vault.md");
         let _ = fs::remove_file(&outside);
-        let _ = create_file(dir.join("../fuori_dal_vault.md").to_string_lossy().into());
+        let _ = create_file(
+            dir.to_string_lossy().into(),
+            dir.join("../fuori_dal_vault.md").to_string_lossy().into(),
+        );
         assert!(!outside.exists(), "è stato creato un file fuori dal vault");
     }
 
@@ -1069,6 +1107,106 @@ mod tests {
         write_atomic(&file, b"contenuto").unwrap();
         assert!(!tmp_path(&file).unwrap().exists(), "temporaneo rimasto");
         assert_eq!(fs::read_to_string(&file).unwrap(), "contenuto");
+    }
+
+    // ---- Confini del vault ----
+
+    #[test]
+    fn reading_outside_the_vault_is_refused() {
+        // `read_file` non aveva alcun controllo rispetto alla root: bastava
+        // conoscere un percorso qualunque del disco per farselo leggere.
+        let dir = tempdir("confine_lettura");
+        let fuori = dir.parent().unwrap().join("foxnote_fuori_lettura.md");
+        fs::write(&fuori, "roba di qualcun altro").unwrap();
+        fs::write(dir.join("dentro.md"), "roba mia").unwrap();
+
+        let root: String = dir.to_string_lossy().into();
+        assert!(
+            read_file_keyed(&fuori.to_string_lossy(), &no_keys()).is_ok(),
+            "il controllo va nel comando, non nella funzione interna"
+        );
+        assert!(
+            assert_within(Path::new(&root), &fuori).is_err(),
+            "un file fuori dal vault è stato accettato"
+        );
+        assert!(assert_within(Path::new(&root), &dir.join("dentro.md")).is_ok());
+        let _ = fs::remove_file(&fuori);
+    }
+
+    #[test]
+    fn writing_to_a_new_file_outside_the_vault_is_refused() {
+        // Il caso che `assert_within` da solo non copre: il file non esiste
+        // ancora, quindi `canonicalize` fallirebbe. Si verifica la cartella.
+        let dir = tempdir("confine_scrittura");
+        let root = dir.to_string_lossy().to_string();
+
+        assert!(
+            assert_parent_within(Path::new(&root), &dir.join("nuova.md")).is_ok(),
+            "una nota nuova dentro al vault è stata rifiutata"
+        );
+        assert!(
+            assert_parent_within(Path::new(&root), &dir.join("sotto/nuova.md")).is_ok(),
+            "una nota in una cartella non ancora creata è stata rifiutata"
+        );
+        assert!(
+            assert_parent_within(Path::new(&root), &dir.join("../fuori.md")).is_err(),
+            "una nota fuori dal vault è stata accettata"
+        );
+        assert!(
+            assert_parent_within(Path::new(&root), Path::new("/tmp/altrove.md")).is_err(),
+            "un percorso assoluto altrove è stato accettato"
+        );
+    }
+
+    #[test]
+    fn renaming_cannot_reach_outside_the_vault() {
+        // `rename_path` controllava solo l'ultimo segmento del nome: un `from`
+        // o un `to` fuori dal vault passavano indisturbati.
+        let dir = tempdir("confine_rinomina");
+        let root: String = dir.to_string_lossy().into();
+        let dentro = dir.join("dentro.md");
+        fs::write(&dentro, "x").unwrap();
+        let fuori = dir.parent().unwrap().join("foxnote_fuori_rinomina.md");
+        fs::write(&fuori, "roba di qualcun altro").unwrap();
+
+        assert!(
+            rename_path(
+                root.clone(),
+                fuori.to_string_lossy().into(),
+                dir.join("rubata.md").to_string_lossy().into(),
+            )
+            .is_err(),
+            "si è potuto rinominare un file fuori dal vault"
+        );
+        assert!(fuori.exists(), "il file esterno è stato spostato");
+        let _ = fs::remove_file(&fuori);
+    }
+
+    #[test]
+    fn the_error_messages_are_in_italian() {
+        // L'utente li legge: mescolare le lingue è un difetto visibile.
+        let dir = tempdir("messaggi");
+        let file = dir.join("nota.md");
+        fs::write(&file, "x").unwrap();
+        let root: String = dir.to_string_lossy().into();
+
+        let e = create_file(root.clone(), file.to_string_lossy().into()).unwrap_err();
+        assert!(e.contains("Esiste già"), "messaggio non tradotto: {e}");
+
+        let e = list_dir(file.to_string_lossy().into())
+            .err()
+            .expect("una nota non è una cartella");
+        assert!(e.contains("Non è una cartella"), "messaggio non tradotto: {e}");
+
+        let altra = dir.join("altra.md");
+        fs::write(&altra, "y").unwrap();
+        let e = rename_path(
+            root,
+            file.to_string_lossy().into(),
+            altra.to_string_lossy().into(),
+        )
+        .unwrap_err();
+        assert!(e.contains("Esiste già"), "messaggio non tradotto: {e}");
     }
 
     #[test]
