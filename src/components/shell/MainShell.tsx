@@ -57,6 +57,8 @@ export interface MainShellProps {
   onHome: () => void;
   vaults: RecentVault[];
   onSwitchVault: (path: string) => void;
+  onCreateVault: () => void;
+  onOpenVault: () => void;
   // Center
   center: CenterViewKind;
   graph: { nodes: GraphNode[]; links: GraphLink[] };
@@ -127,7 +129,7 @@ export default function MainShell(props: MainShellProps) {
     layout, applyLayout, panelHostProps,
     sidebarW, setSidebarW, rightSidebarW, setRightSidebarW,
     dark, toggleTheme, setShowTerminal, setShowTrash, setShowSettings, setShowHelp,
-    onHome, vaults, onSwitchVault,
+    onHome, vaults, onSwitchVault, onCreateVault, onOpenVault,
     center, graph, graphMode, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas,
     mdFiles, vault, readNote,
@@ -157,6 +159,8 @@ export default function MainShell(props: MainShellProps) {
                   current={vault}
                   vaults={vaults}
                   onSwitch={onSwitchVault}
+                  onCreateVault={onCreateVault}
+                  onOpenVault={onOpenVault}
                 />
               )}
               <button title="Cambia tema" onClick={toggleTheme}>

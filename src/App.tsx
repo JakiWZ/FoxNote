@@ -662,6 +662,8 @@ export default function App() {
         onHome={onHome}
         vaults={vaults}
         onSwitchVault={onSwitchVault}
+        onCreateVault={createVault}
+        onOpenVault={openVault}
         center={center}
         graph={graph}
         graphMode={graphMode}
