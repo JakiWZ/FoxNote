@@ -1,25 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { open } from "@tauri-apps/plugin-dialog";
 import {
   allowVaultAssets,
-  cryptoCountNotes,
-  cryptoDecryptFolder,
-  cryptoDecryptNote,
-  cryptoEncryptFolder,
-  cryptoEncryptNote,
   cryptoLock,
-  cryptoNoteEncrypted,
   cryptoStatus,
   dirExists,
-  gitPull,
-  gitPush,
   createFile as apiCreateFile,
   createFolder as apiCreateFolder,
   writeFile as apiWriteFile,
-  renameNote,
-  renameFile,
-  movePath,
-  deletePath,
   searchVault,
 } from "./lib/api";
 import FileTree from "./components/panels/FileTree";
@@ -35,7 +23,7 @@ const Calendar = lazy(() => import("./components/views/Calendar"));
 const TerminalPanel = lazy(() => import("./components/terminal/TerminalPanel"));
 const GitPanel = lazy(() => import("./components/panels/GitPanel"));
 import type { CanvasData } from "./components/views/Canvas";
-import CommandPalette, { type Command } from "./components/panels/CommandPalette";
+import CommandPalette from "./components/panels/CommandPalette";
 import SettingsModal from "./components/shell/SettingsModal";
 import UnlockPanel from "./components/crypto/UnlockPanel";
 import TrashModal from "./components/shell/TrashModal";
@@ -43,6 +31,7 @@ import Welcome, { HelpPanel } from "./components/shell/Welcome";
 import Icon from "./components/shell/Icon";
 import ActivityBar from "./components/panels/ActivityBar";
 import StarredPanel from "./components/panels/StarredPanel";
+import ContextMenu from "./components/shell/ContextMenu";
 import { EmbedDialog, InputDialog, ToastBox } from "./components/shell/Dialogs";
 import {
   loadLayout,
@@ -55,6 +44,7 @@ import {
 import { EMBED_EVENT } from "./components/editor/slashComplete";
 import { loadVaults, rememberVault, forgetVault, lastVault, type RecentVault } from "./lib/vaults";
 import { matchHotkey } from "./lib/settings";
+import { buildCommands } from "./lib/commands";
 import {
   useSettings,
   useToast,
@@ -71,6 +61,8 @@ import { useStarred } from "./hooks/useStarred";
 import { useRecent } from "./hooks/useRecent";
 import { useWorkspaces } from "./hooks/useWorkspaces";
 import { useOutline } from "./hooks/useOutline";
+import { useFileOps } from "./hooks/useFileOps";
+import { useMenuActions } from "./hooks/useMenuActions";
 import "./styles.css";
 
 type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban";
@@ -157,9 +149,6 @@ export default function App() {
   const [templatePicker, setTemplatePicker] = useState(false);
 
   // ---- Other top-level modals ----
-  const [menu, setMenu] = useState<{ node: { name: string; path: string; is_dir: boolean }; x: number; y: number } | null>(
-    null
-  );
   const [palette, setPalette] = useState(false);
   const [paletteCmd, setPaletteCmd] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -239,31 +228,6 @@ export default function App() {
   const unlinked = useUnlinked(vault, activePath, activeTab?.name, mdFiles);
   const outline = useOutline(activeTab?.content);
 
-  // ---- Slash menu → embed dialog bridge ----
-  useEffect(() => {
-    const onOpen = () => setEmbedDialog(true);
-    window.addEventListener(EMBED_EVENT, onOpen);
-    return () => window.removeEventListener(EMBED_EVENT, onOpen);
-  }, []);
-
-  // Dismiss the toolbar overflow menu on any outside click.
-  useEffect(() => {
-    if (!toolbarMenu) return;
-    const close = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement).closest(".toolbar-menu-wrap")) {
-        setToolbarMenu(false);
-      }
-    };
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, [toolbarMenu]);
-
-  useEffect(() => {
-    const close = () => setMenu(null);
-    window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
-  }, []);
-
   // ---- Helpers bound to the current vault ----
   const vaultRef = useRef<string | null>(vault);
   vaultRef.current = vault;
@@ -290,15 +254,11 @@ export default function App() {
   /** Switch to a vault folder, recording it in the recent list. */
   const switchToVault = useCallback(
     (path: string) => {
-      // Grant the asset protocol access to this folder only; without it local
-      // images and PDFs cannot load, and a broader scope would expose the disk.
       void allowVaultAssets(path).catch(() => {});
       localStorage.setItem(LS_VAULT, path);
       setVaults(rememberVault(path));
       setMissingVault(null);
       setVault(path);
-      // The session key belongs to the vault we are leaving: drop it, then ask
-      // for this vault's password if it has encryption turned on.
       void cryptoLock().catch(() => {});
       setNeedsUnlock(false);
       void cryptoStatus(path)
@@ -313,7 +273,6 @@ export default function App() {
     if (typeof selected === "string") switchToVault(selected);
   };
 
-  /** Open a vault from the startup list, checking the folder still exists. */
   const pickVault = useCallback(
     async (path: string) => {
       if (await dirExists(path)) switchToVault(path);
@@ -329,7 +288,6 @@ export default function App() {
       title: "Scegli dove creare il vault",
     });
     if (typeof selected !== "string") return;
-    // Seed the folder so a brand-new vault isn't an empty screen.
     await apiCreateFile(selected, `${selected}/Benvenuto.md`).catch(() => {});
     await apiWriteFile(
       selected,
@@ -352,7 +310,6 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-    // Runs once at startup; later vault changes go through switchToVault.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -390,44 +347,72 @@ export default function App() {
     if (p) openFile(p, true);
   };
 
-  // Flip the Nth `- [ ]` / `- [x]` checkbox in the active note and save.
-  const toggleTask = async (path: string, index: number) => {
-    const tab = tabs.find((t) => t.path === path);
-    if (!tab) return;
-    let n = -1;
-    const next = tab.content.replace(/- \[( |x|X)\]/g, (m, mark) => {
-      n++;
-      if (n !== index) return m;
-      return mark.trim() === "" ? "- [x]" : "- [ ]";
-    });
-    setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, content: next } : t)));
-    try {
-      await writeFile(path, next);
-      localStorage.removeItem(draftKey(path));
-    } catch (e) {
-      notify(`Errore nel salvataggio: ${String(e)}`);
-    }
-  };
+  // ---- File operations (daily note, canvas, templates, export, ...) ----
+  const fileOps = useFileOps({
+    vault,
+    settings: { dailyFolder: settings.dailyFolder, templateFolder: settings.templateFolder },
+    noteMap,
+    tabs,
+    setTabs,
+    setActivePath,
+    setCenter,
+    setCanvasPath,
+    setCanvasData,
+    setMode,
+    refreshTree,
+    notify,
+    askInput,
+    readFile,
+    writeFile,
+    createFile,
+    openFile,
+  });
+  const {
+    openDay, openDailyNote, saveCanvas, createCanvas, createNoteRoot,
+    newFromTemplate, exportNote, openWiki, toggleTask, moveNode,
+  } = fileOps;
 
-  // Open (creating if needed) the daily note for a given YYYY-MM-DD.
-  const openDay = async (date: string) => {
-    if (!vault) return;
-    const folder = settings.dailyFolder ? `${vault}/${settings.dailyFolder}` : vault;
-    const path = `${folder}/${date}.md`;
-    const existing = noteMap.get(date.toLowerCase());
-    if (!existing) {
-      try {
-        await createFile(path);
-        await writeFile(path, `# ${date}\n\n`);
-        await refreshTree(vault);
-      } catch (e) {
-        notify(`Errore nella creazione della nota giornaliera: ${String(e)}`);
-        return;
+  // ---- File-tree context menu ----
+  const { menu, setMenu, runMenuAction } = useMenuActions({
+    vault,
+    refreshTree,
+    notify,
+    askInput,
+    askConfirm,
+    closeTab,
+    openFile,
+    createFile,
+    createFolder,
+    toggleStar,
+    renamePath: (root, from, to) => import("./lib/api").then((m) => m.renamePath(root, from, to)),
+  });
+
+  // ---- Slash menu → embed dialog bridge ----
+  useEffect(() => {
+    const onOpen = () => setEmbedDialog(true);
+    window.addEventListener(EMBED_EVENT, onOpen);
+    return () => window.removeEventListener(EMBED_EVENT, onOpen);
+  }, []);
+
+  // Dismiss the toolbar overflow menu on any outside click.
+  useEffect(() => {
+    if (!toolbarMenu) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest(".toolbar-menu-wrap")) {
+        setToolbarMenu(false);
       }
-    }
-    openFile(existing ?? path);
-  };
-  const openDailyNote = () => openDay(new Date().toISOString().slice(0, 10));
+    };
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [toolbarMenu]);
+
+  useEffect(() => {
+    const close = () => setMenu(null);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, []);
+
+  // ---- Slash menu → embed dialog bridge ----
 
   // Dates (YYYY-MM-DD) that already have a note — drives the calendar.
   const dailyDates = useMemo(
@@ -453,97 +438,12 @@ export default function App() {
     if (paths.length) setActivePath(paths[paths.length - 1]);
   };
 
-  // Persist the current canvas to its .canvas file (JSON Canvas format).
-  const saveCanvas = useCallback(
-    (data: CanvasData) => {
-      if (canvasPath) {
-        writeFile(canvasPath, JSON.stringify(data, null, 2)).catch((e) =>
-          notify(`Errore nel salvataggio della lavagna: ${String(e)}`)
-        );
-      }
-    },
-    [canvasPath, notify]
-  );
-
-  // Create a new empty .canvas board in the vault root and open it.
-  const createCanvas = async () => {
-    if (!vault) return;
-    const name = await askInput("Nome della lavagna:");
-    if (!name) return;
-    const path = `${vault}/${name.trim().replace(/\.canvas$/, "")}.canvas`;
-    try {
-      await writeFile(path, JSON.stringify({ nodes: [], edges: [] }, null, 2));
-      await refreshTree(vault);
-      openFile(path);
-    } catch (e) {
-      notify(`Errore nella creazione della lavagna: ${String(e)}`);
-    }
-  };
-
-  // Create a new note in the vault root (used by the command palette).
-  const createNoteRoot = async () => {
-    if (!vault) return;
-    const name = await askInput("Nome della nuova nota:");
-    if (!name) return;
-    const path = `${vault}/${ensureExt(name)}`;
-    try {
-      await createFile(path);
-      await refreshTree(vault);
-      openFile(path);
-    } catch (e) {
-      notify(`Errore nella creazione della nota: ${String(e)}`);
-    }
-  };
-
   // Note names that live under the template folder.
   const templateFiles = useMemo(() => {
     if (!settings.templateFolder) return [] as [string, string][];
     const frag = `/${settings.templateFolder}/`;
     return mdFiles.filter(([, p]) => p.includes(frag));
   }, [mdFiles, settings.templateFolder]);
-
-  // Create a new note from a template, substituting {{date}} and {{title}}.
-  const newFromTemplate = async (templatePath: string) => {
-    if (!vault) return;
-    const name = await askInput("Nome della nuova nota:");
-    if (!name) return;
-    const tpl = await readFile(templatePath);
-    const today = new Date().toISOString().slice(0, 10);
-    const content = tpl.replace(/\{\{date\}\}/g, today).replace(/\{\{title\}\}/g, name);
-    const path = `${vault}/${name}.md`;
-    try {
-      await createFile(path);
-      await writeFile(path, content);
-      await refreshTree(vault);
-      openFile(path);
-    } catch (e) {
-      notify(`Errore nella creazione della nota: ${String(e)}`);
-    }
-  };
-
-  // Export the active note. HTML writes a standalone file; PDF uses print.
-  const exportNote = async (fmt: "html" | "pdf") => {
-    if (!activeTab) return;
-    setMode("preview");
-    await new Promise((r) => setTimeout(r, 250));
-    if (fmt === "pdf") {
-      window.print();
-      return;
-    }
-    const inner = document.querySelector(".preview")?.innerHTML ?? "";
-    const doc = `<!doctype html><html><head><meta charset="utf-8"><title>${activeTab.name}</title><style>body{font-family:-apple-system,sans-serif;max-width:820px;margin:40px auto;padding:0 24px;line-height:1.7;color:#222}pre{background:#f4f4f4;padding:14px;border-radius:8px;overflow-x:auto}code{font-family:monospace}blockquote{border-left:3px solid #e07b39;padding-left:14px;color:#666}img{max-width:100%}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px 10px}</style></head><body>${inner}</body></html>`;
-    const path = await save({
-      defaultPath: `${activeTab.name}.html`,
-      filters: [{ name: "HTML", extensions: ["html"] }],
-    });
-    if (path) {
-      try {
-        await writeFile(path, doc);
-      } catch (e) {
-        notify(`Errore nell'esportazione: ${String(e)}`);
-      }
-    }
-  };
 
   // Read a note's content by name (for transclusion embeds).
   const resolveNote = useCallback(
@@ -558,23 +458,6 @@ export default function App() {
     },
     [noteMap]
   );
-
-  // Resolve a [[wikilink]]: open existing note or create it in the vault root.
-  const openWiki = async (name: string) => {
-    const found = noteMap.get(name.toLowerCase());
-    if (found) {
-      openFile(found);
-    } else if (vault) {
-      const path = `${vault}/${name}.md`;
-      try {
-        await createFile(path);
-        await refreshTree(vault);
-        openFile(path);
-      } catch (e) {
-        notify(`Errore nella creazione della nota: ${String(e)}`);
-      }
-    }
-  };
 
   // ---- Search (debounced) ----
   useEffect(() => {
@@ -617,137 +500,6 @@ export default function App() {
     setCenter("graph");
     if (graphMode === "local") buildLocalGraph(activeTab?.name);
     else buildGraph();
-  };
-
-  // Move a file/folder into another directory (drag & drop).
-  const moveNode = async (from: string, toDir: string) => {
-    if (!vault) return;
-    try {
-      const newPath = await movePath(vault, from, toDir);
-      setTabs((ts) => ts.map((t) => (t.path === from ? { ...t, path: newPath } : t)));
-      setActivePath((p) => (p === from ? newPath : p));
-      await refreshTree(vault);
-    } catch (e) {
-      notify(`Errore: ${String(e)}`);
-    }
-  };
-
-  // ---- File tree context menu actions ----
-  const runMenuAction = async (action: string) => {
-    if (!menu || !vault) return;
-    const node = menu.node;
-    const dir = node.is_dir
-      ? node.path
-      : node.path.slice(0, node.path.lastIndexOf("/"));
-    setMenu(null);
-    if (action === "star") {
-      toggleStar(node.path);
-      return;
-    }
-    try {
-      if (action === "new-note") {
-        const name = await askInput("Nome della nuova nota:");
-        if (name) {
-          const path = `${dir}/${ensureExt(name)}`;
-          await createFile(path);
-          await refreshTree(vault);
-          openFile(path);
-        }
-      } else if (action === "new-folder") {
-        const name = await askInput("Nome della cartella:");
-        if (name) {
-          await createFolder(`${dir}/${name.trim()}`);
-          await refreshTree(vault);
-        }
-      } else if (action === "rename") {
-        const cur = node.path.split("/").pop()!;
-        if (node.is_dir) {
-          const name = await askInput("Rinomina cartella:", cur);
-          if (name && name !== cur) {
-            await import("./lib/api").then((m) =>
-              m.renamePath(vault, node.path, `${dir}/${name.trim()}`)
-            );
-            closeTab(node.path);
-            await refreshTree(vault);
-          }
-        } else if (cur.endsWith(".md")) {
-          const curStem = cur.replace(/\.md$/, "");
-          const name = await askInput(
-            "Rinomina nota (i link verranno aggiornati):",
-            curStem
-          );
-          if (name && name !== curStem) {
-            const newPath = await renameNote(vault, node.path, name.trim());
-            closeTab(node.path);
-            await refreshTree(vault);
-            openFile(newPath);
-          }
-        } else {
-          // Non-note file (e.g. image): update embeds/relative paths too.
-          const name = await askInput(
-            "Rinomina file (embed e path verranno aggiornati):",
-            cur
-          );
-          if (name && name !== cur) {
-            await renameFile(vault, node.path, name.trim());
-            await refreshTree(vault);
-          }
-        }
-      } else if (action === "crypt" && node.is_dir) {
-        // On a folder we act in bulk, but first saying how many notes.
-        const [chiare, cifrate] = await cryptoCountNotes(vault, node.path);
-        if (chiare === 0 && cifrate === 0) {
-          notify("Nessuna nota in questa cartella.");
-        } else if (chiare > 0) {
-          const ok = await askConfirm(
-            `Cifrare ${chiare} note in "${node.name}"${
-              cifrate > 0 ? ` (${cifrate} già cifrate restano com'è)` : ""
-            }? Senza la password del vault non saranno più recuperabili, nemmeno da te.`
-          );
-          if (ok) {
-            const n = await cryptoEncryptFolder(vault, node.path);
-            notify(`${n} note cifrate.`);
-          }
-        } else {
-          const ok = await askConfirm(
-            `Togliere la cifratura da ${cifrate} note in "${node.name}"? Torneranno leggibili sul disco.`
-          );
-          if (ok) {
-            const n = await cryptoDecryptFolder(vault, node.path);
-            notify(`${n} note riportate in chiaro.`);
-          }
-        }
-        await refreshTree(vault);
-      } else if (action === "crypt") {
-        // Per-note encryption: no note changes state on its own.
-        const already = await cryptoNoteEncrypted(node.path);
-        if (already) {
-          if (
-            await askConfirm(
-              `Togliere la cifratura da "${node.name}"? Il contenuto tornerà leggibile sul disco.`
-            )
-          ) {
-            await cryptoDecryptNote(vault, node.path);
-          }
-        } else if (
-          await askConfirm(
-            `Cifrare "${node.name}"? Senza la password del vault non sarà più recuperabile, nemmeno da te.`
-          )
-        ) {
-          await cryptoEncryptNote(vault, node.path);
-        }
-        closeTab(node.path);
-        await refreshTree(vault);
-      } else if (action === "delete") {
-        if (await askConfirm(`Spostare "${node.name}" nel cestino (.trash)?`)) {
-          await deletePath(vault, node.path);
-          closeTab(node.path);
-          await refreshTree(vault);
-        }
-      }
-    } catch (e) {
-      notify(String(e));
-    }
   };
 
   // Configurable global hotkeys.
@@ -798,86 +550,38 @@ export default function App() {
     window.addEventListener("mouseup", up);
   };
 
-  const commands: Command[] = [
-    { id: "new-note", label: "Nuova nota", hint: "⌘N", run: createNoteRoot },
-    {
-      id: "new-folder",
-      label: "Nuova cartella",
-      run: async () => {
-        const name = await askInput("Nome della cartella:");
-        if (name && vault) {
-          try {
-            await createFolder(`${vault}/${name.trim()}`);
-            await refreshTree(vault);
-          } catch (e) {
-            notify(`Errore nella creazione della cartella: ${String(e)}`);
-          }
-        }
-      },
-    },
-    { id: "new-canvas", label: "Nuova lavagna (Canvas)", run: createCanvas },
-    { id: "daily", label: "Apri nota di oggi", run: openDailyNote },
-    { id: "graph", label: "Apri Graph view", run: openGraph },
-    { id: "base", label: "Apri vista Base", run: () => setCenter("base") },
-    {
-      id: "kanban",
-      label: "Vista Kanban (dalla nota attiva)",
-      run: () => activeTab && setCenter("kanban"),
-    },
-    { id: "calendar", label: "Apri il calendario", run: () => openPanel("calendar") },
-    { id: "save-workspace", label: "Salva workspace", run: saveWorkspace },
-    ...Object.keys(workspaces).map((name) => ({
-      id: "ws-" + name,
-      label: `Apri workspace: ${name}`,
-      run: () => loadWorkspace(name),
-    })),
-    { id: "terminal", label: "Mostra/nascondi terminale", run: () => setShowTerminal((s) => !s) },
-    { id: "theme", label: "Cambia tema chiaro/scuro", run: toggleTheme },
-    { id: "export-html", label: "Esporta nota in HTML", run: () => exportNote("html") },
-    { id: "export-pdf", label: "Esporta nota in PDF", run: () => exportNote("pdf") },
-    { id: "save", label: "Salva la nota attiva", hint: "⌘S", run: () => saveTab() },
-    { id: "trash", label: "Apri il cestino", run: () => setShowTrash(true) },
-    { id: "settings", label: "Apri le impostazioni", run: () => setShowSettings(true) },
-    { id: "vault", label: "Apri un altro vault", run: openVault },
-    { id: "git-panel", label: "Git: apri il pannello", run: () => openPanel("git") },
-    {
-      id: "git-commit",
-      label: "Git: commit di tutte le modifiche",
-      run: () => void gitAutoCommit(),
-    },
-    {
-      id: "git-pull",
-      label: "Git: pull",
-      run: () =>
-        vault &&
-        gitPull(vault)
-          .then(() => {
-            notify("Pull eseguito");
-            setGitRefresh((n) => n + 1);
-          })
-          .catch((e) => notify(String(e))),
-    },
-    {
-      id: "git-push",
-      label: "Git: push",
-      run: () =>
-        vault &&
-        gitPush(vault)
-          .then(() => {
-            notify("Push eseguito");
-            setGitRefresh((n) => n + 1);
-          })
-          .catch((e) => notify(String(e))),
-    },
-    {
-      id: "vault-picker",
-      label: "Cambia vault (schermata iniziale)",
-      run: () => {
-        setVault(null);
-        resetTabs();
-      },
-    },
-  ];
+  const commands = useMemo(
+    () =>
+      buildCommands({
+        vault,
+        workspaces,
+        activeTab: activeTab ?? null,
+        createNoteRoot,
+        createFolder,
+        createCanvas,
+        openDailyNote,
+        openGraph,
+        setCenter,
+        openPanel,
+        saveWorkspace,
+        loadWorkspace,
+        setShowTerminal,
+        toggleTheme,
+        exportNote,
+        saveTab,
+        setShowTrash,
+        setShowSettings,
+        openVault,
+        gitAutoCommit,
+        resetTabs,
+        askInput,
+        refreshTree,
+        notify,
+        setGitRefresh,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workspaces, activeTab, vault]
+  );
 
   if (!vault) {
     // Avoid flashing the picker while we check whether to auto-open.
@@ -1209,7 +913,7 @@ export default function App() {
                   data={canvasData}
                   dark={dark}
                   noteNames={mdFiles}
-                  onSave={saveCanvas}
+                  onSave={(data) => saveCanvas(data, canvasPath)}
                   onOpenNote={openFile}
                 />
               </div>
@@ -1425,7 +1129,7 @@ export default function App() {
                           <button
                             onClick={() => {
                               setToolbarMenu(false);
-                              exportNote("html");
+                              exportNote("html", activeTab);
                             }}
                           >
                             <Icon name="download" size={14} /> Esporta HTML
@@ -1433,7 +1137,7 @@ export default function App() {
                           <button
                             onClick={() => {
                               setToolbarMenu(false);
-                              exportNote("pdf");
+                              exportNote("pdf", activeTab);
                             }}
                           >
                             <Icon name="download" size={14} /> Esporta PDF
@@ -1682,39 +1386,13 @@ export default function App() {
 
       {/* Context menu */}
       {menu && (
-        <div
-          style={{
-            position: "fixed",
-            left: menu.x,
-            top: menu.y,
-            background: "var(--bg-alt)",
-            border: "1px solid var(--border)",
-            borderRadius: 6,
-            padding: 4,
-            zIndex: 1000,
-            minWidth: 160,
-            boxShadow: "0 6px 20px rgba(0,0,0,0.4)",
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {([
-            ["new-note", "plus", "Nuova nota"],
-            ["new-folder", "folder", "Nuova cartella"],
-            ["star", "pin", starred.includes(menu.node.path) ? "Rimuovi preferito" : "Aggiungi preferito"],
-            ["rename", "pen", "Rinomina"],
-            ["crypt", "lock", menu.node.is_dir ? "Cifra / decifra tutte" : "Cifra / decifra"],
-            ["delete", "trash", "Elimina"],
-          ] as const).map(([action, icon, label]) => (
-            <div
-              key={action}
-              className="tree-row"
-              style={{ gap: 8 }}
-              onClick={() => runMenuAction(action)}
-            >
-              <Icon name={icon} size={14} /> {label}
-            </div>
-          ))}
-        </div>
+        <ContextMenu
+          node={menu.node}
+          x={menu.x}
+          y={menu.y}
+          starred={starred}
+          onAction={runMenuAction}
+        />
       )}
 
       {/* Unlock screen for a vault that has encryption turned on */}
