@@ -8,9 +8,9 @@ import {
   fontStack,
   FONT_CHOICES,
   ACCENT_PRESETS,
-} from "../lib/settings";
+} from "../../lib/settings";
 import Icon, { type IconName } from "./Icon";
-import CryptoSettings from "./CryptoSettings";
+import CryptoSettings from "../crypto/CryptoSettings";
 
 interface Props {
   settings: Settings;

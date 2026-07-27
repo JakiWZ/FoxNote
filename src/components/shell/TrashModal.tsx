@@ -5,7 +5,7 @@ import {
   deleteTrashItem,
   emptyTrash,
   type TrashEntry,
-} from "../lib/api";
+} from "../../lib/api";
 import Icon from "./Icon";
 
 interface Props {

@@ -10,7 +10,7 @@ import { oneDark } from "@codemirror/theme-one-dark";
 import { livePreview } from "./livePreview";
 import { wikilinkComplete } from "./wikilinkComplete";
 import { slashComplete, slashAddToOptions } from "./slashComplete";
-import { savePastedImage } from "../lib/api";
+import { savePastedImage } from "../../lib/api";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
 interface Props {

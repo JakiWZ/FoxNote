@@ -1,6 +1,6 @@
 import Icon from "./Icon";
-import { DEFAULT_SETTINGS, type Hotkeys, type Settings } from "../lib/settings";
-import type { RecentVault } from "../lib/vaults";
+import { DEFAULT_SETTINGS, type Hotkeys, type Settings } from "../../lib/settings";
+import type { RecentVault } from "../../lib/vaults";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 

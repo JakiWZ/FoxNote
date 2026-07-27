@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { FileNode } from "../lib/api";
-import Icon from "./Icon";
+import type { FileNode } from "../../lib/api";
+import Icon from "../shell/Icon";
 
 interface Props {
   nodes: FileNode[];

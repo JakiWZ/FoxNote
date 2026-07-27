@@ -1,5 +1,5 @@
 import { useState } from "react";
-import Icon from "./Icon";
+import Icon from "../shell/Icon";
 
 interface Props {
   // Set of existing daily-note dates, "YYYY-MM-DD".

@@ -4,13 +4,13 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import "@xterm/xterm/css/xterm.css";
-import Icon from "./Icon";
+import Icon from "../shell/Icon";
 import {
   terminalCreate,
   terminalWrite,
   terminalResize,
   terminalClose,
-} from "../lib/api";
+} from "../../lib/api";
 
 interface TermTab {
   id: string;

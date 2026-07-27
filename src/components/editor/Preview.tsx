@@ -9,7 +9,7 @@ import "katex/dist/katex.min.css";
 import mermaid from "mermaid";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { resolveEmbed } from "../lib/embeds";
+import { resolveEmbed } from "../../lib/embeds";
 
 interface Props {
   content: string;

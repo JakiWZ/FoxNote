@@ -10,7 +10,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
-import { resolveEmbed } from "../lib/embeds";
+import { resolveEmbed } from "../../lib/embeds";
 import { syntaxTree, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 

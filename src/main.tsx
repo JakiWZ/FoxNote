@@ -7,6 +7,9 @@ import "@fontsource/jetbrains-mono/700.css";
 import "@fontsource/jetbrains-mono/400-italic.css";
 import App from "./App";
 import { checkForUpdates } from "./lib/updater";
+import { DialogProvider } from "./state/DialogProvider";
+import { SettingsProvider } from "./state/SettingsProvider";
+import { ToastProvider } from "./state/ToastProvider";
 
 class ErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -32,7 +35,13 @@ class ErrorBoundary extends React.Component<
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <ErrorBoundary>
-      <App />
+      <SettingsProvider>
+        <ToastProvider>
+          <DialogProvider>
+            <App />
+          </DialogProvider>
+        </ToastProvider>
+      </SettingsProvider>
     </ErrorBoundary>
   </React.StrictMode>,
 );

@@ -1,6 +1,6 @@
 // Which side panel lives in which sidebar, Obsidian-style: two sidebars, panels
 // movable between them, except a few that stay pinned on the left.
-import type { IconName } from "../components/Icon";
+import type { IconName } from "../components/shell/Icon";
 
 export type PanelId =
   | "files"

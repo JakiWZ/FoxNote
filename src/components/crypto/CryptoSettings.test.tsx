@@ -3,8 +3,8 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import CryptoSettings from "./CryptoSettings";
 import UnlockPanel from "./UnlockPanel";
-import SettingsModal from "./SettingsModal";
-import { DEFAULT_SETTINGS, type Settings } from "../lib/settings";
+import SettingsModal from "../shell/SettingsModal";
+import { DEFAULT_SETTINGS, type Settings } from "../../lib/settings";
 
 /** Stand in for the Rust side: `handlers` maps command name → return value. */
 function mockCrypto(handlers: Record<string, unknown>) {

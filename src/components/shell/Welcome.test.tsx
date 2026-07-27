@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import Welcome, { HelpPanel } from "./Welcome";
-import { DEFAULT_SETTINGS } from "../lib/settings";
-import type { RecentVault } from "../lib/vaults";
+import { DEFAULT_SETTINGS } from "../../lib/settings";
+import type { RecentVault } from "../../lib/vaults";
 
 const VAULTS: RecentVault[] = [
   { path: "/Users/user/Documents/cartella senza nome 3", name: "cartella senza nome 3", openedAt: 2 },

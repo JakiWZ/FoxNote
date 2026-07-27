@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import Icon from "./Icon";
+import Icon from "../shell/Icon";
 
 interface Props {
   noteNames: [string, string][]; // [name, path]

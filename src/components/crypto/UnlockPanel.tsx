@@ -2,8 +2,8 @@
 // attiva. Si può proseguire senza sbloccare: le note in chiaro restano
 // perfettamente usabili, quelle cifrate no — ed è detto qui, non scoperto dopo.
 import { useState } from "react";
-import { cryptoUnlock } from "../lib/api";
-import Icon from "./Icon";
+import { cryptoUnlock } from "../../lib/api";
+import Icon from "../shell/Icon";
 
 interface Props {
   vault: string;

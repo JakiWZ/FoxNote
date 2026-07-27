@@ -17,8 +17,8 @@ import {
   type GitBranch,
   type GitCommit,
   type GitFile,
-} from "../lib/api";
-import Icon from "./Icon";
+} from "../../lib/api";
+import Icon from "../shell/Icon";
 
 interface Props {
   vault: string;

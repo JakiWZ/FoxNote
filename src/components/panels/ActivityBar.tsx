@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from "react";
-import Icon from "./Icon";
+import Icon from "../shell/Icon";
 import {
   PANELS,
   panelDef,
   type PanelId,
   type PanelLayout,
   type Side,
-} from "../lib/panels";
+} from "../../lib/panels";
 
 interface Props {
   side: Side;

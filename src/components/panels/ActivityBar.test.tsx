@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import ActivityBar from "./ActivityBar";
-import { DEFAULT_LAYOUT } from "../lib/panels";
+import { DEFAULT_LAYOUT } from "../../lib/panels";
 
 const noop = () => {};
 

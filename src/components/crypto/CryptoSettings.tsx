@@ -7,7 +7,7 @@
 // servizio renderebbe inutile la cifratura.
 import { useCallback, useEffect, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import type { CryptoStatus } from "../lib/api";
+import type { CryptoStatus } from "../../lib/api";
 import {
   cryptoChangePassword,
   cryptoExportKeyfile,
@@ -16,7 +16,7 @@ import {
   cryptoRotateKey,
   cryptoStatus,
   cryptoUnlock,
-} from "../lib/api";
+} from "../../lib/api";
 
 interface Props {
   vault: string | null;

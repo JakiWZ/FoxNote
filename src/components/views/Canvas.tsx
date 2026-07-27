@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import Icon from "./Icon";
+import Icon from "../shell/Icon";
 
 // Obsidian-compatible .canvas format (JSON Canvas 1.0).
 export interface CanvasNode {
