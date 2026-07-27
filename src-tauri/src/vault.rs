@@ -669,6 +669,20 @@ fn unlinked_mentions_keyed(
     Ok(hits)
 }
 
+/// Tutte le note markdown sotto `dir`, ricorsivamente, saltando i nomi nascosti.
+/// Condivisa con `crypto.rs` per le operazioni su un'intera cartella.
+pub(crate) fn notes_under(dir: &str) -> Vec<PathBuf> {
+    WalkDir::new(dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path().to_path_buf())
+        .filter(|p| {
+            !p.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+                && p.extension().and_then(|e| e.to_str()) == Some("md")
+        })
+        .collect()
+}
+
 /// I percorsi delle note cifrate del vault.
 ///
 /// Un comando solo per tutto l'albero invece di una domanda per nodo: l'albero

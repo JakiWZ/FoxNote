@@ -3,7 +3,10 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import {
   allowVaultAssets,
+  cryptoCountNotes,
+  cryptoDecryptFolder,
   cryptoDecryptNote,
+  cryptoEncryptFolder,
   cryptoEncryptNote,
   cryptoLock,
   cryptoNoteEncrypted,
@@ -1084,6 +1087,31 @@ export default function App() {
             await refreshTree(vault);
           }
         }
+      } else if (action === "crypt" && node.is_dir) {
+        // Su una cartella si agisce in blocco, ma dicendo prima su quante note.
+        const [chiare, cifrate] = await cryptoCountNotes(vault, node.path);
+        if (chiare === 0 && cifrate === 0) {
+          notify("Nessuna nota in questa cartella.");
+        } else if (chiare > 0) {
+          const ok = await askConfirm(
+            `Cifrare ${chiare} note in "${node.name}"${
+              cifrate > 0 ? ` (${cifrate} già cifrate restano com'è)` : ""
+            }? Senza la password del vault non saranno più recuperabili, nemmeno da te.`
+          );
+          if (ok) {
+            const n = await cryptoEncryptFolder(vault, node.path);
+            notify(`${n} note cifrate.`);
+          }
+        } else {
+          const ok = await askConfirm(
+            `Togliere la cifratura da ${cifrate} note in "${node.name}"? Torneranno leggibili sul disco.`
+          );
+          if (ok) {
+            const n = await cryptoDecryptFolder(vault, node.path);
+            notify(`${n} note riportate in chiaro.`);
+          }
+        }
+        await refreshTree(vault);
       } else if (action === "crypt") {
         // La cifratura è per singola nota: nessuna nota cambia stato da sola.
         const already = await cryptoNoteEncrypted(node.path);
@@ -2135,7 +2163,7 @@ export default function App() {
             ["new-folder", "folder", "Nuova cartella"],
             ["star", "pin", menu && starred.includes(menu.node.path) ? "Rimuovi preferito" : "Aggiungi preferito"],
             ["rename", "pen", "Rinomina"],
-            ["crypt", "lock", "Cifra / decifra"],
+            ["crypt", "lock", menu?.node.is_dir ? "Cifra / decifra tutte" : "Cifra / decifra"],
             ["delete", "trash", "Elimina"],
           ] as const).map(([action, icon, label]) => (
             <div

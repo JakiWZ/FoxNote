@@ -6,10 +6,14 @@
 // per sempre — è scritto senza attenuazioni, perché è vero: una porta di
 // servizio renderebbe inutile la cifratura.
 import { useCallback, useEffect, useState } from "react";
+import { save } from "@tauri-apps/plugin-dialog";
+import type { CryptoStatus } from "../lib/api";
 import {
   cryptoChangePassword,
+  cryptoExportKeyfile,
   cryptoInit,
   cryptoLock,
+  cryptoRotateKey,
   cryptoStatus,
   cryptoUnlock,
 } from "../lib/api";
@@ -83,9 +87,7 @@ function Confronto() {
 }
 
 export default function CryptoSettings({ vault, onChanged }: Props) {
-  const [status, setStatus] = useState<{ has_keyfile: boolean; unlocked: boolean } | null>(
-    null
-  );
+  const [status, setStatus] = useState<CryptoStatus | null>(null);
   const [pw1, setPw1] = useState("");
   const [pw2, setPw2] = useState("");
   const [oldPw, setOldPw] = useState("");
@@ -338,6 +340,81 @@ export default function CryptoSettings({ vault, onChanged }: Props) {
             </div>
           </div>
         </section>
+      )}
+
+      {attiva && (
+        <>
+          <div className="settings-group-label">Chiave del vault</div>
+          <section className="settings-card">
+            <div className="setting-row">
+              <div className="setting-info">
+                <div className="setting-title">Salva una copia della chiave</div>
+                <div className="setting-hint">
+                  Il file <code>.foxnote-key</code> è un punto singolo di rottura: se
+                  si corrompe, le note cifrate sono perse <strong>anche sapendo la
+                  password</strong>. La copia va protetta quanto il vault.
+                </div>
+              </div>
+              <div className="setting-control">
+                <button
+                  className="btn-secondary"
+                  disabled={busy}
+                  onClick={async () => {
+                    const dest = await save({
+                      title: "Dove salvare la copia della chiave",
+                      defaultPath: "foxnote-key-backup.json",
+                    });
+                    if (typeof dest === "string") {
+                      await run(
+                        () => cryptoExportKeyfile(vault, dest),
+                        "Copia della chiave salvata."
+                      );
+                    }
+                  }}
+                >
+                  Esporta
+                </button>
+              </div>
+            </div>
+
+            {status?.unlocked && (
+              <div className="setting-row">
+                <div className="setting-info">
+                  <div className="setting-title">
+                    Ruota la chiave
+                    {status.key_count > 1 && ` (${status.key_count} chiavi nel vault)`}
+                  </div>
+                  <div className="setting-hint">
+                    Aggiunge una chiave nuova e ci cifra le note da adesso in poi.{" "}
+                    <strong>Le note esistenti non vengono toccate</strong>: restano
+                    leggibili con la chiave precedente, che resta nel keyfile. Serve se
+                    sospetti che la chiave sia stata esposta.
+                  </div>
+                </div>
+                <div className="setting-control">
+                  <input
+                    type="password"
+                    aria-label="Password per ruotare la chiave"
+                    value={oldPw}
+                    onChange={(e) => setOldPw(e.target.value)}
+                  />
+                  <button
+                    className="btn-secondary"
+                    disabled={busy || oldPw.length === 0}
+                    onClick={() =>
+                      run(
+                        () => cryptoRotateKey(vault, oldPw),
+                        "Chiave ruotata. Le note esistenti restano leggibili."
+                      )
+                    }
+                  >
+                    Ruota
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        </>
       )}
 
       {err && <p className="crypto-error">{err}</p>}

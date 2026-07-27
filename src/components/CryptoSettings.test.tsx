@@ -151,6 +151,49 @@ describe("Impostazioni · Crittografia — cambio password", () => {
   });
 });
 
+describe("Impostazioni · chiave del vault", () => {
+  it("offers a keyfile backup and says why it matters", async () => {
+    mockCrypto({ crypto_status: SBLOCCATO });
+    render(<CryptoSettings vault="/v" />);
+    expect(await screen.findByRole("button", { name: /esporta/i })).toBeTruthy();
+    // Il motivo va detto: senza, un pulsante «Esporta» non significa niente.
+    expect(screen.getByText(/punto singolo di rottura/i)).toBeTruthy();
+    expect(screen.getByText(/anche sapendo la\s+password/i)).toBeTruthy();
+  });
+
+  it("says that rotating the key leaves existing notes alone", async () => {
+    mockCrypto({ crypto_status: SBLOCCATO });
+    render(<CryptoSettings vault="/v" />);
+    expect(await screen.findByRole("button", { name: /^ruota$/i })).toBeTruthy();
+    expect(screen.getByText(/non vengono toccate/i)).toBeTruthy();
+  });
+
+  it("sends crypto_rotate_key with the typed password", async () => {
+    const calls = mockCrypto({ crypto_status: SBLOCCATO, crypto_rotate_key: null });
+    render(<CryptoSettings vault="/mio/vault" />);
+    await screen.findByRole("button", { name: /^ruota$/i });
+    fireEvent.change(screen.getByLabelText("Password per ruotare la chiave"), {
+      target: { value: "segreta" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^ruota$/i }));
+
+    await waitFor(() =>
+      expect(calls.some((c) => c.cmd === "crypto_rotate_key")).toBe(true)
+    );
+    const call = calls.find((c) => c.cmd === "crypto_rotate_key")!;
+    expect(call.args.root).toBe("/mio/vault");
+    expect(call.args.password).toBe("segreta");
+  });
+
+  it("does not offer key management on a vault without encryption", async () => {
+    mockCrypto({ crypto_status: SPENTA });
+    render(<CryptoSettings vault="/v" />);
+    await screen.findByText(/In chiaro/);
+    expect(screen.queryByRole("button", { name: /esporta/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^ruota$/i })).toBeNull();
+  });
+});
+
 describe("Impostazioni · blocco automatico", () => {
   it("is on by default, because a key left in memory protects nothing", () => {
     // La cifratura senza blocco automatico protegge il disco spento ma non il

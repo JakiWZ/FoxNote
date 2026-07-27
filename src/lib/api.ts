@@ -141,6 +141,14 @@ export const cryptoRotateKey = (root: string, password: string) =>
 /** Copia il keyfile altrove: è un punto singolo di rottura, va avuto in doppio. */
 export const cryptoExportKeyfile = (root: string, dest: string) =>
   invoke<void>("crypto_export_keyfile", { root, dest });
+/** Quante note in chiaro e quante cifrate ci sono sotto una cartella. */
+export const cryptoCountNotes = (root: string, dir: string) =>
+  invoke<[number, number]>("crypto_count_notes", { root, dir });
+/** Cifra tutte le note in chiaro della cartella; ritorna quante ne ha fatte. */
+export const cryptoEncryptFolder = (root: string, dir: string) =>
+  invoke<number>("crypto_encrypt_folder", { root, dir });
+export const cryptoDecryptFolder = (root: string, dir: string) =>
+  invoke<number>("crypto_decrypt_folder", { root, dir });
 export const cryptoNoteEncrypted = (path: string) =>
   invoke<boolean>("crypto_note_encrypted", { path });
 export const cryptoEncryptNote = (root: string, path: string) =>

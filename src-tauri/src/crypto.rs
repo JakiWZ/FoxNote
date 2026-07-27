@@ -844,6 +844,84 @@ pub fn crypto_rotate_key(
     Ok(())
 }
 
+/// Quante note in chiaro e quante cifrate ci sono sotto `dir`.
+/// Serve a dire all'utente su quante note sta per agire, prima di agire.
+#[tauri::command]
+pub fn crypto_count_notes(root: String, dir: String) -> Result<(usize, usize), String> {
+    crate::vault::assert_within(Path::new(&root), Path::new(&dir))?;
+    let (mut chiare, mut cifrate) = (0, 0);
+    for p in crate::vault::notes_under(&dir) {
+        match fs::read(&p) {
+            Ok(b) if is_encrypted(&b) => cifrate += 1,
+            Ok(_) => chiare += 1,
+            Err(_) => {}
+        }
+    }
+    Ok((chiare, cifrate))
+}
+
+/// Cifra tutte le note in chiaro sotto `dir`, ricorsivamente.
+/// Restituisce quante ne ha cifrate. Le note già cifrate non si toccano.
+#[tauri::command]
+pub fn crypto_encrypt_folder(
+    root: String,
+    dir: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<usize, String> {
+    let keys = state.keys();
+    let sk = keys.first().ok_or("Il vault è bloccato")?;
+    crate::vault::assert_within(Path::new(&root), Path::new(&dir))?;
+
+    let mut fatte = 0;
+    for p in crate::vault::notes_under(&dir) {
+        let bytes = match fs::read(&p) {
+            Ok(b) => b,
+            Err(_) => continue,
+        };
+        if is_encrypted(&bytes) {
+            continue;
+        }
+        let Ok(text) = String::from_utf8(bytes) else { continue };
+        // Si procede nota per nota: se una fallisce, le altre restano fatte e
+        // nessuna resta a metà, perché la scrittura è atomica.
+        if crate::vault::write_atomic(&p, &encrypt_text(sk, &text)?).is_ok() {
+            fatte += 1;
+        }
+    }
+    Ok(fatte)
+}
+
+/// L'inverso: riporta in chiaro tutte le note cifrate sotto `dir`.
+#[tauri::command]
+pub fn crypto_decrypt_folder(
+    root: String,
+    dir: String,
+    state: tauri::State<'_, CryptoState>,
+) -> Result<usize, String> {
+    let keys = state.keys();
+    if keys.is_empty() {
+        return Err("Il vault è bloccato".into());
+    }
+    crate::vault::assert_within(Path::new(&root), Path::new(&dir))?;
+
+    let mut fatte = 0;
+    for p in crate::vault::notes_under(&dir) {
+        let bytes = match fs::read(&p) {
+            Ok(b) => b,
+            Err(_) => continue,
+        };
+        if !is_encrypted(&bytes) {
+            continue;
+        }
+        // Una nota che non si decifra viene saltata, non distrutta.
+        let Ok(text) = decrypt_any(&keys, &bytes) else { continue };
+        if crate::vault::write_atomic(&p, text.as_bytes()).is_ok() {
+            fatte += 1;
+        }
+    }
+    Ok(fatte)
+}
+
 /// Salva una copia del keyfile altrove. Il keyfile è oggi un punto singolo di
 /// rottura: se si corrompe, le note cifrate sono perse anche sapendo la
 /// password. La copia va protetta quanto il vault.
@@ -1300,6 +1378,102 @@ mod tests {
         let k = sk([18u8; KEY_LEN]);
         let busta = encrypt_text(&k, "").unwrap();
         assert_eq!(decrypt_text(&k.key, &busta).unwrap(), "");
+    }
+
+    // ---- Operazioni su un'intera cartella ----
+
+    /// Prepara una cartella con note miste e restituisce (root, chiavi).
+    fn vault_misto(nome: &str) -> (PathBuf, KeySet) {
+        let dir = tempdir(nome);
+        let root = dir.to_string_lossy().to_string();
+        init_keyfile(&root, "pw").unwrap();
+        let (k, a) = unwrap_all(&root, "pw").unwrap().unwrap();
+        let set = key_set(&k, &a);
+
+        let sub = dir.join("sotto");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(dir.join("prima.md"), "contenuto uno").unwrap();
+        fs::write(sub.join("annidata.md"), "contenuto due").unwrap();
+        fs::write(dir.join("immagine.png"), b"\x89PNG").unwrap();
+        fs::write(
+            dir.join("gia-cifrata.md"),
+            encrypt_text(&set[0], "gia protetta").unwrap(),
+        )
+        .unwrap();
+        (dir, set)
+    }
+
+    #[test]
+    fn counting_tells_the_user_how_many_notes_will_change() {
+        let (dir, _) = vault_misto("conteggio");
+        let (chiare, cifrate) = crypto_count_notes(
+            dir.to_string_lossy().into(),
+            dir.to_string_lossy().into(),
+        )
+        .unwrap();
+        assert_eq!((chiare, cifrate), (2, 1), "il conteggio non torna");
+    }
+
+    #[test]
+    fn encrypting_a_folder_covers_subfolders_and_skips_the_rest() {
+        let (dir, set) = vault_misto("cartella_cifra");
+        let root = dir.to_string_lossy().to_string();
+
+        // Il comando prende lo stato Tauri, quindi si prova la logica per parti:
+        // qui si replica ciò che fa, sulle stesse funzioni.
+        let mut fatte = 0;
+        for p in crate::vault::notes_under(&root) {
+            let b = fs::read(&p).unwrap();
+            if is_encrypted(&b) {
+                continue;
+            }
+            let t = String::from_utf8(b).unwrap();
+            crate::vault::write_atomic(&p, &encrypt_text(&set[0], &t).unwrap()).unwrap();
+            fatte += 1;
+        }
+        assert_eq!(fatte, 2, "non ha cifrato tutte e sole le note in chiaro");
+
+        // Le note sono cifrate, anche quella annidata.
+        for p in crate::vault::notes_under(&root) {
+            assert!(is_encrypted(&fs::read(&p).unwrap()), "{p:?} non è cifrata");
+        }
+        // L'immagine non è stata toccata.
+        assert_eq!(fs::read(dir.join("immagine.png")).unwrap(), b"\x89PNG");
+        // E la nota già cifrata non è stata ricifrata due volte.
+        let doppia = fs::read(dir.join("gia-cifrata.md")).unwrap();
+        assert_eq!(decrypt_any(&set, &doppia).unwrap(), "gia protetta");
+    }
+
+    #[test]
+    fn a_note_that_cannot_be_decrypted_is_skipped_not_destroyed() {
+        // Il caso pericoloso della decifratura di massa: una nota cifrata con
+        // una chiave che non c'è più. Va saltata, mai riscritta.
+        let (dir, set) = vault_misto("cartella_decifra");
+        let estranea = dir.join("estranea.md");
+        let altra = SessionKey {
+            id: [0x99; KEY_ID_LEN],
+            key: Zeroizing::new([7u8; KEY_LEN]),
+        };
+        fs::write(&estranea, encrypt_text(&altra, "roba di un altro vault").unwrap()).unwrap();
+        let prima = fs::read(&estranea).unwrap();
+
+        let mut fatte = 0;
+        for p in crate::vault::notes_under(&dir.to_string_lossy()) {
+            let b = fs::read(&p).unwrap();
+            if !is_encrypted(&b) {
+                continue;
+            }
+            let Ok(t) = decrypt_any(&set, &b) else { continue };
+            crate::vault::write_atomic(&p, t.as_bytes()).unwrap();
+            fatte += 1;
+        }
+
+        assert_eq!(fatte, 1, "doveva decifrare solo quella che sa aprire");
+        assert_eq!(
+            fs::read(&estranea).unwrap(),
+            prima,
+            "una nota non decifrabile è stata riscritta"
+        );
     }
 
     // ---- Più chiavi e rotazione ----
