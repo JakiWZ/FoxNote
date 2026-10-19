@@ -22,7 +22,8 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 export default function BaseCell({ column, value, onCommit }: Props) {
   // Tipo non dichiarato, o un valore che l'editor del tipo non saprebbe
   // riscrivere senza cambiarlo (data con ora, oggetto): si mostra e basta.
-  const scalar = value === null || ["string", "number", "boolean"].includes(typeof value);
+  // Una proprietà assente dalla nota (`undefined`) è una cella vuota, modificabile.
+  const scalar = value == null || ["string", "number", "boolean"].includes(typeof value);
   const readOnly =
     !column.declared ||
     (column.type === "date" && typeof value === "string" && value !== "" && !ISO_DAY.test(value)) ||
@@ -54,7 +55,13 @@ export default function BaseCell({ column, value, onCommit }: Props) {
           className="base-cell-input"
           type="date"
           defaultValue={typeof value === "string" ? value : ""}
-          onChange={(e) => onCommit(e.target.value || null)}
+          // Si scrive all'uscita, non a ogni modifica: il campo nativo cambia a
+          // ogni segmento digitato, e la ricarica a metà faceva perdere le cifre.
+          onBlur={(e) => {
+            const next = e.target.value || null;
+            if (next !== (typeof value === "string" && value ? value : null)) onCommit(next);
+          }}
+          onKeyDown={onEnter}
         />
       );
     case "number":

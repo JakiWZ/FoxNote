@@ -21,6 +21,17 @@ describe("BaseCell", () => {
     expect(container.querySelector("input,select")).toBeNull();
   });
 
+  it("una proprietà assente (riga nuova) ha comunque l'editor del suo tipo", () => {
+    const cases: BaseColumn["type"][] = ["text", "number", "date", "select", "checkbox", "multi_select", "relation"];
+    for (const type of cases) {
+      const { container, unmount } = render(
+        <BaseCell column={col(type, { options: ["a"] })} value={undefined} onCommit={vi.fn()} />
+      );
+      expect(container.querySelector("input,select"), type).not.toBeNull();
+      unmount();
+    }
+  });
+
   it("la casella scrive true/false", () => {
     const onCommit = vi.fn();
     render(<BaseCell column={col("checkbox")} value={false} onCommit={onCommit} />);
@@ -56,7 +67,11 @@ describe("BaseCell", () => {
   it("la data scrive YYYY-MM-DD, e una data con ora non si tocca", () => {
     const onCommit = vi.fn();
     const { container, rerender } = render(<BaseCell column={col("date")} value="2026-10-21" onCommit={onCommit} />);
-    fireEvent.change(container.querySelector("input[type=date]")!, { target: { value: "2026-11-02" } });
+    const input = container.querySelector("input[type=date]")!;
+    // Scrive all'uscita dal campo, non a ogni segmento digitato.
+    fireEvent.change(input, { target: { value: "2026-11-02" } });
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.blur(input);
     expect(onCommit).toHaveBeenCalledWith("2026-11-02");
     rerender(<BaseCell column={col("date")} value="2026-10-21T10:30" onCommit={onCommit} />);
     expect(container.querySelector("input")).toBeNull();

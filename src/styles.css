@@ -1164,6 +1164,7 @@ body {
   min-width: 70px;
 }
 .base-cell-input:hover, .base-cell-input:focus { border-color: var(--border); background: var(--bg); }
+.base-table td input[type=text].base-cell-input { width: 100%; min-width: 16ch; }
 .base-chips { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .base-chip {
   display: inline-flex;
