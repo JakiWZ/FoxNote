@@ -1408,3 +1408,48 @@ fn frontmatter_set_survives_awkward_files() {
         assert_eq!(frontmatter::parse(&out)["k"], v, "«{v}» non torna uguale: {out}");
     }
 }
+
+/// Misura, non verifica: `cargo test --release -- --ignored --nocapture base_on_a_big_vault`.
+#[test]
+#[ignore]
+fn base_on_a_big_vault() {
+    use std::time::Instant;
+    let dir = tempdir("base_big");
+    fs::create_dir_all(dir.join("Tasks")).unwrap();
+    let n = 10_000;
+    for i in 0..n {
+        fs::write(
+            dir.join(format!("Tasks/n{i:05}.md")),
+            format!("---\nstatus: {}\nprio: {}\nore: {}\ntag: [a, b]\ndue: 2026-10-{:02}\n---\nTesto {i}\n", ["todo", "doing", "done"][i % 3], ["Alta", "Bassa"][i % 2], i % 17, 1 + i % 28),
+        )
+        .unwrap();
+    }
+    let base = dir.join("T.base");
+    fs::write(&base, "filters:\n  and:\n    - file.inFolder(\"Tasks\")\nproperties:\n  note.status:\n    type: status\n    options: [todo, doing, done]\n  note.prio:\n    type: select\n    options: [Alta, Bassa]\nviews:\n  - type: board\n    groupBy:\n      property: note.status\n    subGroupBy:\n      property: note.prio\n").unwrap();
+    let root = dir.to_string_lossy().to_string();
+    let b = base.to_string_lossy().to_string();
+    let t = Instant::now();
+    let r = query_base_view_keyed(&root, Some(&b), 0, &no_keys()).unwrap();
+    println!("prima query (indice da costruire), {n} note: {:?}, righe {}", t.elapsed(), r.rows.len());
+    let t = Instant::now();
+    query_base_view_keyed(&root, Some(&b), 0, &no_keys()).unwrap();
+    println!("query a indice caldo: {:?}", t.elapsed());
+    let note = dir.join("Tasks/n00042.md").to_string_lossy().to_string();
+    let t = Instant::now();
+    set_property_keyed(&root, &note, "status", &serde_json::json!("done"), &no_keys()).unwrap();
+    println!("set_property: {:?}", t.elapsed());
+    let t = Instant::now();
+    query_base_view_keyed(&root, Some(&b), 0, &no_keys()).unwrap();
+    println!("query dopo una modifica (reindicizza 1 nota): {:?}", t.elapsed());
+    let out = serde_json::to_string(&r.rows).unwrap();
+    println!("payload JSON verso la webview: {} KB", out.len() / 1024);
+}
+
+#[test]
+fn a_cards_view_keeps_its_declared_columns() {
+    let (dir, root, _b) = board_vault("cards_cols");
+    let p = dir.join("C.base");
+    fs::write(&p, "properties:\n  note.status:\n    type: status\nviews:\n  - type: cards\n    name: Schede\n    order: [file.name, note.status]\n").unwrap();
+    let r = query_base_view_keyed(&root, Some(&p.to_string_lossy()), 0, &no_keys()).unwrap();
+    assert_eq!(r.columns.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(), ["file.name", "status"]);
+}

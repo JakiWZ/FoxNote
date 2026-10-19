@@ -39,9 +39,13 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
   const [newName, setNewName] = useState<string | null>(null);
   const [newView, setNewView] = useState<{ name: string; kind: "table" | "board" } | null>(null);
   const request = useRef(0);
+  // Una richiesta più recente può scartare quella che doveva leggere l'ordinamento
+  // salvato: la richiesta resta "in debito" finché una risposta valida non lo applica.
+  const wantSort = useRef(false);
 
   const load = useCallback(
     async (initSort: boolean) => {
+      if (initSort) wantSort.current = true;
       const id = ++request.current;
       try {
         const [list, res] = await Promise.all([listBases(vault), queryBase(vault, basePath, view)]);
@@ -49,7 +53,10 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
         setBases(list);
         setResult(res);
         setError(null);
-        if (initSort) setSort(res.sort);
+        if (wantSort.current) {
+          wantSort.current = false;
+          setSort(res.sort);
+        }
       } catch (e) {
         if (id === request.current) setError(String(e));
       }
@@ -189,6 +196,12 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
                   }}
                 >
                   {(optional || !current) && <option value="">{optional ? "Nessuna" : "Scegli…"}</option>}
+                  {/* Un valore del file che non si può usare resta visibile, non si maschera con la prima opzione. */}
+                  {current && !result.groupable.some((g) => g.key === current) && (
+                    <option value={current} disabled>
+                      ⚠ {current}
+                    </option>
+                  )}
                   {result.groupable.map((g) => (
                     <option key={g.key} value={g.key}>
                       {g.label}

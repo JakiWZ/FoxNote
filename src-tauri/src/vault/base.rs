@@ -11,6 +11,7 @@
 //! Le note cifrate non sono nell'indice, quindi non compaiono nelle tabelle.
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
+use std::sync::OnceLock;
 
 use regex::Regex;
 use serde::Serialize;
@@ -48,7 +49,11 @@ struct NoteRec {
 
 fn parse_stmt(s: &str) -> Result<Stmt, String> {
     let s = s.trim();
-    let call = Regex::new(r#"^file\.(inFolder|hasTag)\(\s*(?:"([^"]*)"|'([^']*)')\s*\)$"#).unwrap();
+    static CALL: OnceLock<Regex> = OnceLock::new();
+    static CMP: OnceLock<Regex> = OnceLock::new();
+    let call = CALL.get_or_init(|| {
+        Regex::new(r#"^file\.(inFolder|hasTag)\(\s*(?:"([^"]*)"|'([^']*)')\s*\)$"#).unwrap()
+    });
     if let Some(c) = call.captures(s) {
         let arg = c.get(2).or(c.get(3)).map_or("", |m| m.as_str());
         return Ok(if &c[1] == "inFolder" {
@@ -57,10 +62,12 @@ fn parse_stmt(s: &str) -> Result<Stmt, String> {
             Stmt::HasTag(arg.trim_start_matches('#').to_lowercase())
         });
     }
-    let cmp = Regex::new(
-        r#"^(?:note\.)?([^\s=!()"']+)\s*(==|!=)\s*(?:"([^"]*)"|'([^']*)'|(true|false)|(-?\d+(?:\.\d+)?))$"#,
-    )
-    .unwrap();
+    let cmp = CMP.get_or_init(|| {
+        Regex::new(
+            r#"^(?:note\.)?([^\s=!()"']+)\s*(==|!=)\s*(?:"([^"]*)"|'([^']*)'|(true|false)|(-?\d+(?:\.\d+)?))$"#,
+        )
+        .unwrap()
+    });
     if let Some(c) = cmp.captures(s) {
         let key = c[1].to_string();
         if !key.starts_with("file.") && !key.starts_with("formula.") {
@@ -545,7 +552,10 @@ pub fn list_bases(root: String) -> Result<Vec<String>, String> {
 
 /// Le righe e le colonne di una vista di un database. Senza `base_path`: tutte
 /// le note, con le proprietà che hanno (la vista Base com'era prima dei `.base`).
-#[tauri::command]
+///
+/// `async`: legge l'indice, e la prima volta lo costruisce; un comando sincrono
+/// gira sul thread dell'interfaccia e la finestra si bloccherebbe.
+#[tauri::command(async)]
 pub fn query_base(
     root: String,
     base_path: Option<String>,

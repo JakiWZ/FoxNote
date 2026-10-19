@@ -164,7 +164,7 @@ pub fn list_encrypted_notes(root: String) -> Result<Vec<String>, String> {
 }
 
 /// Full-text search across every Markdown file in the vault (case-insensitive).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn search_vault(
     root: String,
     query: String,
@@ -208,7 +208,7 @@ pub fn search_vault_keyed(
 
 /// Collect all `#tags` across the vault with their occurrence counts,
 /// sorted by frequency then name.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn collect_tags(
     root: String,
     state: State<'_, CryptoState>,
@@ -245,7 +245,7 @@ pub fn collect_tags_keyed(
 
 /// Unlinked mentions: lines that contain the note's name as plain text but not
 /// already as a `[[wikilink]]`.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn unlinked_mentions(
     root: String,
     name: String,
