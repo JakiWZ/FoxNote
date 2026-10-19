@@ -69,6 +69,10 @@ fn render(key: &str, value: &Value) -> Result<Option<String>, String> {
         Value::Array(items) => {
             let mut out = format!("{key}:\n");
             for item in items {
+                // Una voce di lista su più righe uscirebbe come blocco `|` e il YAML non sarebbe valido.
+                if item.as_str().is_some_and(|s| s.contains(['\n', '\r'])) {
+                    return Err("Un elemento di lista non può andare a capo".into());
+                }
                 out.push_str(&format!("  - {}\n", scalar(item)?));
             }
             Ok(Some(out))

@@ -1453,3 +1453,83 @@ fn a_cards_view_keeps_its_declared_columns() {
     let r = query_base_view_keyed(&root, Some(&p.to_string_lossy()), 0, &no_keys()).unwrap();
     assert_eq!(r.columns.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(), ["file.name", "status"]);
 }
+
+// ---- Dalla revisione di sicurezza ----
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_index_never_writes_outside_the_vault() {
+    use std::os::unix::fs::symlink;
+    // Un file SQLite di un'altra app, con una tabella che si chiama come le nostre.
+    let outside = tempdir("idx_symlink_outside");
+    let foreign = outside.join("altra-app.db");
+    {
+        let c = rusqlite::Connection::open(&foreign).unwrap();
+        c.execute_batch("CREATE TABLE notes(x); INSERT INTO notes VALUES('dati altrui'); PRAGMA user_version=7;").unwrap();
+    }
+    // 1) index.db è un link al file altrui.
+    let a = tempdir("idx_symlink_a");
+    fs::write(a.join("n.md"), "il girasole\n").unwrap();
+    fs::create_dir_all(a.join(".foxnote")).unwrap();
+    symlink(&foreign, a.join(".foxnote/index.db")).unwrap();
+    assert_eq!(hits(&a.to_string_lossy(), "girasole"), ["n.md"], "la ricerca deve funzionare comunque");
+    let c = rusqlite::Connection::open(&foreign).unwrap();
+    let rows: i64 = c.query_row("SELECT count(*) FROM notes", [], |r| r.get(0)).unwrap();
+    let ver: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!((rows, ver), (1, 7), "un file altrui è stato toccato");
+    // 2) .foxnote è un link a una cartella fuori dal vault: lì non si scrive niente.
+    let b = tempdir("idx_symlink_b");
+    fs::write(b.join("n.md"), "il girasole\n").unwrap();
+    let target = tempdir("idx_symlink_b_target");
+    symlink(&target, b.join(".foxnote")).unwrap();
+    assert_eq!(hits(&b.to_string_lossy(), "girasole"), ["n.md"]);
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 0, "scritto fuori dal vault");
+    // 3) il .gitignore è un link che punta nel vuoto: non si crea il bersaglio.
+    let d = tempdir("idx_symlink_d");
+    fs::write(d.join("n.md"), "il girasole\n").unwrap();
+    fs::create_dir_all(d.join(".foxnote")).unwrap();
+    let ghost = outside.join("non-deve-esistere");
+    symlink(&ghost, d.join(".foxnote/.gitignore")).unwrap();
+    assert_eq!(hits(&d.to_string_lossy(), "girasole"), ["n.md"]);
+    assert!(!ghost.exists(), "il link del .gitignore ha creato un file fuori dal vault");
+}
+
+#[test]
+fn a_note_that_becomes_encrypted_leaves_no_trace_in_the_index_file() {
+    // FTS5 toglie le righe con una tombstone: serve compattare, o i trigrammi restano.
+    let dir = tempdir("idx_purge");
+    let note = dir.join("a.md");
+    fs::write(&note, "dentro c'è qjxzvwk e basta\n").unwrap();
+    let root = dir.to_string_lossy().to_string();
+    assert_eq!(hits(&root, "qjxzvwk"), ["a.md"]);
+    let raw = |d: &Path| fs::read(d.join(".foxnote/index.db")).unwrap();
+    let has = |bytes: &[u8], t: &str| bytes.windows(t.len()).any(|w| w == t.as_bytes());
+    assert!(has(&raw(&dir), "qjx"), "il controllo non vedrebbe nulla: il trigramma non è nel file");
+    write_encrypted(&note, "dentro c'è qjxzvwk e basta\n");
+    assert!(hits(&root, "qjxzvwk").is_empty());
+    assert!(!has(&raw(&dir), "qjx"), "il testo in chiaro è rimasto nel file dell'indice");
+}
+
+#[test]
+fn an_index_file_with_the_wrong_shape_does_not_break_search() {
+    // Un index.db di terzi con lo schema alterato (qui: versione giusta ma niente
+    // tabelle FTS): la ricerca ricade sulla scansione dei file e funziona.
+    // L'apertura è comunque in modalità difensiva di SQLite (`index.rs::init`): è
+    // un irrigidimento, e questo test non lo dimostra.
+    let dir = tempdir("idx_odd_shape");
+    fs::write(dir.join("n.md"), "il girasole\n").unwrap();
+    fs::create_dir_all(dir.join(".foxnote")).unwrap();
+    {
+        let c = rusqlite::Connection::open(dir.join(".foxnote/index.db")).unwrap();
+        c.execute_batch("CREATE TABLE notes(id INTEGER PRIMARY KEY, path TEXT, mtime INT, size INT, encrypted INT); PRAGMA user_version=2;").unwrap();
+    }
+    assert_eq!(hits(&dir.to_string_lossy(), "girasole"), ["n.md"]);
+}
+
+#[test]
+fn a_list_value_with_a_line_break_is_refused() {
+    let text = "---\na: 1\n---\n";
+    assert!(frontmatter::set(text, "tag", &serde_json::json!(["ok", "a\nb"])).is_err());
+    let out = fm_set(text, "tag", serde_json::json!(["ok", "due parole"]));
+    assert_eq!(frontmatter::parse(&out)["tag"], serde_json::json!(["ok", "due parole"]));
+}

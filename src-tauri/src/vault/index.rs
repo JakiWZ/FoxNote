@@ -84,6 +84,11 @@ pub(crate) fn note_tags(content: &str) -> HashMap<String, usize> {
 fn init(db: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(db)?;
     conn.busy_timeout(Duration::from_secs(10))?;
+    // Il file può arrivare con un vault di terzi: niente trigger, viste o funzioni
+    // dello schema che eseguano qualcosa, e niente comandi che alterino i dati
+    // fuori dalle regole di SQLite.
+    conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+    conn.execute_batch("PRAGMA trusted_schema=OFF;")?;
     // secure_delete: le pagine liberate si azzerano, non restano frammenti
     // di note cancellate. synchronous=OFF: è una cache, si ricostruisce.
     conn.execute_batch("PRAGMA secure_delete=ON; PRAGMA synchronous=OFF;")?;
@@ -102,13 +107,23 @@ fn init(db: &Path) -> rusqlite::Result<Connection> {
 
 fn open(root: &str) -> Option<Connection> {
     let dir = Path::new(root).join(".foxnote");
+    // Un vault può arrivare da terzi: se `.foxnote`, il `.gitignore` o l'indice sono
+    // link simbolici le scritture finirebbero fuori dal vault (e un file SQLite di
+    // un'altra app verrebbe azzerato). In quel caso niente indice: si scansiona.
+    let is_link = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink());
+    if is_link(&dir) {
+        return None;
+    }
     fs::create_dir_all(&dir).ok()?;
     // La cartella si ignora da sola: un vault sotto git non deve committare l'indice.
     let ignore = dir.join(".gitignore");
-    if !ignore.exists() {
+    if fs::symlink_metadata(&ignore).is_err() {
         let _ = fs::write(ignore, "*\n");
     }
     let db = dir.join("index.db");
+    if is_link(&db) {
+        return None;
+    }
     init(&db).ok().or_else(|| {
         // File corrotto o di un altro formato: è una cache, si rifà.
         let _ = fs::remove_file(&db);
@@ -131,7 +146,7 @@ fn index_note(
     mtime: i64,
     size: i64,
     bytes: &[u8],
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<bool> {
     if let Some(id) = old_id {
         remove(tx, id)?;
     }
@@ -141,7 +156,7 @@ fn index_note(
     } else {
         match std::str::from_utf8(bytes) {
             Ok(t) => Some(t),
-            Err(_) => return Ok(()), // binario: come prima, non è una nota leggibile
+            Err(_) => return Ok(false), // binario: come prima, non è una nota leggibile
         }
     };
     tx.execute(
@@ -161,7 +176,8 @@ fn index_note(
             tx.execute("INSERT INTO tags(note_id, tag, n) VALUES(?1, ?2, ?3)", params![id, tag, n as i64])?;
         }
     }
-    Ok(())
+    // Una nota che c'era e ora è cifrata: il suo testo in chiaro è nei segmenti FTS.
+    Ok(old_id.is_some() && encrypted)
 }
 
 /// Allinea l'indice al disco: reindicizza le note nuove o cambiate, toglie
@@ -174,6 +190,7 @@ fn refresh(conn: &mut Connection, root: &str) -> rusqlite::Result<()> {
         rows.collect::<rusqlite::Result<_>>()?
     };
     let mut seen = HashSet::new();
+    let mut purge = false;
     for p in note_files(root) {
         let Ok(meta) = fs::metadata(&p) else { continue };
         let key = p.to_string_lossy().to_string();
@@ -192,14 +209,22 @@ fn refresh(conn: &mut Connection, root: &str) -> rusqlite::Result<()> {
             continue;
         }
         let Ok(bytes) = fs::read(&p) else { continue };
-        index_note(&tx, old.map(|k| k.0), &key, mtime, size, &bytes)?;
+        purge |= index_note(&tx, old.map(|k| k.0), &key, mtime, size, &bytes)?;
     }
     for (path, (id, _, _)) in &known {
         if !seen.contains(path) {
             remove(&tx, *id)?;
         }
     }
-    tx.commit()
+    tx.commit()?;
+    if purge {
+        // FTS5 toglie una riga con una tombstone: i trigrammi del testo vecchio
+        // restano nei segmenti fino a una fusione, e `secure_delete` non li copre.
+        // Dopo la cifratura di una nota li si compatta subito, così il testo in
+        // chiaro non sopravvive nell'indice.
+        conn.execute("INSERT INTO docs(docs) VALUES('optimize')", [])?;
+    }
+    Ok(())
 }
 
 fn synced(root: &str) -> Option<Connection> {
