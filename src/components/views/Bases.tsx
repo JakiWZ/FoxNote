@@ -3,6 +3,7 @@ import Icon from "../shell/Icon";
 import BaseBoard from "./BaseBoard";
 import BaseCell, { display } from "./BaseCell";
 import { compareRows } from "./baseSort";
+import { rowWindow } from "../../lib/virtual";
 import {
   addBaseOption,
   addBaseView,
@@ -25,6 +26,11 @@ interface Props {
   onOpenNote: (path: string) => void;
 }
 
+/** Altezza fissa delle righe della tabella (px): serve a disegnare solo quelle visibili. */
+const ROW_H = 34;
+/** Altezza dell'intestazione fissa, in px: si toglie dallo scroll per trovare la prima riga visibile. */
+const HEAD_H = 36;
+
 const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1).replace(/\.base$/, "");
 
 /** Un database: le note come righe, le proprietà come colonne, in più viste (tabella, board). */
@@ -43,9 +49,34 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
   const [newName, setNewName] = useState<string | null>(null);
   const [newView, setNewView] = useState<{ name: string; kind: "table" | "board" } | null>(null);
   const request = useRef(0);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [viewport, setViewport] = useState({ top: 0, height: 600 });
   // Una richiesta più recente può scartare quella che doveva leggere l'ordinamento
   // salvato: la richiesta resta "in debito" finché una risposta valida non lo applica.
   const wantSort = useRef(false);
+
+  // Posizione e altezza dell'area scorrevole: da qui si ricava la finestra di righe.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      setViewport((v) => (v.top === el.scrollTop && v.height === el.clientHeight ? v : { top: el.scrollTop, height: el.clientHeight }));
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(read);
+    };
+    read();
+    el.addEventListener("scroll", schedule, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    ro?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", schedule);
+      ro?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, []);
 
   const load = useCallback(
     async (initSort: boolean) => {
@@ -116,13 +147,37 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
     }
   };
 
-  const commit = (row: BaseRow, col: BaseColumn, value: unknown) =>
-    attempt(() => setProperty(vault, row.path, col.key, value));
-
-  const moveCard = (row: BaseRow, updates: Record<string, string | null>) =>
-    attempt(async () => {
-      for (const [key, value] of Object.entries(updates)) await setProperty(vault, row.path, key, value);
+  // Dopo una scrittura riuscita si aggiorna solo la riga toccata: rileggere tutto il
+  // database (100.000 righe = decine di MB di JSON) a ogni cella sarebbe il collo di bottiglia.
+  const patchRow = (path: string, updates: Record<string, unknown>) =>
+    setResult((r) => {
+      if (!r) return r;
+      const i = r.rows.findIndex((x) => x.path === path);
+      if (i < 0) return r;
+      const values = { ...r.rows[i].values };
+      for (const [k, v] of Object.entries(updates)) {
+        // stessa regola di `frontmatter::set`: vuoto = la proprietà esce dalla nota
+        if (v === null || v === "" || (Array.isArray(v) && v.length === 0)) delete values[k];
+        else values[k] = v;
+      }
+      const rows = r.rows.slice();
+      rows[i] = { ...rows[i], values };
+      return { ...r, rows };
     });
+
+  const writeProps = async (row: BaseRow, updates: Record<string, unknown>) => {
+    try {
+      for (const [key, value] of Object.entries(updates)) await setProperty(vault, row.path, key, value);
+      patchRow(row.path, updates);
+    } catch (e) {
+      setError(String(e));
+      await load(false); // la riga può essere cambiata: si riallinea con il disco
+    }
+  };
+
+  const commit = (row: BaseRow, col: BaseColumn, value: unknown) => writeProps(row, { [col.key]: value });
+
+  const moveCard = (row: BaseRow, updates: Record<string, string | null>) => writeProps(row, updates);
 
   const createOption = (col: BaseColumn) =>
     basePath ? (name: string) => addBaseOption(vault, basePath, col.key, name) : undefined;
@@ -153,6 +208,7 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
   };
 
   const columns = result?.columns ?? [];
+  const win = rowWindow(viewport.top - HEAD_H, viewport.height, ROW_H, rows.length);
   const isBoard = result?.viewType === "board";
   return (
     <div className="base-host">
@@ -295,13 +351,18 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
 
       {error && <div className="base-error">{error}</div>}
 
-      <div className="base-scroll">
+      <div className="base-scroll" ref={scrollRef}>
         {result?.notice ? (
           <div className="base-empty-hint">{result.notice}</div>
         ) : isBoard && result ? (
           <BaseBoard result={{ ...result, rows }} onMove={(r, u) => void moveCard(r, u)} onOpenNote={onOpenNote} />
         ) : (
-          <table className="base-table">
+          <table className="base-table" style={{ width: `max(100%, ${columns.length ? 240 + 160 * (columns.length - 1) : 0}px)` }}>
+            <colgroup>
+              {columns.map((c, i) => (
+                <col key={c.key} style={{ width: i === 0 ? 240 : 160 }} />
+              ))}
+            </colgroup>
             <thead>
               <tr>
                 {columns.map((c) => (
@@ -312,7 +373,12 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {win.padTop > 0 && (
+                <tr className="base-pad" style={{ height: win.padTop }} aria-hidden>
+                  <td colSpan={columns.length} />
+                </tr>
+              )}
+              {rows.slice(win.start, win.end).map((r) => (
                 <tr key={r.path} onClick={() => onOpenNote(r.path)}>
                   {columns.map((c) =>
                     c.key === "file.name" ? (
@@ -336,6 +402,11 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
                   )}
                 </tr>
               ))}
+              {win.padBottom > 0 && (
+                <tr className="base-pad" style={{ height: win.padBottom }} aria-hidden>
+                  <td colSpan={columns.length} />
+                </tr>
+              )}
             </tbody>
           </table>
         )}

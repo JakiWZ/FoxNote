@@ -1129,24 +1129,35 @@ body {
   font-family: var(--font-ui);
 }
 .base-scroll { flex: 1; overflow: auto; }
-.base-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.base-table { border-collapse: collapse; width: 100%; font-size: 13px; table-layout: fixed; }
 .base-table th {
   position: sticky;
   top: 0;
   text-align: left;
   background: var(--bg-alt);
   border-bottom: 2px solid var(--border);
-  padding: 8px 12px;
+  padding: 0 12px;
+  height: 36px; /* = HEAD_H in Bases.tsx */
   color: var(--text-muted);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 1;
 }
 .base-table th:hover { color: var(--accent); }
-.base-table td { border-bottom: 1px solid var(--border); padding: 7px 12px; color: var(--text); white-space: nowrap; }
+.base-table td {
+  border-bottom: 1px solid var(--border); padding: 0 12px; color: var(--text); white-space: nowrap;
+  height: 34px; /* = ROW_H in Bases.tsx: la tabella disegna solo le righe visibili */
+  overflow: hidden; text-overflow: ellipsis; box-sizing: border-box;
+}
+.base-table tr.base-pad td { border: none; padding: 0; height: auto; }
+.base-table tbody tr.base-pad:hover { background: none; }
 .base-table tbody tr { cursor: pointer; }
 .base-table tbody tr:hover { background: var(--bg-hover); }
-.base-name { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.base-name { font-weight: 500; }
+.base-name svg { display: inline-block !important; vertical-align: -2px; margin-right: 6px; } /* l icona ha display:block inline */
 .base-folder { color: var(--text-muted); }
 .base-error {
   padding: 6px 12px;
