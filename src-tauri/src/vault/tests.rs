@@ -994,7 +994,7 @@ fn a_base_file_selects_rows_and_types_columns() {
     let cols: Vec<(&str, &str, bool)> = r.columns.iter().map(|c| (c.key.as_str(), c.ty.as_str(), c.declared)).collect();
     assert_eq!(cols, [("file.name", "text", false), ("status", "select", true), ("due", "date", true), ("done", "checkbox", true), ("extra", "text", false)]);
     assert_eq!(r.columns[1].label, "Stato");
-    assert_eq!(r.columns[1].options, ["todo", "doing", "done"]);
+    assert_eq!(r.columns[1].options.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), ["todo", "doing", "done"]);
     assert_eq!(r.rows[0].values["status"], "todo");
     assert_eq!(r.rows[0].values["done"], false);
     assert_eq!(r.sort.as_ref().map(|s| (s.key.as_str(), s.desc)), Some(("due", true)));
@@ -1079,13 +1079,13 @@ fn saving_a_base_sort_keeps_types_and_options() {
             .sort
             .map(|s| (s.key, s.desc))
     };
-    save_base_sort_keyed(&base, Some("status"), false, &no_keys()).unwrap();
+    save_base_sort_keyed(&base, 0, Some("status"), false, &no_keys()).unwrap();
     let text = fs::read_to_string(&base).unwrap();
     assert!(text.contains("note.status") && text.contains("type: select") && text.contains("displayName: Stato"), "{text}");
     assert_eq!(sort(), Some(("status".into(), false)));
-    save_base_sort_keyed(&base, Some("file.name"), true, &no_keys()).unwrap();
+    save_base_sort_keyed(&base, 0, Some("file.name"), true, &no_keys()).unwrap();
     assert_eq!(sort(), Some(("file.name".into(), true)));
-    save_base_sort_keyed(&base, None, false, &no_keys()).unwrap();
+    save_base_sort_keyed(&base, 0, None, false, &no_keys()).unwrap();
     assert_eq!(sort(), None);
 }
 
@@ -1097,4 +1097,166 @@ fn list_bases_skips_hidden_folders() {
     let found = list_bases(root).unwrap();
     assert_eq!(found.len(), 1);
     assert!(found[0].ends_with("Tasks.base"));
+}
+
+// ---- Viste, opzioni con colore, status e board ----
+
+fn board_vault(name: &str) -> (PathBuf, String, String) {
+    let dir = tempdir(name);
+    fs::create_dir_all(dir.join("Tasks")).unwrap();
+    for (i, (stato, prio)) in [("todo", "Alta"), ("doing", "Alta"), ("done", "Bassa"), ("todo", "")].iter().enumerate() {
+        let prio_line = if prio.is_empty() { String::new() } else { format!("prio: {prio}\n") };
+        fs::write(
+            dir.join(format!("Tasks/c{}.md", i + 1)),
+            format!("---\nstatus: {stato}\n{prio_line}---\ncorpo\n"),
+        )
+        .unwrap();
+    }
+    let base = dir.join("Tasks.base");
+    fs::write(
+        &base,
+        "filters:\n  and:\n    - file.inFolder(\"Tasks\")\nproperties:\n  note.status:\n    type: status\n    displayName: Stato\n    options:\n      - {name: todo, color: gray, group: to_do}\n      - {name: doing, color: blue, group: in_progress}\n      - name: done\n        color: green\n        group: complete\n  note.prio:\n    type: select\n    options: [Alta, Bassa]\n  note.titolo:\n    type: text\nviews:\n  - type: table\n    name: Tabella\n    order: [file.name, note.status, note.prio]\n  - type: board\n    name: Board\n    groupBy:\n      property: note.status\n    subGroupBy:\n      property: note.prio\n    order: [file.name, note.titolo]\n",
+    )
+    .unwrap();
+    let root = dir.to_string_lossy().to_string();
+    (dir, root, base.to_string_lossy().to_string())
+}
+
+#[test]
+fn options_can_carry_color_and_status_group() {
+    let (_dir, root, base) = board_vault("opt_color");
+    let r = query_base_view_keyed(&root, Some(&base), 0, &no_keys()).unwrap();
+    let status = r.columns.iter().find(|c| c.key == "status").unwrap();
+    assert_eq!(status.ty, "status");
+    let opts: Vec<(&str, Option<&str>, Option<&str>)> =
+        status.options.iter().map(|o| (o.name.as_str(), o.color.as_deref(), o.group.as_deref())).collect();
+    assert_eq!(
+        opts,
+        [("todo", Some("gray"), Some("todo")), ("doing", Some("blue"), Some("in_progress")), ("done", Some("green"), Some("complete"))]
+    );
+    // Una select con opzioni semplici resta com'era: nome senza colore.
+    let prio = r.columns.iter().find(|c| c.key == "prio").unwrap();
+    assert!(prio.options.iter().all(|o| o.color.is_none() && o.group.is_none()));
+}
+
+#[test]
+fn a_base_exposes_all_its_views_and_picks_one() {
+    let (_dir, root, base) = board_vault("views_pick");
+    let table = query_base_view_keyed(&root, Some(&base), 0, &no_keys()).unwrap();
+    assert_eq!(table.views.iter().map(|v| (v.name.as_str(), v.ty.as_str())).collect::<Vec<_>>(), [("Tabella", "table"), ("Board", "board")]);
+    assert_eq!((table.view, table.view_type.as_str()), (0, "table"));
+    assert!(table.notice.is_none());
+
+    let board = query_base_view_keyed(&root, Some(&base), 1, &no_keys()).unwrap();
+    assert_eq!((board.view, board.view_type.as_str(), board.name.as_str()), (1, "board", "Board"));
+    assert_eq!(board.group_by.as_deref(), Some("status"));
+    assert_eq!(board.sub_group_by.as_deref(), Some("prio"));
+    // Colonne e corsie ci sono anche se non sono tra le carte.
+    let keys: Vec<&str> = board.columns.iter().map(|c| c.key.as_str()).collect();
+    assert_eq!(keys, ["file.name", "titolo", "status", "prio"]);
+    assert_eq!(board.rows.len(), 4);
+    assert_eq!(board.rows[0].values["status"], "todo");
+    assert!(board.notice.is_none());
+
+    // Un indice fuori misura ricade sull'ultima vista invece di fallire.
+    assert_eq!(query_base_view_keyed(&root, Some(&base), 99, &no_keys()).unwrap().view, 1);
+}
+
+#[test]
+fn a_board_without_a_valid_group_property_says_so() {
+    let (dir, root, base) = board_vault("board_notice");
+    let broken = |view: &str| {
+        fs::write(dir.join("B.base"), format!("properties:\n  note.status:\n    type: status\n  note.titolo:\n    type: text\nviews:\n  - type: board\n    name: B\n{view}")).unwrap();
+        query_base_view_keyed(&root, Some(&dir.join("B.base").to_string_lossy()), 0, &no_keys()).unwrap()
+    };
+    assert!(broken("").notice.unwrap().contains("raggruppamento"));
+    assert!(broken("    groupBy:\n      property: note.titolo\n").notice.unwrap().contains("select o status"));
+    assert!(broken("    groupBy:\n      property: note.status\n").notice.is_none());
+    let _ = base;
+}
+
+#[test]
+fn a_view_of_an_unknown_type_is_kept_not_rewritten() {
+    // Una vista `cards` di Obsidian si legge come tabella ma il suo tipo non si altera.
+    let (dir, root, _base) = board_vault("views_unknown");
+    let path = dir.join("C.base");
+    fs::write(&path, "views:\n  - type: cards\n    name: Schede\n").unwrap();
+    let base = path.to_string_lossy().to_string();
+    let r = query_base_view_keyed(&root, Some(&base), 0, &no_keys()).unwrap();
+    assert_eq!(r.views[0].ty, "cards");
+    save_base_sort_keyed(&base, 0, Some("status"), false, &no_keys()).unwrap();
+    assert!(fs::read_to_string(&path).unwrap().contains("type: cards"));
+}
+
+#[test]
+fn sort_is_saved_on_the_view_asked_for() {
+    let (_dir, root, base) = board_vault("sort_view");
+    save_base_sort_keyed(&base, 1, Some("prio"), true, &no_keys()).unwrap();
+    assert!(query_base_view_keyed(&root, Some(&base), 0, &no_keys()).unwrap().sort.is_none());
+    let s = query_base_view_keyed(&root, Some(&base), 1, &no_keys()).unwrap().sort.unwrap();
+    assert_eq!((s.key.as_str(), s.desc), ("prio", true));
+    assert!(save_base_sort_keyed(&base, 7, Some("prio"), true, &no_keys()).is_err());
+}
+
+#[test]
+fn adding_a_view_writes_it_and_keeps_the_rest() {
+    let (dir, root, base) = board_vault("view_add");
+    let before = fs::read_to_string(&base).unwrap();
+    assert!(before.contains("group: complete"));
+    let i = add_base_view_keyed(&base, "Per stato", "board", &no_keys()).unwrap();
+    assert_eq!(i, 2);
+    let after = fs::read_to_string(&base).unwrap();
+    // La board nuova raggruppa per la prima proprietà status, e questa non si ripete tra le carte.
+    let r = query_base_view_keyed(&root, Some(&base), i, &no_keys()).unwrap();
+    assert_eq!((r.view_type.as_str(), r.name.as_str(), r.group_by.as_deref()), ("board", "Per stato", Some("status")));
+    assert!(r.notice.is_none());
+    let yaml: serde_yaml_ng::Value = serde_yaml_ng::from_str(&after).unwrap();
+    let order: Vec<&str> = yaml["views"][2]["order"].as_sequence().unwrap().iter().filter_map(|o| o.as_str()).collect();
+    assert_eq!(order, ["file.name", "note.prio", "note.titolo"], "la proprietà di raggruppamento è tra le carte");
+    // Tipi, opzioni e viste di prima restano.
+    assert!(after.contains("type: status") && after.contains("color: green") && after.contains("name: Tabella"));
+
+    let t = add_base_view_keyed(&base, "Tutto", "table", &no_keys()).unwrap();
+    let r = query_base_view_keyed(&root, Some(&base), t, &no_keys()).unwrap();
+    assert_eq!(r.columns.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(), ["file.name", "status", "prio", "titolo"]);
+
+    // Una board senza proprietà select o status non si crea; un nome vuoto o un tipo strano neppure.
+    let plain = dir.join("P.base");
+    fs::write(&plain, "properties:\n  note.t:\n    type: text\n").unwrap();
+    let p = plain.to_string_lossy().to_string();
+    assert!(add_base_view_keyed(&p, "B", "board", &no_keys()).is_err());
+    assert!(add_base_view_keyed(&base, "  ", "table", &no_keys()).is_err());
+    assert!(add_base_view_keyed(&base, "X", "gantt", &no_keys()).is_err());
+    // Su un file vuoto la prima vista si crea.
+    let empty = dir.join("E.base");
+    fs::write(&empty, "").unwrap();
+    assert_eq!(add_base_view_keyed(&empty.to_string_lossy(), "Prima", "table", &no_keys()).unwrap(), 0);
+}
+
+#[test]
+fn board_grouping_is_saved_in_the_view() {
+    let (_dir, root, base) = board_vault("group_save");
+    save_base_group_keyed(&base, 1, Some("prio"), None, &no_keys()).unwrap();
+    let r = query_base_view_keyed(&root, Some(&base), 1, &no_keys()).unwrap();
+    assert_eq!((r.group_by.as_deref(), r.sub_group_by.as_deref()), (Some("prio"), None));
+    save_base_group_keyed(&base, 1, Some("status"), Some("prio"), &no_keys()).unwrap();
+    let r = query_base_view_keyed(&root, Some(&base), 1, &no_keys()).unwrap();
+    assert_eq!((r.group_by.as_deref(), r.sub_group_by.as_deref()), (Some("status"), Some("prio")));
+}
+
+#[test]
+fn a_new_option_is_added_once_and_only_to_option_properties() {
+    let (_dir, root, base) = board_vault("opt_add");
+    add_base_option_keyed(&base, "prio", "Media", &no_keys()).unwrap();
+    add_base_option_keyed(&base, "prio", "Media", &no_keys()).unwrap();
+    add_base_option_keyed(&base, "status", "doing", &no_keys()).unwrap(); // già c'è, in forma di oggetto
+    let r = query_base_view_keyed(&root, Some(&base), 0, &no_keys()).unwrap();
+    let names = |k: &str| r.columns.iter().find(|c| c.key == k).unwrap().options.iter().map(|o| o.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names("prio"), ["Alta", "Bassa", "Media"]);
+    assert_eq!(names("status"), ["todo", "doing", "done"]);
+    // Il colore delle opzioni di prima non si perde.
+    assert!(fs::read_to_string(&base).unwrap().contains("color: blue"));
+    assert!(add_base_option_keyed(&base, "titolo", "x", &no_keys()).is_err(), "un testo non ha opzioni");
+    assert!(add_base_option_keyed(&base, "inesistente", "x", &no_keys()).is_err());
+    assert!(add_base_option_keyed(&base, "prio", "  ", &no_keys()).is_err());
 }
