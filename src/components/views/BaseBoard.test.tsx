@@ -56,25 +56,58 @@ describe("BaseBoard", () => {
     expect([...uno.querySelectorAll(".opt")].map((e) => e.textContent)).toEqual(["x", "y"]);
   });
 
+  const pointer = (type: string, x: number, y: number) =>
+    new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 });
+
   it("trascinare una carta in un'altra cella scrive solo le proprietà cambiate", () => {
     const onMove = vi.fn();
     const { container } = render(<BaseBoard result={result} onMove={onMove} onOpenNote={vi.fn()} />);
-    const dataTransfer = { setData: vi.fn(), effectAllowed: "" };
-    fireEvent.dragStart(card(container, "uno"), { dataTransfer });
+    fireEvent(card(container, "uno"), pointer("pointerdown", 10, 10));
+    fireEvent(window, pointer("pointermove", 60, 40));
+    expect(container.querySelector(".board-ghost")?.textContent).toBe("uno");
     // Celle: corsia Alta (3 colonne), Bassa (3), Senza valore (3). "Fatto" nella corsia Alta = indice 1.
-    fireEvent.dragOver(cells(container)[1]);
+    fireEvent(cells(container)[1], pointer("pointermove", 70, 50));
     expect(cells(container)[1].className).toContain("board-over");
-    fireEvent.drop(cells(container)[1]);
+    fireEvent(window, pointer("pointerup", 70, 50));
     expect(onMove).toHaveBeenCalledTimes(1);
     expect(onMove.mock.calls[0][0].name).toBe("uno");
     expect(onMove.mock.calls[0][1]).toEqual({ status: "Fatto" });
+    expect(container.querySelector(".board-ghost")).toBeNull();
   });
 
-  it("lasciare la carta dov'è non scrive niente", () => {
+  it("un movimento sotto la soglia è un clic, non un trascinamento", () => {
+    const onMove = vi.fn();
+    const onOpen = vi.fn();
+    const { container } = render(<BaseBoard result={result} onMove={onMove} onOpenNote={onOpen} />);
+    fireEvent(card(container, "uno"), pointer("pointerdown", 10, 10));
+    fireEvent(window, pointer("pointermove", 12, 11));
+    expect(container.querySelector(".board-ghost")).toBeNull();
+    fireEvent(window, pointer("pointerup", 12, 11));
+    fireEvent.click(card(container, "uno"));
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onOpen).toHaveBeenCalledWith("/v/uno.md");
+  });
+
+  it("dopo un trascinamento il clic che segue non apre la nota", () => {
+    const onOpen = vi.fn();
+    const { container } = render(<BaseBoard result={result} onMove={vi.fn()} onOpenNote={onOpen} />);
+    fireEvent(card(container, "uno"), pointer("pointerdown", 10, 10));
+    fireEvent(window, pointer("pointermove", 80, 80));
+    fireEvent(window, pointer("pointerup", 80, 80));
+    fireEvent.click(card(container, "uno"));
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("lasciare la carta fuori dalle celle, o dov'era, non scrive niente", () => {
     const onMove = vi.fn();
     const { container } = render(<BaseBoard result={result} onMove={onMove} onOpenNote={vi.fn()} />);
-    fireEvent.dragStart(card(container, "uno"), { dataTransfer: { setData: vi.fn(), effectAllowed: "" } });
-    fireEvent.drop(cells(container)[0]); // Da fare / Alta: dov'era
+    fireEvent(card(container, "uno"), pointer("pointerdown", 10, 10));
+    fireEvent(window, pointer("pointermove", 80, 80));
+    fireEvent(window, pointer("pointerup", 80, 80)); // fuori
+    fireEvent(card(container, "uno"), pointer("pointerdown", 10, 10));
+    fireEvent(window, pointer("pointermove", 80, 80));
+    fireEvent(cells(container)[0], pointer("pointermove", 80, 80)); // Da fare / Alta: dov'era
+    fireEvent(window, pointer("pointerup", 80, 80));
     expect(onMove).not.toHaveBeenCalled();
   });
 

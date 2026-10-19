@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { BaseColumn, BaseResult, BaseRow } from "../../lib/api";
 import { display } from "./BaseCell";
 import { buildBoard, moveUpdates, type BoardGroup } from "./boardModel";
@@ -37,9 +37,51 @@ function CardValue({ column, value }: { column: BaseColumn; value: unknown }) {
  *  una carta in un'altra cella scrive le proprietà. */
 export default function BaseBoard({ result, onMove, onOpenNote }: Props) {
   const board = useMemo(() => buildBoard(result), [result]);
-  const [dragging, setDragging] = useState<BaseRow | null>(null);
-  const [over, setOver] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [over, setOver] = useState<string | null>(null);
+  // Il trascinamento usa i pointer events, non il drag HTML5: questo non è affidabile
+  // nelle webview (su Windows Tauri lo disattiva) e non si può simulare nei test.
+  const [ghost, setGhost] = useState<{ row: BaseRow; x: number; y: number } | null>(null);
+  const press = useRef<{ row: BaseRow; sx: number; sy: number; active: boolean } | null>(null);
+  const target = useRef<{ key: string; col: BoardGroup; lane: BoardGroup | null } | null>(null);
+  const justDragged = useRef(false);
+  const boardRef = useRef(board);
+  boardRef.current = board;
+  const onMoveRef = useRef(onMove);
+  onMoveRef.current = onMove;
+  const [pressed, setPressed] = useState(false);
+
+  useEffect(() => {
+    if (!pressed) return;
+    const move = (e: MouseEvent) => {
+      const p = press.current;
+      if (!p) return;
+      if (!p.active && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) > 5) p.active = true;
+      if (p.active) setGhost({ row: p.row, x: e.clientX, y: e.clientY });
+    };
+    const up = () => {
+      const p = press.current;
+      const t = target.current;
+      press.current = null;
+      target.current = null;
+      justDragged.current = p?.active ?? false;
+      if (p?.active && t && boardRef.current) {
+        const updates = moveUpdates(boardRef.current, p.row, t.col, t.lane);
+        if (Object.keys(updates).length > 0) onMoveRef.current(p.row, updates);
+      }
+      setGhost(null);
+      setOver(null);
+      setPressed(false);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, [pressed]);
 
   if (!board) return null;
   const cardColumns = result.columns.filter(
@@ -47,13 +89,15 @@ export default function BaseBoard({ result, onMove, onOpenNote }: Props) {
   );
   const lanes: (BoardGroup | null)[] = board.lanes ?? [null];
 
-  const drop = (e: React.DragEvent, col: BoardGroup, lane: BoardGroup | null) => {
-    e.preventDefault();
+  const hover = (key: string, col: BoardGroup, lane: BoardGroup | null) => {
+    if (!press.current?.active) return;
+    target.current = { key, col, lane };
+    setOver(key);
+  };
+  const leave = (key: string) => {
+    if (target.current?.key !== key) return;
+    target.current = null;
     setOver(null);
-    if (!dragging) return;
-    const updates = moveUpdates(board, dragging, col, lane);
-    if (Object.keys(updates).length > 0) onMove(dragging, updates);
-    setDragging(null);
   };
 
   return (
@@ -104,28 +148,23 @@ export default function BaseBoard({ result, onMove, onOpenNote }: Props) {
                     <div
                       key={key}
                       className={`board-cell${over === key ? " board-over" : ""}`}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        setOver(key);
-                      }}
-                      onDragLeave={() => setOver((o) => (o === key ? null : o))}
-                      onDrop={(e) => drop(e, col, lane)}
+                      onPointerMove={() => hover(key, col, lane)}
+                      onPointerLeave={() => leave(key)}
                     >
                       {board.cell(col, lane).map((r) => (
                         <div
                           key={r.path}
-                          className={`board-card${dragging?.path === r.path ? " board-dragging" : ""}`}
-                          draggable
-                          onDragStart={(e) => {
-                            e.dataTransfer.setData("text/plain", r.path);
-                            e.dataTransfer.effectAllowed = "move";
-                            setDragging(r);
+                          className={`board-card${ghost?.row.path === r.path ? " board-dragging" : ""}`}
+                          onPointerDown={(e) => {
+                            if (e.button !== 0) return;
+                            press.current = { row: r, sx: e.clientX, sy: e.clientY, active: false };
+                            setPressed(true);
                           }}
-                          onDragEnd={() => {
-                            setDragging(null);
-                            setOver(null);
+                          onClick={() => {
+                            // Un trascinamento che finisce sulla carta non è un clic.
+                            if (justDragged.current) justDragged.current = false;
+                            else onOpenNote(r.path);
                           }}
-                          onClick={() => onOpenNote(r.path)}
                         >
                           <div className="board-title">{r.name}</div>
                           <div className="board-props">
@@ -143,6 +182,11 @@ export default function BaseBoard({ result, onMove, onOpenNote }: Props) {
           </section>
         );
       })}
+      {ghost && (
+        <div className="board-ghost" style={{ left: ghost.x + 10, top: ghost.y + 10 }}>
+          {ghost.row.name}
+        </div>
+      )}
     </div>
   );
 }
