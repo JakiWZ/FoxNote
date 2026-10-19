@@ -97,8 +97,16 @@ Dichiarato, non risolto:
 - **Prestazioni su vault molto grandi: misurate ora.** Con criterion: a 10.000
   note, su questa macchina, `list_markdown_files` ≈ 5 ms, `search_vault` in
   caso di nessun match ≈ 124 ms (c'è early-exit a 300 hit), `collect_tags`
-  ≈ 132 ms. Le scansioni regex-per-riga sono il collo di bottiglia: su vault
-  di quell'ordine diventano percettibili, e giustificano un futuro indice.
+  ≈ 132 ms. **Indice di ricerca aggiunto**: `<vault>/.foxnote/index.db`
+  (SQLite FTS5 a trigrammi, ricostruibile, con `.gitignore` interno) riduce
+  ricerca, tag e menzioni a ≈ 21–26 ms sullo stesso vault. Le note cifrate non
+  entrano mai nell'indice, né testo né tag (test
+  `the_index_never_stores_encrypted_notes_and_ignores_itself`): da sbloccate
+  si leggono dal vivo. Resta scoperto che l'indice contiene, in forma di
+  trigrammi, il testo delle note *non* cifrate (la stessa esposizione dei file
+  originali), e che cifrare una nota già indicizzata può lasciare frammenti
+  nei segmenti FTS fino alla prossima fusione: chi cifra un vault esistente
+  dovrebbe cancellare `.foxnote/`.
 - **`sync_all` non è coperto da test**: la sua assenza si vedrebbe solo dopo un
   crash del sistema. **Corretto**: cinque test su `write_atomic` verificano
   atomicità, cleanup dei temporanei, visibilità e il caso di failure (cartella

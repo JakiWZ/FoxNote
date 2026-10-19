@@ -791,3 +791,87 @@ fn write_atomic_keeps_the_original_when_target_dir_is_readonly() {
         let _ = res; // test no-op su Windows: i permessi non funzionano così
     }
 }
+
+// ---- Indice di ricerca (vault/index.rs) ----
+
+fn hits(root: &str, q: &str) -> Vec<String> {
+    let mut v: Vec<String> = search_vault_keyed(root, q, &no_keys())
+        .unwrap()
+        .into_iter()
+        .map(|h| h.name)
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn the_index_follows_edits_and_deletions_made_outside_the_app() {
+    let dir = tempdir("index_follows");
+    fs::write(dir.join("a.md"), "il girasole guarda il sole\n").unwrap();
+    fs::write(dir.join("b.md"), "niente di che\n").unwrap();
+    let root = dir.to_string_lossy().to_string();
+    assert_eq!(hits(&root, "girasole"), ["a.md"]);
+
+    // Modifica esterna (lunghezza diversa), nota nuova, nota cancellata.
+    fs::write(dir.join("a.md"), "ora parla di tulipani, non altro\n").unwrap();
+    fs::write(dir.join("c.md"), "un altro girasole\n").unwrap();
+    fs::remove_file(dir.join("b.md")).unwrap();
+    assert_eq!(hits(&root, "girasole"), ["c.md"]);
+    assert_eq!(hits(&root, "TULIPANI"), ["a.md"]);
+    assert!(hits(&root, "niente di che").is_empty());
+}
+
+#[test]
+fn short_queries_and_quotes_still_match() {
+    let dir = tempdir("index_short");
+    fs::write(dir.join("a.md"), "dice \"ciao\" a tutti\n").unwrap();
+    fs::write(dir.join("b.md"), "xyz\n").unwrap();
+    let root = dir.to_string_lossy().to_string();
+    assert_eq!(hits(&root, "ao"), ["a.md"]);
+    assert_eq!(hits(&root, "\"ciao\""), ["a.md"]);
+    assert_eq!(hits(&root, "è"), Vec::<String>::new());
+}
+
+#[test]
+fn the_index_never_stores_encrypted_notes_and_ignores_itself() {
+    let dir = tempdir("index_no_secrets");
+    write_encrypted(&dir.join("segreta.md"), "il codice è pagliaio-segretissimo #riservato\n");
+    fs::write(dir.join("chiara.md"), "una nota in chiaro #pubblico\n").unwrap();
+    let root = dir.to_string_lossy().to_string();
+
+    // Sbloccata la nota si trova (lettura dal vivo), ma l'indice non la contiene.
+    assert_eq!(search_vault_keyed(&root, "segretissimo", &test_keys()).unwrap().len(), 1);
+    collect_tags_keyed(&root, &test_keys()).unwrap();
+    let db = fs::read(dir.join(".foxnote/index.db")).unwrap();
+    for secret in ["segretissimo", "riservato"] {
+        assert!(
+            !db.windows(secret.len()).any(|w| w == secret.as_bytes()),
+            "{secret} è finito nell'indice"
+        );
+    }
+    // La cartella dell'indice non compare nell'albero né nelle ricerche, e si
+    // ignora da sola per git.
+    assert!(list_dir(root.clone()).unwrap().iter().all(|n| n.name != ".foxnote"));
+    assert_eq!(fs::read_to_string(dir.join(".foxnote/.gitignore")).unwrap(), "*\n");
+}
+
+#[test]
+fn a_corrupt_index_is_rebuilt_not_fatal() {
+    let dir = tempdir("index_corrupt");
+    fs::write(dir.join("a.md"), "il girasole\n").unwrap();
+    let root = dir.to_string_lossy().to_string();
+    assert_eq!(hits(&root, "girasole"), ["a.md"]);
+    fs::write(dir.join(".foxnote/index.db"), b"questo non e' sqlite, ma lunghetto abbastanza da provarci").unwrap();
+    assert_eq!(hits(&root, "girasole"), ["a.md"]);
+}
+
+#[test]
+fn tag_counts_come_from_the_index_and_follow_changes() {
+    let dir = tempdir("index_tags");
+    fs::write(dir.join("a.md"), "# Titolo\n#uno #due\n#uno\n").unwrap();
+    let root = dir.to_string_lossy().to_string();
+    let t = collect_tags_keyed(&root, &no_keys()).unwrap();
+    assert_eq!(t, [("uno".to_string(), 2), ("due".to_string(), 1)]);
+    fs::write(dir.join("a.md"), "#tre e basta\n").unwrap();
+    assert_eq!(collect_tags_keyed(&root, &no_keys()).unwrap(), [("tre".to_string(), 1)]);
+}

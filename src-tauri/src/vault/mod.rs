@@ -4,6 +4,7 @@
 //!
 //! La logica è divisa per responsabilità:
 //! - [`io`] per leggere, scrivere, creare, rinominare, spostare, cancellare
+//! - [`index`] per l'indice di ricerca su disco (cache, ricostruibile)
 //! - [`scan`] per albero, ricerca, tag, menzioni, elenchi
 //! - [`trash`] per il cestino `.trash/`
 //!
@@ -17,6 +18,7 @@ use walkdir::WalkDir;
 
 use crate::crypto::{self, KeySet};
 
+pub mod index;
 pub mod io;
 pub mod scan;
 pub mod trash;

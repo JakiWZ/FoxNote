@@ -12,7 +12,7 @@ use walkdir::WalkDir;
 
 use crate::crypto::{self, CryptoState, KeySet};
 
-use super::{read_note, FileNode};
+use super::{index, read_note, FileNode};
 
 /// The vault folder currently allowed on the asset protocol. Tracked so the
 /// previous vault's directory can be revoked when switching: without this, the
@@ -185,14 +185,8 @@ pub fn search_vault_keyed(
         return Ok(vec![]);
     }
     let mut hits = Vec::new();
-    for entry in WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
-        let path = entry.path();
-        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
-            continue;
-        }
-        if path.extension().and_then(|e| e.to_str()) != Some("md") {
-            continue;
-        }
+    for path in index::candidates(root, &query_lc, !keys.is_empty()) {
+        let path = path.as_path();
         if let Some((content, _)) = read_note(path, keys) {
             for (i, line) in content.lines().enumerate() {
                 if line.to_lowercase().contains(&query_lc) {
@@ -227,25 +221,20 @@ pub fn collect_tags_keyed(
     keys: &KeySet,
 ) -> Result<Vec<(String, usize)>, String> {
     use std::collections::HashMap;
-    let re = regex::Regex::new(r"(?:^|\s)#([A-Za-z0-9_][\w/-]*)").map_err(|e| e.to_string())?;
     let mut counts: HashMap<String, usize> = HashMap::new();
-    for entry in WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
-        let path = entry.path();
-        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
-            continue;
+    // Dall'indice i conteggi delle note in chiaro; le cifrate si leggono dal
+    // vivo, solo da sbloccate. Senza indice, si leggono tutte.
+    let live = match index::cached_tags(root) {
+        Some((cached, encrypted)) => {
+            counts.extend(cached);
+            if keys.is_empty() { vec![] } else { encrypted }
         }
-        if path.extension().and_then(|e| e.to_str()) != Some("md") {
-            continue;
-        }
-        if let Some((content, _)) = read_note(path, keys) {
-            for line in content.lines() {
-                // Skip Markdown ATX headings ("# Title").
-                if line.trim_start().starts_with("# ") {
-                    continue;
-                }
-                for cap in re.captures_iter(line) {
-                    *counts.entry(cap[1].to_string()).or_insert(0) += 1;
-                }
+        None => index::note_files(root),
+    };
+    for path in live {
+        if let Some((content, _)) = read_note(&path, keys) {
+            for (tag, n) in index::note_tags(&content) {
+                *counts.entry(tag).or_insert(0) += n;
             }
         }
     }
@@ -275,11 +264,9 @@ fn unlinked_mentions_keyed(
     let word_re = regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(name))).map_err(|e| e.to_string())?;
     let link_re = regex::Regex::new(&format!(r"(?i)\[\[[^\]]*{}[^\]]*\]\]", regex::escape(name))).map_err(|e| e.to_string())?;
     let mut hits = Vec::new();
-    for entry in WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
-        let path = entry.path();
+    for path in index::candidates(root, &name.to_lowercase(), !keys.is_empty()) {
+        let path = path.as_path();
         if path.to_string_lossy() == exclude { continue; }
-        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) { continue; }
-        if path.extension().and_then(|e| e.to_str()) != Some("md") { continue; }
         if let Some((content, _)) = read_note(path, keys) {
             for (i, line) in content.lines().enumerate() {
                 if word_re.is_match(line) && !link_re.is_match(line) {

@@ -1,0 +1,248 @@
+//! Indice di ricerca su disco: `<vault>/.foxnote/index.db` (SQLite + FTS5).
+//!
+//! È una cache, non una fonte di verità: si può cancellare e si ricostruisce
+//! dai file. Serve a non rileggere l'intero vault a ogni ricerca (vedi
+//! `benches/vault.rs`): l'FTS5 con tokenizer `trigram` restringe l'insieme di
+//! note da leggere a quelle che contengono davvero la stringa cercata, e le
+//! righe esatte si ricavano poi dai file, con la stessa logica di prima.
+//!
+//! - Aggiornamento: a ogni interrogazione si confrontano mtime e dimensione
+//!   di ogni nota con la tabella `notes` (solo `stat`, nessuna lettura) e si
+//!   reindicizzano le sole note cambiate. Così coglie anche le modifiche
+//!   esterne (git pull, Dropbox) senza dipendere dal watcher.
+//! - Note cifrate: **non entrano mai nell'indice**, né testo né tag. Se ne
+//!   registra solo il percorso, e le scansioni le leggono dal vivo, da
+//!   sbloccate, come prima.
+//! - Se l'indice non si può aprire (cartella in sola lettura, file corrotto
+//!   che non si rimuove) le scansioni ricadono sulla lettura completa.
+//!
+//! Il file contiene una copia in chiaro (in forma di trigrammi) delle note non
+//! cifrate: lo stesso livello di esposizione dei file originali.
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::{Duration, UNIX_EPOCH};
+
+use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use walkdir::WalkDir;
+
+use crate::crypto;
+
+const SCHEMA_VERSION: i64 = 1;
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS notes(
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,
+    mtime INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    encrypted INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tags(note_id INTEGER NOT NULL, tag TEXT NOT NULL, n INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS tags_note ON tags(note_id);
+CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
+    text, content='', contentless_delete=1, tokenize='trigram'
+);
+";
+
+/// Una nota è un `.md` fuori dalle cartelle nascoste (`.git`, `.trash`, ...).
+pub(crate) fn is_note_path(path: &Path) -> bool {
+    !path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+        && path.extension().and_then(|e| e.to_str()) == Some("md")
+}
+
+/// Tutte le note del vault, lette dal filesystem.
+pub(crate) fn note_files(root: &str) -> Vec<PathBuf> {
+    WalkDir::new(root)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .map(|e| e.into_path())
+        .filter(|p| is_note_path(p))
+        .collect()
+}
+
+/// Conteggio dei `#tag` di una nota (le intestazioni `# Titolo` non contano).
+pub(crate) fn note_tags(content: &str) -> HashMap<String, usize> {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| regex::Regex::new(r"(?:^|\s)#([A-Za-z0-9_][\w/-]*)").unwrap());
+    let mut counts = HashMap::new();
+    for line in content.lines() {
+        if line.trim_start().starts_with("# ") {
+            continue;
+        }
+        for cap in re.captures_iter(line) {
+            *counts.entry(cap[1].to_string()).or_insert(0) += 1;
+        }
+    }
+    counts
+}
+
+fn init(db: &Path) -> rusqlite::Result<Connection> {
+    let conn = Connection::open(db)?;
+    conn.busy_timeout(Duration::from_secs(10))?;
+    // secure_delete: le pagine liberate si azzerano, non restano frammenti
+    // di note cancellate. synchronous=OFF: è una cache, si ricostruisce.
+    conn.execute_batch("PRAGMA secure_delete=ON; PRAGMA synchronous=OFF;")?;
+    // La versione si rilegge dentro la transazione: due comandi che aprono
+    // l'indice insieme non devono azzerarsi a vicenda.
+    conn.execute_batch("BEGIN IMMEDIATE")?;
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version != SCHEMA_VERSION {
+        conn.execute_batch("DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS tags; DROP TABLE IF EXISTS notes;")?;
+        conn.execute_batch(SCHEMA)?;
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    }
+    conn.execute_batch("COMMIT")?;
+    Ok(conn)
+}
+
+fn open(root: &str) -> Option<Connection> {
+    let dir = Path::new(root).join(".foxnote");
+    fs::create_dir_all(&dir).ok()?;
+    // La cartella si ignora da sola: un vault sotto git non deve committare l'indice.
+    let ignore = dir.join(".gitignore");
+    if !ignore.exists() {
+        let _ = fs::write(ignore, "*\n");
+    }
+    let db = dir.join("index.db");
+    init(&db).ok().or_else(|| {
+        // File corrotto o di un altro formato: è una cache, si rifà.
+        let _ = fs::remove_file(&db);
+        init(&db).ok()
+    })
+}
+
+fn remove(tx: &Transaction, id: i64) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM notes WHERE id=?1", [id])?;
+    tx.execute("DELETE FROM docs WHERE rowid=?1", [id])?;
+    tx.execute("DELETE FROM tags WHERE note_id=?1", [id])?;
+    Ok(())
+}
+
+fn index_note(
+    tx: &Transaction,
+    old_id: Option<i64>,
+    path: &str,
+    mtime: i64,
+    size: i64,
+    bytes: &[u8],
+) -> rusqlite::Result<()> {
+    if let Some(id) = old_id {
+        remove(tx, id)?;
+    }
+    let encrypted = crypto::is_encrypted(bytes);
+    let text = if encrypted {
+        None
+    } else {
+        match std::str::from_utf8(bytes) {
+            Ok(t) => Some(t),
+            Err(_) => return Ok(()), // binario: come prima, non è una nota leggibile
+        }
+    };
+    tx.execute(
+        "INSERT INTO notes(path, mtime, size, encrypted) VALUES(?1, ?2, ?3, ?4)",
+        params![path, mtime, size, encrypted],
+    )?;
+    if let Some(text) = text {
+        let id = tx.last_insert_rowid();
+        tx.execute("INSERT INTO docs(rowid, text) VALUES(?1, ?2)", params![id, text])?;
+        for (tag, n) in note_tags(text) {
+            tx.execute("INSERT INTO tags(note_id, tag, n) VALUES(?1, ?2, ?3)", params![id, tag, n as i64])?;
+        }
+    }
+    Ok(())
+}
+
+/// Allinea l'indice al disco: reindicizza le note nuove o cambiate, toglie
+/// quelle sparite.
+fn refresh(conn: &mut Connection, root: &str) -> rusqlite::Result<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let known: HashMap<String, (i64, i64, i64)> = {
+        let mut st = tx.prepare("SELECT path, id, mtime, size FROM notes")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let mut seen = HashSet::new();
+    for p in note_files(root) {
+        let Ok(meta) = fs::metadata(&p) else { continue };
+        let key = p.to_string_lossy().to_string();
+        // ponytail: mtime + size, non un hash: una modifica che lascia uguali
+        // entrambi (stesso nanosecondo, stessa lunghezza) non si nota. Hash
+        // del contenuto se il file system avesse mtime a bassa risoluzione.
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos() as i64);
+        let size = meta.len() as i64;
+        seen.insert(key.clone());
+        let old = known.get(&key);
+        if old.is_some_and(|k| k.1 == mtime && k.2 == size) {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&p) else { continue };
+        index_note(&tx, old.map(|k| k.0), &key, mtime, size, &bytes)?;
+    }
+    for (path, (id, _, _)) in &known {
+        if !seen.contains(path) {
+            remove(&tx, *id)?;
+        }
+    }
+    tx.commit()
+}
+
+fn synced(root: &str) -> Option<Connection> {
+    let mut conn = open(root)?;
+    refresh(&mut conn, root).ok()?;
+    Some(conn)
+}
+
+fn paths(conn: &Connection, sql: &str, args: &[&str]) -> Option<Vec<PathBuf>> {
+    let mut st = conn.prepare(sql).ok()?;
+    let rows = st.query_map(rusqlite::params_from_iter(args), |r| r.get::<_, String>(0)).ok()?;
+    Some(rows.filter_map(Result::ok).map(PathBuf::from).collect())
+}
+
+/// Le note da leggere per trovare `needle_lc` (già minuscola): quelle che la
+/// contengono, più le cifrate se `include_encrypted` (la chiave è in sessione).
+/// Un superset va bene: chi chiama rifà il confronto esatto riga per riga.
+pub(crate) fn candidates(root: &str, needle_lc: &str, include_encrypted: bool) -> Vec<PathBuf> {
+    let from_index = || -> Option<Vec<PathBuf>> {
+        let conn = synced(root)?;
+        let mut out = if needle_lc.chars().count() >= 3 {
+            let phrase = format!("\"{}\"", needle_lc.replace('"', "\"\""));
+            paths(
+                &conn,
+                "SELECT n.path FROM docs JOIN notes n ON n.id = docs.rowid WHERE docs MATCH ?1 ORDER BY n.path",
+                &[&phrase],
+            )?
+        } else {
+            // ponytail: sotto i 3 caratteri il trigram non filtra, si leggono
+            // tutte le note in chiaro. Cresce col vault: solo se pesa davvero.
+            paths(&conn, "SELECT path FROM notes WHERE encrypted=0 ORDER BY path", &[])?
+        };
+        if include_encrypted {
+            out.extend(paths(&conn, "SELECT path FROM notes WHERE encrypted=1 ORDER BY path", &[])?);
+        }
+        Some(out)
+    };
+    from_index().unwrap_or_else(|| note_files(root))
+}
+
+type CachedTags = (Vec<(String, usize)>, Vec<PathBuf>);
+
+/// Conteggi dei tag delle note in chiaro, e i percorsi delle cifrate da
+/// leggere dal vivo. `None` se l'indice non è disponibile.
+pub(crate) fn cached_tags(root: &str) -> Option<CachedTags> {
+    let conn = synced(root)?;
+    let mut st = conn.prepare("SELECT tag, SUM(n) FROM tags GROUP BY tag").ok()?;
+    let tags = st
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize)))
+        .ok()?
+        .filter_map(Result::ok)
+        .collect();
+    let encrypted = paths(&conn, "SELECT path FROM notes WHERE encrypted=1", &[])?;
+    Some((tags, encrypted))
+}

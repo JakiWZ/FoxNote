@@ -45,8 +45,14 @@ pub fn watch_vault(
     });
 
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if res.is_ok() {
-            let _ = tx.send(());
+        // L'indice di ricerca vive in `.foxnote/`: scriverlo non è una modifica
+        // del vault, e avviare un'altra scansione ne scriverebbe ancora.
+        if let Ok(ev) = res {
+            let own = !ev.paths.is_empty()
+                && ev.paths.iter().all(|p| p.components().any(|c| c.as_os_str() == ".foxnote"));
+            if !own {
+                let _ = tx.send(());
+            }
         }
     })
     .map_err(|e| e.to_string())?;

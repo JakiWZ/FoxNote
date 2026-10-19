@@ -71,14 +71,11 @@ persistenti e tavolozza comandi (`⌘P`), build firmate per macOS, Linux e
 Windows, cifratura opzionale delle note (per singola nota, per cartella, con
 recupero parziale), blocco automatico del vault su inattività e su blur,
 benchmark delle scansioni con criterion, indicatore delle note cifrate
-nell'albero, terminale con tab multipli, integrazione Git opzionale.
+nell'albero, terminale con tab multipli, integrazione Git opzionale, indice di ricerca su disco (SQLite FTS5,
+ricostruibile: ricerca, tag e menzioni a ~25 ms su 10k note, da ~130 ms).
 
 Da fare:
 
-- **Indice di ricerca** in Rust: oggi ogni scansione (search, tags, graph)
-  rilegge tutto il vault. A 10k note le scansioni costano ~130 ms ciascuna
-  (vedi `cargo bench --bench vault`). Un indice su disco cambierebbe l'ordine
-  di grandezza.
 - **Firma dell'updater**: oggi l'updater è verificato da minisign ma le chiavi
   di firma vivono come segreto della CI. Documentare il flusso di ripristino
   in caso di chiave persa.
