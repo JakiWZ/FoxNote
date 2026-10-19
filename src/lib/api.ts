@@ -116,6 +116,51 @@ export const listEncryptedNotes = (root: string) =>
   invoke<string[]>("list_encrypted_notes", { root });
 export const collectTags = (root: string) =>
   invoke<[string, number][]>("collect_tags", { root });
+// ---- Database (file .base): righe, colonne tipizzate, modifica delle celle ----
+export type BaseColumnType =
+  | "text"
+  | "number"
+  | "date"
+  | "checkbox"
+  | "select"
+  | "multi_select"
+  | "relation";
+export interface BaseColumn {
+  /** `file.name`, `file.folder`, oppure il nome della proprietà. */
+  key: string;
+  label: string;
+  type: BaseColumnType;
+  options: string[];
+  /** Tipo dichiarato nel `.base`: solo allora la cella si modifica. */
+  declared: boolean;
+}
+export interface BaseRow {
+  path: string;
+  name: string;
+  folder: string;
+  values: Record<string, unknown>;
+}
+export interface BaseResult {
+  name: string;
+  columns: BaseColumn[];
+  rows: BaseRow[];
+  sort: { key: string; desc: boolean } | null;
+  /** Cartella (relativa al vault) dove nasce una riga nuova, se il `.base` la dichiara. */
+  new_folder: string | null;
+}
+export const listBases = (root: string) => invoke<string[]>("list_bases", { root });
+/** Senza `basePath`: tutte le note, con le proprietà che hanno. */
+export const queryBase = (root: string, basePath: string | null) =>
+  invoke<BaseResult>("query_base", { root, basePath });
+/** `null` o testo vuoto tolgono la proprietà dal frontmatter. */
+export const setProperty = (root: string, path: string, key: string, value: unknown) =>
+  invoke<void>("set_property", { root, path, key, value });
+export const saveBaseSort = (
+  root: string,
+  basePath: string,
+  key: string | null,
+  desc: boolean
+) => invoke<void>("save_base_sort", { root, basePath, key, desc });
 export const savePastedImage = (
   root: string,
   dir: string,

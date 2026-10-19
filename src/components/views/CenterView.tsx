@@ -30,7 +30,6 @@ interface Props {
   // Base / Kanban
   mdFiles: [string, string][];
   vault: string;
-  readNote: (path: string) => Promise<string>;
   activeTab: { path: string; name: string; content: string } | null;
   openFile: (path: string) => void | Promise<void>;
   setCenter: (v: CenterViewKind) => void;
@@ -52,7 +51,7 @@ export default function CenterView(props: Props) {
   const {
     center, graph, graphMode, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas, mdFiles, vault,
-    readNote, activeTab, openFile, setCenter, updateContent, writeFile, notify,
+    activeTab, openFile, setCenter, updateContent, writeFile, notify,
     dark,
   } = props;
 
@@ -141,7 +140,6 @@ export default function CenterView(props: Props) {
             <Bases
               noteNames={mdFiles}
               vault={vault}
-              readNote={readNote}
               onOpenNote={openFile}
             />
           </div>

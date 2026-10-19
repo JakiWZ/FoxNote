@@ -789,7 +789,6 @@ export default function App() {
         saveCanvas={saveCanvas}
         mdFiles={mdFiles}
         vault={vault}
-        readNote={readFile}
         tabs={tabs}
         activePath={activePath}
         activeTab={activeTab}

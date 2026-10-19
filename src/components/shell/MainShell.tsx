@@ -73,7 +73,6 @@ export interface MainShellProps {
   saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<void>;
   mdFiles: [string, string][];
   vault: string;
-  readNote: (path: string) => Promise<string>;
   // Tabs / editor
   tabs: Tab[];
   activePath: string | null;
@@ -132,7 +131,7 @@ export default function MainShell(props: MainShellProps) {
     onHome, vaults, onSwitchVault, onOpenPalette,
     center, graph, graphMode, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas,
-    mdFiles, vault, readNote,
+    mdFiles, vault,
     tabs, activePath, activeTab, pinned, canGoBack, canGoForward,
     setActivePath, setPinned, closeTab, onNavBack, onNavForward, openFile,
     mode, setMode, editorRef, toolbarMenu, setToolbarMenu, setCenter,
@@ -211,7 +210,6 @@ export default function MainShell(props: MainShellProps) {
               saveCanvas={saveCanvas}
               mdFiles={mdFiles}
               vault={vault}
-              readNote={readNote}
               activeTab={activeTab}
               openFile={openFile}
               setCenter={setCenter}

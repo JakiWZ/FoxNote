@@ -1148,6 +1148,35 @@ body {
 .base-table tbody tr:hover { background: var(--bg-hover); }
 .base-name { display: flex; align-items: center; gap: 6px; font-weight: 500; }
 .base-folder { color: var(--text-muted); }
+.base-error {
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--danger, #e5484d);
+  border-bottom: 1px solid var(--border);
+}
+.base-cell-input {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 2px 4px;
+  color: var(--text);
+  font: inherit;
+  min-width: 70px;
+}
+.base-cell-input:hover, .base-cell-input:focus { border-color: var(--border); background: var(--bg); }
+.base-chips { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.base-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: var(--bg-hover);
+  font-size: 12px;
+}
+.base-chip-x { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0 1px; }
+.base-chip-x:hover { color: var(--accent); }
+.base-chip-add { min-width: 0; }
 .base-empty-hint { padding: 24px; color: var(--text-muted); font-size: 13px; }
 .base-empty-hint pre {
   margin-top: 10px;
