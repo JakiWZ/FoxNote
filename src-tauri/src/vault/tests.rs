@@ -832,6 +832,24 @@ fn short_queries_and_quotes_still_match() {
     assert_eq!(hits(&root, "è"), Vec::<String>::new());
 }
 
+/// Quante note l'indice trova per `word`, interrogando FTS5 e non i byte del file.
+fn indexed_matches(dir: &Path, word: &str) -> i64 {
+    let db = rusqlite::Connection::open(dir.join(".foxnote/index.db")).unwrap();
+    db.query_row("SELECT count(*) FROM docs WHERE docs MATCH ?1", [format!("\"{word}\"")], |r| r.get(0))
+        .unwrap()
+}
+
+/// Righe di tag che l'indice tiene per la nota il cui percorso finisce per `name`.
+fn indexed_tag_rows(dir: &Path, name: &str) -> i64 {
+    let db = rusqlite::Connection::open(dir.join(".foxnote/index.db")).unwrap();
+    db.query_row(
+        "SELECT count(*) FROM tags t JOIN notes n ON n.id = t.note_id WHERE n.path LIKE ?1",
+        [format!("%{name}")],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
 #[test]
 fn the_index_never_stores_encrypted_notes_and_ignores_itself() {
     let dir = tempdir("index_no_secrets");
@@ -842,13 +860,12 @@ fn the_index_never_stores_encrypted_notes_and_ignores_itself() {
     // Sbloccata la nota si trova (lettura dal vivo), ma l'indice non la contiene.
     assert_eq!(search_vault_keyed(&root, "segretissimo", &test_keys()).unwrap().len(), 1);
     collect_tags_keyed(&root, &test_keys()).unwrap();
-    let db = fs::read(dir.join(".foxnote/index.db")).unwrap();
-    for secret in ["segretissimo", "riservato"] {
-        assert!(
-            !db.windows(secret.len()).any(|w| w == secret.as_bytes()),
-            "{secret} è finito nell'indice"
-        );
-    }
+    // FTS5 salva trigrammi, non il testo: i byte del file non dicono niente.
+    // Si interroga l'indice, con un controllo positivo sulla nota in chiaro
+    // che prova che la query saprebbe trovare qualcosa.
+    assert_eq!(indexed_matches(&dir, "segretissimo"), 0, "il testo cifrato è nell'indice");
+    assert_eq!(indexed_matches(&dir, "chiaro"), 1, "la nota in chiaro non è nell'indice");
+    assert_eq!(indexed_tag_rows(&dir, "segreta.md"), 0, "i tag cifrati sono nell'indice");
     // La cartella dell'indice non compare nell'albero né nelle ricerche, e si
     // ignora da sola per git.
     assert!(list_dir(root.clone()).unwrap().iter().all(|n| n.name != ".foxnote"));
@@ -874,4 +891,25 @@ fn tag_counts_come_from_the_index_and_follow_changes() {
     assert_eq!(t, [("uno".to_string(), 2), ("due".to_string(), 1)]);
     fs::write(dir.join("a.md"), "#tre e basta\n").unwrap();
     assert_eq!(collect_tags_keyed(&root, &no_keys()).unwrap(), [("tre".to_string(), 1)]);
+}
+
+#[test]
+fn a_note_that_becomes_encrypted_leaves_the_index() {
+    // Il caso visto nell'app: una nota in chiaro finisce nell'indice, poi la
+    // si cifra. La ricerca successiva deve toglierla, non lasciarla trovabile.
+    let dir = tempdir("index_becomes_encrypted");
+    fs::write(dir.join("a.md"), "dentro c'è parolasegreta e #riservato\n").unwrap();
+    let root = dir.to_string_lossy().to_string();
+    assert_eq!(hits(&root, "parolasegreta"), ["a.md"]);
+    assert_eq!(indexed_matches(&dir, "parolasegreta"), 1);
+
+    write_encrypted(&dir.join("a.md"), "dentro c'è parolasegreta e #riservato\n");
+    assert!(hits(&root, "parolasegreta").is_empty(), "bloccata, la nota cifrata si trova");
+    assert_eq!(indexed_matches(&dir, "parolasegreta"), 0, "il testo è rimasto nell'indice");
+    assert_eq!(indexed_tag_rows(&dir, "a.md"), 0);
+    let db = rusqlite::Connection::open(dir.join(".foxnote/index.db")).unwrap();
+    let encrypted: i64 = db
+        .query_row("SELECT encrypted FROM notes WHERE path LIKE '%a.md'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(encrypted, 1);
 }
