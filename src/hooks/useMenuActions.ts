@@ -12,6 +12,7 @@ import {
   deletePath,
   renameNote,
   renameFile,
+  type RenameResult,
 } from "../lib/api";
 
 export interface MenuNode {
@@ -37,7 +38,7 @@ export interface MenuOpsDeps {
   createFile: (path: string) => Promise<void>;
   createFolder: (path: string) => Promise<void>;
   toggleStar: (path: string) => void;
-  renamePath: (root: string, from: string, to: string) => Promise<void>;
+  renamePath: (root: string, from: string, to: string) => Promise<RenameResult>;
 }
 
 export function useMenuActions(deps: MenuOpsDeps) {
@@ -46,6 +47,21 @@ export function useMenuActions(deps: MenuOpsDeps) {
     vault, refreshTree, notify, askInput, askConfirm, closeTab, openFile,
     createFile, createFolder, toggleStar, renamePath,
   } = deps;
+
+  // Bug fix: link rewrite failures during a rename used to be discarded
+  // silently on the Rust side. Surface them so the user knows some links may
+  // now point to the old, nonexistent name.
+  const warnIfLinksUnresolved = (result: RenameResult) => {
+    if (result.unresolved_links.length > 0) {
+      notify(
+        `Rinominato, ma ${result.unresolved_links.length} nota/e non è stato possibile aggiornare (link probabilmente rotti).`
+      );
+    } else if (result.skipped_locked_notes > 0) {
+      notify(
+        `Rinominato. ${result.skipped_locked_notes} nota/e cifrata/e è rimasta bloccata e non è stato possibile controllare se linkava questa nota: sblocca il vault e verifica.`
+      );
+    }
+  };
 
   const ensureExt = (name: string) =>
     `${name.trim().replace(/\.[^./\\]+$/, "")}.md`;
@@ -81,7 +97,8 @@ export function useMenuActions(deps: MenuOpsDeps) {
         if (node.is_dir) {
           const name = await askInput("Rinomina cartella:", cur);
           if (name && name !== cur) {
-            await renamePath(vault, node.path, `${dir}/${name.trim()}`);
+            const result = await renamePath(vault, node.path, `${dir}/${name.trim()}`);
+            warnIfLinksUnresolved(result);
             closeTab(node.path);
             await refreshTree(vault);
           }
@@ -92,10 +109,11 @@ export function useMenuActions(deps: MenuOpsDeps) {
             curStem
           );
           if (name && name !== curStem) {
-            const newPath = await renameNote(vault, node.path, name.trim());
+            const result = await renameNote(vault, node.path, name.trim());
             closeTab(node.path);
             await refreshTree(vault);
-            openFile(newPath);
+            openFile(result.path);
+            warnIfLinksUnresolved(result);
           }
         } else {
           const name = await askInput(
@@ -103,8 +121,9 @@ export function useMenuActions(deps: MenuOpsDeps) {
             cur
           );
           if (name && name !== cur) {
-            await renameFile(vault, node.path, name.trim());
+            const result = await renameFile(vault, node.path, name.trim());
             await refreshTree(vault);
+            warnIfLinksUnresolved(result);
           }
         }
       } else if (action === "crypt" && node.is_dir) {

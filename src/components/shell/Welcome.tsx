@@ -1,6 +1,8 @@
+import { useState, useEffect } from "react";
 import Icon from "./Icon";
 import { DEFAULT_SETTINGS, type Hotkeys, type Settings } from "../../lib/settings";
 import type { RecentVault } from "../../lib/vaults";
+import { APP_VERSION, fetchAppVersion } from "../../lib/version";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
@@ -55,6 +57,93 @@ function ShortcutsList({ settings = DEFAULT_SETTINGS }: { settings?: Settings })
   );
 }
 
+// Vista "Crea vault locale", modellata 1:1 su quella di Obsidian: nome del
+// vault, posizione (scelta con il picker nativo di cartella tramite
+// "Sfoglia"), poi "Crea". Sostituisce l'intero pannello di destra, non è un
+// modale — esattamente come in Obsidian si naviga dentro la stessa vista.
+function CreateVaultView({
+  onBack,
+  onBrowseLocation,
+  onCreateVaultAt,
+}: {
+  onBack: () => void;
+  onBrowseLocation: () => Promise<string | null>;
+  onCreateVaultAt: (parentDir: string, name: string) => Promise<string | null>;
+}) {
+  const [name, setName] = useState("");
+  const [location, setLocation] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const handleBrowse = async () => {
+    const dir = await onBrowseLocation();
+    if (dir) setLocation(dir);
+  };
+
+  const handleCreate = async () => {
+    if (!name.trim() || !location || busy) return;
+    setBusy(true);
+    setError(null);
+    const err = await onCreateVaultAt(location, name);
+    setBusy(false);
+    if (err) setError(err);
+  };
+
+  return (
+    <main className="vault-main vault-create">
+      <div className="vault-create-header">
+        <button className="vault-back" onClick={onBack}>
+          <Icon name="arrowLeft" size={14} />
+          <span>Indietro</span>
+        </button>
+      </div>
+      <h1 className="vault-create-title">Crea vault locale</h1>
+
+      <section className="settings-card vault-actions">
+        <div className="setting-row">
+          <div className="setting-info">
+            <div className="setting-title">Nome vault</div>
+            <div className="setting-hint">Scegliere un nome per il vault.</div>
+          </div>
+          <div className="setting-control">
+            <input
+              type="text"
+              placeholder="Nome vault"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoFocus
+            />
+          </div>
+        </div>
+
+        <div className="setting-row">
+          <div className="setting-info">
+            <div className="setting-title">Posizione</div>
+            <div className="setting-hint">
+              {location ?? "Scegliere una posizione per il nuovo vault."}
+            </div>
+          </div>
+          <div className="setting-control">
+            <button className="btn-secondary" onClick={handleBrowse}>
+              Sfoglia
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {error && <p className="vault-create-error">{error}</p>}
+
+      <button
+        className="btn-primary vault-create-submit"
+        disabled={!name.trim() || !location || busy}
+        onClick={handleCreate}
+      >
+        Crea
+      </button>
+    </main>
+  );
+}
+
 // Startup vault picker, modelled on Obsidian's: recent vaults on the left,
 // actions on the right. A vault is just a folder; nothing is written into it.
 export default function Welcome({
@@ -62,7 +151,8 @@ export default function Welcome({
   missing,
   autoOpen,
   onOpenVault,
-  onCreateVault,
+  onBrowseLocation,
+  onCreateVaultAt,
   onPickVault,
   onForgetVault,
   onToggleAutoOpen,
@@ -72,11 +162,26 @@ export default function Welcome({
   missing: string | null;
   autoOpen: boolean;
   onOpenVault: () => void;
-  onCreateVault: () => void;
+  onBrowseLocation: () => Promise<string | null>;
+  onCreateVaultAt: (parentDir: string, name: string) => Promise<string | null>;
   onPickVault: (path: string) => void;
   onForgetVault: (path: string) => void;
   onToggleAutoOpen: (v: boolean) => void;
 }) {
+  const [view, setView] = useState<"list" | "create">("list");
+  // In Tauri this updates to the version baked into tauri.conf.json; in
+  // tests/dev it stays at the build-time APP_VERSION constant.
+  const [version, setVersion] = useState(APP_VERSION);
+  useEffect(() => {
+    let cancelled = false;
+    fetchAppVersion().then((v) => {
+      if (!cancelled && v) setVersion(v);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <div className="vault-picker">
       <aside className="vault-list">
@@ -106,58 +211,70 @@ export default function Welcome({
         )}
       </aside>
 
-      <main className="vault-main">
-        <div className="vault-brand">
-          <div style={{ color: "var(--accent)" }}>
-            <Icon name="fox" size={64} />
-          </div>
-          <h1>FoxNote</h1>
-        </div>
-
-        <section className="settings-card vault-actions">
-          <div className="setting-row">
-            <div className="setting-info">
-              <div className="setting-title">Crea nuovo vault</div>
-              <div className="setting-hint">Crea una cartella nuova per le tue note.</div>
+      {view === "create" ? (
+        <CreateVaultView
+          onBack={() => setView("list")}
+          onBrowseLocation={onBrowseLocation}
+          onCreateVaultAt={onCreateVaultAt}
+        />
+      ) : (
+        <main className="vault-main">
+          <div className="vault-brand">
+            <div style={{ color: "var(--accent)" }}>
+              <Icon name="fox" size={64} />
             </div>
-            <div className="setting-control">
-              <button className="btn-primary" onClick={onCreateVault}>
-                Crea
-              </button>
-            </div>
+            <h1>FoxNote</h1>
           </div>
 
-          <div className="setting-row">
-            <div className="setting-info">
-              <div className="setting-title">Apri cartella come vault</div>
-              <div className="setting-hint">
-                Scegli una cartella di file Markdown già esistente.
+          <section className="settings-card vault-actions">
+            <div className="setting-row">
+              <div className="setting-info">
+                <div className="setting-title">Crea nuovo vault</div>
+                <div className="setting-hint">Crea una cartella nuova per le tue note.</div>
+              </div>
+              <div className="setting-control">
+                <button className="btn-primary" onClick={() => setView("create")}>
+                  Crea
+                </button>
               </div>
             </div>
-            <div className="setting-control">
-              <button className="btn-secondary" onClick={onOpenVault}>
-                Apri
-              </button>
-            </div>
-          </div>
 
-          <div className="setting-row">
-            <div className="setting-info">
-              <div className="setting-title">Apri automaticamente l'ultimo vault</div>
-              <div className="setting-hint">
-                All'avvio salta questa schermata e riapre l'ultimo vault usato.
+            <div className="setting-row">
+              <div className="setting-info">
+                <div className="setting-title">Apri cartella come vault</div>
+                <div className="setting-hint">
+                  Scegli una cartella di file Markdown già esistente.
+                </div>
+              </div>
+              <div className="setting-control">
+                <button className="btn-secondary" onClick={onOpenVault}>
+                  Apri
+                </button>
               </div>
             </div>
-            <div className="setting-control">
-              <input
-                type="checkbox"
-                checked={autoOpen}
-                onChange={(e) => onToggleAutoOpen(e.target.checked)}
-              />
+
+            <div className="setting-row">
+              <div className="setting-info">
+                <div className="setting-title">Apri automaticamente l'ultimo vault</div>
+                <div className="setting-hint">
+                  All'avvio salta questa schermata e riapre l'ultimo vault usato.
+                </div>
+              </div>
+              <div className="setting-control">
+                <input
+                  type="checkbox"
+                  checked={autoOpen}
+                  onChange={(e) => onToggleAutoOpen(e.target.checked)}
+                />
+              </div>
             </div>
-          </div>
-        </section>
-      </main>
+          </section>
+        </main>
+      )}
+
+      <div className="vault-version" title="Versione di FoxNote">
+        v{version}
+      </div>
     </div>
   );
 }

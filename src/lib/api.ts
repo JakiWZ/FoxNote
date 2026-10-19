@@ -75,12 +75,20 @@ export const createFile = (root: string, path: string) =>
   invoke<void>("create_file", { root, path });
 export const createFolder = (root: string, path: string) =>
   invoke<void>("create_folder", { root, path });
+export interface RenameResult {
+  path: string;
+  /** Notes whose link rewrite was attempted but failed. */
+  unresolved_links: string[];
+  /** Encrypted notes skipped entirely because the vault was locked — they
+   * may still reference the old name and were never checked. */
+  skipped_locked_notes: number;
+}
 export const renamePath = (root: string, from: string, to: string) =>
-  invoke<void>("rename_path", { root, from, to });
+  invoke<RenameResult>("rename_path", { root, from, to });
 export const renameNote = (root: string, from: string, newName: string) =>
-  invoke<string>("rename_note", { root, from, newName });
+  invoke<RenameResult>("rename_note", { root, from, newName });
 export const renameFile = (root: string, from: string, newName: string) =>
-  invoke<string>("rename_file", { root, from, newName });
+  invoke<RenameResult>("rename_file", { root, from, newName });
 export const movePath = (root: string, from: string, toDir: string) =>
   invoke<string>("move_path", { root, from, toDir });
 

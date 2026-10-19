@@ -19,6 +19,8 @@ interface Props {
   onWikiClick: (name: string) => void;
   onTagClick: (tag: string) => void;
   onToggleTask: (index: number) => void;
+  /** Whether the UI is in dark mode; drives the Mermaid diagram theme. */
+  dark?: boolean;
 }
 
 const CALLOUT_ICON: Record<string, string> = {
@@ -38,6 +40,10 @@ marked.use(
     },
   })
 );
+// Module-level init is just a sane default; Preview re-initialises Mermaid
+// whenever the dark prop changes so diagrams match the UI theme. (Bug fix:
+// previously this was hardcoded to "dark" and never reconfigured, so every
+// diagram rendered with the dark palette even in light mode.)
 mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "strict" });
 
 function extractMath(src: string, store: string[]): string {
@@ -262,8 +268,19 @@ function fillEmbed(box: HTMLElement, nonce: string) {
 }
 
 export default function Preview({
-  content, vault, knownNotes, resolveNote, onWikiClick, onTagClick, onToggleTask,
+  content, vault, knownNotes, resolveNote, onWikiClick, onTagClick, onToggleTask, dark = true,
 }: Props) {
+  // Keep Mermaid's theme in sync with the UI. Re-running initialize is the
+  // supported way to switch theme at runtime; it takes effect on the next
+  // render pass. (Bug fix: theme was hardcoded to "dark" once at module load.)
+  useEffect(() => {
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: dark ? "dark" : "default",
+      securityLevel: "strict",
+    });
+  }, [dark]);
+
   // Unguessable marker for placeholders this component emitted, so markup that
   // merely looks like an embed cannot get an iframe built for it.
   const nonce = useMemo(() => {
@@ -334,10 +351,17 @@ export default function Preview({
         return `<h${lvl} id="h-${slug}">${inner}</h${lvl}>`;
       });
 
-      // Interactive task checkboxes.
+      // Interactive task checkboxes. Bug fix: previously every checkbox in the
+      // rendered HTML was numbered, so a hand-written <input type="checkbox">
+      // (or one appearing before the task list) offset the indices and clicks
+      // toggled the wrong item. Now we only number GFM task-list checkboxes,
+      // which marked marks with the `disabled` attribute; plain checkboxes are
+      // left untouched and consume no index.
       let taskIdx = 0;
-      raw = raw.replace(/<input([^>]*?)type="checkbox"([^>]*?)>/g, (_m, a, b) => {
-        const checked = /checked/.test(a + b) ? " checked" : "";
+      raw = raw.replace(/<input([^>]*?)type="checkbox"([^>]*?)>/g, (m, a, b) => {
+        const attrs = a + b;
+        if (!/\bdisabled/.test(attrs)) return m;
+        const checked = /checked/.test(attrs) ? " checked" : "";
         return `<input type="checkbox" class="task-cb" data-task="${taskIdx++}"${checked}>`;
       });
 

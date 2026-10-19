@@ -67,15 +67,30 @@ function TermInstance({
 
     const onData = term.onData((data) => terminalWrite(id, data));
 
+    // Refit whenever the terminal's box changes — not only on window resize.
+    // Bug fix: previously the only listener was window.resize, so dragging the
+    // panel resizer, collapsing a sidebar, or resizing the sidepanels never
+    // reached the PTY and the shell kept redrawing at the old cols/rows. The
+    // no-op guard avoids flooding IPC when nothing actually changed (e.g.
+    // ResizeObserver's initial callback).
     const onResize = () => {
+      const prevCols = term.cols;
+      const prevRows = term.rows;
       fit.fit();
-      terminalResize(id, term.cols, term.rows);
+      if (term.cols !== prevCols || term.rows !== prevRows) {
+        terminalResize(id, term.cols, term.rows);
+      }
     };
     window.addEventListener("resize", onResize);
+    const ro = hostRef.current
+      ? new ResizeObserver(() => onResize())
+      : null;
+    ro?.observe(hostRef.current!);
 
     return () => {
       disposed = true;
       window.removeEventListener("resize", onResize);
+      ro?.disconnect();
       onData.dispose();
       unlistenOut?.();
       unlistenExit?.();
@@ -127,6 +142,12 @@ export default function TerminalPanel({
     setTabs((ts) => {
       const next = ts.filter((t) => t.id !== id);
       if (next.length === 0) {
+        // The tab stays mounted (component unmount happens later, whenever
+        // the parent actually hides/unmounts the panel) but its PTY process
+        // must die now, right when the user closes it — otherwise a closing
+        // animation or a panel the parent keeps around leaves an orphaned
+        // shell running for that whole window (bug fix).
+        terminalClose(id);
         onHide();
         return ts; // panel is being hidden; keep until unmount
       }

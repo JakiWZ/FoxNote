@@ -35,6 +35,13 @@ interface OpenOptions {
   onDraftFound?: (path: string) => Promise<boolean>;
   /** Notify the user of a non-fatal error. */
   notify: (msg: string) => void;
+  /**
+   * Paths of notes encrypted at rest. Crash-recovery drafts for these must
+   * never be written to localStorage: it would persist the decrypted
+   * plaintext outside the vault's own encrypted file, defeating the point of
+   * encrypting the note in the first place (bug fix).
+   */
+  encrypted?: Set<string>;
 }
 
 export function useTabs(
@@ -52,10 +59,32 @@ export function useTabs(
   const writeFile = (path: string, content: string) =>
     apiWriteFile(vaultRef.current ?? "", path, content);
 
+  // One-time cleanup: purge any plaintext draft left over from before this
+  // fix for a note that's actually encrypted (bug fix — see OpenOptions.encrypted).
+  useEffect(() => {
+    if (!opts.encrypted) return;
+    for (const path of opts.encrypted) {
+      try {
+        localStorage.removeItem(draftKey(path));
+      } catch {
+        /* best-effort */
+      }
+    }
+  }, [opts.encrypted]);
+
   // History of opened notes (back/forward navigation).
   const historyRef = useRef<string[]>([]);
   const histIdxRef = useRef(-1);
   const [, setHistVer] = useState(0);
+
+  // In-flight openFile promises keyed by path, to deduplicate concurrent
+  // opens of the same note (see openFile).
+  const openInflight = useRef<Map<string, Promise<{ kind: "note" | "error" | "needs-unlock" }>>>(new Map());
+
+  // Mirror of `tabs` readable from callbacks that mustn't depend on every
+  // keystroke (otherwise they'd be recreated constantly and bust memos).
+  const tabsRef = useRef<Tab[]>([]);
+  tabsRef.current = tabs;
 
   const pushHistory = useCallback((path: string) => {
     if (historyRef.current[histIdxRef.current] === path) return;
@@ -74,89 +103,115 @@ export function useTabs(
       // Only .md notes are handled here; canvas and other extensions are
       // dispatched by the caller (App.tsx).
       if (!fromHistory) pushHistory(path);
+      // Bug fix: concurrent openFile() calls for the same path (e.g. vault
+      // restore fires N opens in parallel) used to create duplicate tabs,
+      // because the `existing` check below ran before any await resolved.
+      // Deduplicate by memoising the in-flight promise per path.
+      const inflight = openInflight.current.get(path);
+      if (inflight) return inflight;
       const existing = tabs.find((t) => t.path === path);
       if (existing) {
         setActivePath(path);
         return { kind: "note" as const };
       }
-      let content: string;
-      let recuperata = false;
-      try {
-        content = await readFile(path);
-      } catch (e) {
-        opts.notify(String(e));
-        const cifrata = await cryptoNoteEncrypted(path).catch(() => false);
-        if (!cifrata) return { kind: "error" as const };
-        // Locked vault: ask for the password, do not attempt recovery.
-        const stato = vaultRef.current
-          ? await cryptoStatus(vaultRef.current).catch(() => null)
-          : null;
-        if (!stato?.unlocked) {
-          return { kind: "needs-unlock" as const };
-        }
-        // Unlocked but unreadable: the note is corrupted. Partial recovery is
-        // an explicit choice: it returns text with holes and must not silently
-        // replace the full one.
-        if (!opts.onCorrupted) return { kind: "error" as const };
-        const ok = await opts.onCorrupted(path);
-        if (!ok || !vaultRef.current) return { kind: "error" as const };
+      const promise = (async () => {
+        let content: string;
+        let recuperata = false;
         try {
-          content = await cryptoRecoverNote(vaultRef.current, path);
-          recuperata = true;
-        } catch (e2) {
-          opts.notify(`Recupero non riuscito: ${String(e2)}`);
-          return { kind: "error" as const };
-        }
-      }
-      const name = path.split("/").pop()!.replace(/\.md$/, "");
-      let finalContent = content;
-      let dirty = false;
-      try {
-        const draft = localStorage.getItem(draftKey(path));
-        if (draft != null && draft !== content) {
-          if (opts.onDraftFound) {
-            const restore = await opts.onDraftFound(path);
-            if (restore) {
-              finalContent = draft;
-              dirty = true;
-            } else {
-              localStorage.removeItem(draftKey(path));
-            }
+          content = await readFile(path);
+        } catch (e) {
+          opts.notify(String(e));
+          const cifrata = await cryptoNoteEncrypted(path).catch(() => false);
+          if (!cifrata) return { kind: "error" as const };
+          // Locked vault: ask for the password, do not attempt recovery.
+          const stato = vaultRef.current
+            ? await cryptoStatus(vaultRef.current).catch(() => null)
+            : null;
+          if (!stato?.unlocked) {
+            return { kind: "needs-unlock" as const };
+          }
+          // Unlocked but unreadable: the note is corrupted. Partial recovery is
+          // an explicit choice: it returns text with holes and must not silently
+          // replace the full one.
+          if (!opts.onCorrupted) return { kind: "error" as const };
+          const ok = await opts.onCorrupted(path);
+          if (!ok || !vaultRef.current) return { kind: "error" as const };
+          try {
+            content = await cryptoRecoverNote(vaultRef.current, path);
+            recuperata = true;
+          } catch (e2) {
+            opts.notify(`Recupero non riuscito: ${String(e2)}`);
+            return { kind: "error" as const };
           }
         }
-      } catch {
-        /* ignore corrupted/unavailable storage */
+        const name = path.split("/").pop()!.replace(/\.md$/, "");
+        let finalContent = content;
+        let dirty = false;
+        try {
+          const draft = localStorage.getItem(draftKey(path));
+          if (draft != null && draft !== content) {
+            if (opts.onDraftFound) {
+              const restore = await opts.onDraftFound(path);
+              if (restore) {
+                finalContent = draft;
+                dirty = true;
+              } else {
+                localStorage.removeItem(draftKey(path));
+              }
+            }
+          }
+        } catch {
+          /* ignore corrupted/unavailable storage */
+        }
+        // Re-check synchronously: another open for the same path may have
+        // completed while we were awaiting.
+        setTabs((ts) => {
+          if (ts.some((t) => t.path === path)) return ts;
+          return [...ts, { path, name, content: finalContent, dirty, recovered: recuperata }];
+        });
+        setActivePath(path);
+        return { kind: "note" as const };
+      })();
+      openInflight.current.set(path, promise);
+      try {
+        return await promise;
+      } finally {
+        openInflight.current.delete(path);
       }
-      setTabs((ts) => [
-        ...ts,
-        { path, name, content: finalContent, dirty, recovered: recuperata },
-      ]);
-      setActivePath(path);
-      return { kind: "note" as const };
     },
     [tabs, pushHistory, opts]
   );
 
   const closeTab = useCallback((path: string) => {
-    setTabs((ts) => {
-      const next = ts.filter((t) => t.path !== path);
-      setActivePath((cur) =>
-        cur === path ? (next.length ? next[next.length - 1].path : null) : cur
-      );
-      return next;
-    });
-  }, []);
+    // Bug fix: setActivePath was previously queued from inside the setTabs
+    // updater — an impure updater that React may run twice in concurrent mode,
+    // picking the wrong active path. Compute the next active path from the
+    // closure `tabs` and call the two setStates separately. Also drop any
+    // crash-recovery draft left for this path so reopening the note doesn't
+    // prompt "restore unsaved draft?" for a tab the user closed deliberately.
+    const remaining = tabs.filter((t) => t.path !== path);
+    setTabs(remaining);
+    setActivePath((cur) =>
+      cur === path ? (remaining.length ? remaining[remaining.length - 1].path : null) : cur
+    );
+    try {
+      localStorage.removeItem(draftKey(path));
+    } catch {
+      /* best-effort */
+    }
+  }, [tabs]);
 
   const updateContent = useCallback((path: string, content: string) => {
     setTabs((ts) =>
       ts.map((t) => (t.path === path ? { ...t, content, dirty: true } : t))
     );
+    if (opts.encrypted?.has(path)) return;
     try {
       localStorage.setItem(draftKey(path), content);
     } catch {
       /* storage full/unavailable — crash recovery is best-effort */
     }
-  }, []);
+  }, [opts.encrypted]);
 
   const saveTab = useCallback(
     async (path?: string) => {
@@ -227,15 +282,14 @@ export function useTabs(
 
   const updateRight = useCallback((content: string) => {
     setRightTab((r) => (r ? { ...r, content, dirty: true } : r));
-    if (rightTab) {
+    if (rightTab && !opts.encrypted?.has(rightTab.path)) {
       try {
         localStorage.setItem(draftKey(rightTab.path), content);
       } catch {
         /* best-effort */
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rightTab]);
+  }, [rightTab, opts.encrypted]);
 
   const navBack = useCallback(() => {
     if (histIdxRef.current > 0) {
@@ -264,6 +318,62 @@ export function useTabs(
     setHistVer((v) => v + 1);
   }, []);
 
+  /**
+   * Reconcile a tab with its file on disk after the watcher reports a change.
+   * Returns:
+   *  - "no-change"      — disk matches the in-memory tab, nothing to do
+   *  - "clean-reloaded" — tab was clean; silently replaced with the new content
+   *  - "dirty"          — tab has unsaved edits AND the file differs; the
+   *                       caller must ask the user what to do (see forceReload)
+   *  - "gone"           — the file no longer exists on disk
+   *  - "absent"         — no open tab for this path
+   *
+   * This is the fix for the silent-overwrite data-loss path: previously a git
+   * pull / external edit changed the file, the watcher bumped refreshKey, but
+   * nothing reloaded the editor — so the next autosave clobbered the new
+   * content with the stale in-memory copy.
+   */
+  const reloadFromDisk = useCallback(
+    async (
+      path: string
+    ): Promise<"no-change" | "clean-reloaded" | "dirty" | "gone" | "absent"> => {
+      const tab = tabsRef.current.find((t) => t.path === path);
+      if (!tab) return "absent";
+      let disk: string;
+      try {
+        disk = await readFile(path);
+      } catch {
+        return "gone";
+      }
+      if (disk === tab.content) return "no-change";
+      if (tab.dirty) return "dirty";
+      setTabs((ts) =>
+        ts.map((t) => (t.path === path ? { ...t, content: disk } : t))
+      );
+      return "clean-reloaded";
+    },
+    []
+  );
+
+  /** Overwrite the in-memory tab with disk content, discarding local edits.
+   *  Used after the user confirms on a "dirty" external change. */
+  const forceReload = useCallback(async (path: string) => {
+    let disk: string;
+    try {
+      disk = await readFile(path);
+    } catch {
+      return;
+    }
+    setTabs((ts) =>
+      ts.map((t) => (t.path === path ? { ...t, content: disk, dirty: false } : t))
+    );
+    try {
+      localStorage.removeItem(draftKey(path));
+    } catch {
+      /* best-effort */
+    }
+  }, []);
+
   return {
     tabs,
     setTabs,
@@ -286,5 +396,7 @@ export function useTabs(
     navBack,
     navForward,
     reset,
+    reloadFromDisk,
+    forceReload,
   };
 }

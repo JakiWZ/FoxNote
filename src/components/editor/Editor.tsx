@@ -8,6 +8,7 @@ import { languages } from "@codemirror/language-data";
 import { syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { livePreview } from "./livePreview";
+import { wikilinkField } from "./wikilinkDecorations";
 import { wikilinkComplete } from "./wikilinkComplete";
 import { slashComplete, slashAddToOptions } from "./slashComplete";
 import { savePastedImage } from "../../lib/api";
@@ -27,6 +28,13 @@ interface Props {
   wrap?: boolean;
   /** From settings: show the line-number gutter. */
   lineNumbers?: boolean;
+  /**
+   * Follow a `[[wikilink]]` the user ⌘/Ctrl+clicked. If absent, wikilinks are
+   * styled but not navigable.
+   */
+  onWikiClick?: (name: string) => void;
+  /** Existing note names (lower-case); drives the `.missing` tint on links. */
+  getKnownNotes?: () => Set<string>;
 }
 
 export interface EditorHandle {
@@ -120,6 +128,8 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
     onNotify,
     wrap = true,
     lineNumbers: showLineNumbers = false,
+    onWikiClick,
+    getKnownNotes,
   },
   ref,
 ) {
@@ -128,6 +138,8 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
   const getNamesRef = useRef(getNoteNames);
+  const onWikiClickRef = useRef(onWikiClick);
+  const getKnownNotesRef = useRef(getKnownNotes);
   const vaultRef = useRef(vault);
   const pathRef = useRef(path);
   const onNotifyRef = useRef(onNotify);
@@ -137,6 +149,8 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
   vaultRef.current = vault;
   pathRef.current = path;
   onNotifyRef.current = onNotify;
+  onWikiClickRef.current = onWikiClick;
+  getKnownNotesRef.current = getKnownNotes;
 
   useImperativeHandle(ref, () => ({
     wrapSelection: (before, after = before) => {
@@ -159,6 +173,13 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
 
   useEffect(() => {
     if (!hostRef.current) return;
+
+    // Bug fix: the paste handler below kicks off an async save+dispatch. If
+    // the user switches note while that is in flight, the cleanup destroys the
+    // view and the late dispatch would throw — surfacing a spurious "Errore
+    // nell'incollare l'immagine" toast for what is really a stale callback.
+    // This flag lets the resolved promise bail out cleanly.
+    let destroyed = false;
 
     const saveKeymap = keymap.of([
       {
@@ -186,7 +207,35 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       EditorView.updateListener.of((u) => {
         if (u.docChanged) onChangeRef.current(u.state.doc.toString());
       }),
+      // Inline `[[wikilink]]` styling + a data-wiki attribute the click handler
+      // below reads to navigate on ⌘/Ctrl+click. Active in every mode.
+      wikilinkField(() => getKnownNotesRef.current?.() ?? new Set<string>()),
       EditorView.domEventHandlers({
+        // Obsidian live-preview behaviour:
+        //  - Click on a wikilink that is on the SAME line as the editor cursor:
+        //    the line is in "raw" editing mode, so a plain click must place the
+        //    cursor (to edit the link text); ⌘/Ctrl+click opens the note.
+        //  - Click on a wikilink on ANY other line: the link is rendered, so a
+        //    plain click opens the note directly.
+        // We listen on mousedown (not click) because CodeMirror moves the cursor
+        // on mousedown — by the time `click` fired, the selection would already
+        // be on the clicked line and the same-line rule could never match.
+        mousedown(event, view) {
+          const el = event.target as HTMLElement | null;
+          const wiki = el?.closest(".cm-wikilink") as HTMLElement | null;
+          if (!wiki) return false;
+          const name = wiki.getAttribute("data-wiki");
+          if (!name) return false;
+          const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+          if (pos == null) return false;
+          const sameLine =
+            view.state.doc.lineAt(pos).number ===
+            view.state.doc.lineAt(view.state.selection.main.head).number;
+          if (sameLine && !(event.metaKey || event.ctrlKey)) return false;
+          event.preventDefault();
+          onWikiClickRef.current?.(name);
+          return true;
+        },
         paste(event, view) {
           const items = event.clipboardData?.items;
           if (!items) return false;
@@ -202,13 +251,17 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
             .arrayBuffer()
             .then((buf) => savePastedImage(root, dir, ext, bufferToBase64(buf)))
             .then((filename) => {
+              if (destroyed) return;
               const from = view.state.selection.main.from;
               view.dispatch({
                 changes: { from, insert: `![](${filename})` },
                 selection: { anchor: from + `![](${filename})`.length },
               });
             })
-            .catch((e) => onNotifyRef.current?.(`Errore nell'incollare l'immagine: ${String(e)}`));
+            .catch((e) => {
+              if (destroyed) return;
+              onNotifyRef.current?.(`Errore nell'incollare l'immagine: ${String(e)}`);
+            });
           return true;
         },
       }),
@@ -225,6 +278,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
     viewRef.current = view;
 
     return () => {
+      destroyed = true;
       view.destroy();
       viewRef.current = null;
     };
@@ -242,7 +296,6 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
         changes: { from: 0, to: current.length, insert: content },
       });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [content]);
 
   return (

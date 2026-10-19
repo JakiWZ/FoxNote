@@ -63,7 +63,9 @@ export default function TrashModal({
               <div className="trash-row" key={it.name}>
                 <span className="trash-name">
                   <Icon name={it.is_dir ? "folder" : "file"} size={14} />
-                  {it.name}
+                  {/* Le voci in collisione sono "_dupN/nome": mostra solo il
+                      nome reale, l'identificatore completo resta nel key/azioni. */}
+                  {it.name.includes("/") ? it.name.split("/").pop() : it.name}
                 </span>
                 <span className="trash-actions">
                   <button className="btn-secondary" onClick={() => doRestore(it.name)}>

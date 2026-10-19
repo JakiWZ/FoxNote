@@ -53,12 +53,12 @@ export interface MainShellProps {
   setShowTrash: (v: boolean) => void;
   setShowSettings: (v: boolean) => void;
   setShowHelp: (v: boolean) => void;
-  // Home button (ActivityBar left, fondo) + vault switcher
+  // Home button (ActivityBar left, fondo)
   onHome: () => void;
+  // Status bar (in fondo alla finestra)
   vaults: RecentVault[];
   onSwitchVault: (path: string) => void;
-  onCreateVault: () => void;
-  onOpenVault: () => void;
+  onOpenPalette: () => void;
   // Center
   center: CenterViewKind;
   graph: { nodes: GraphNode[]; links: GraphLink[] };
@@ -129,7 +129,7 @@ export default function MainShell(props: MainShellProps) {
     layout, applyLayout, panelHostProps,
     sidebarW, setSidebarW, rightSidebarW, setRightSidebarW,
     dark, toggleTheme, setShowTerminal, setShowTrash, setShowSettings, setShowHelp,
-    onHome, vaults, onSwitchVault, onCreateVault, onOpenVault,
+    onHome, vaults, onSwitchVault, onOpenPalette,
     center, graph, graphMode, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas,
     mdFiles, vault, readNote,
@@ -153,16 +153,6 @@ export default function MainShell(props: MainShellProps) {
           extras={
             <>
               <div className="spacer" />
-              {/* Vault switcher: nascosto se c'è un solo vault recente. */}
-              {vaults.length > 1 && (
-                <VaultSwitcher
-                  current={vault}
-                  vaults={vaults}
-                  onSwitch={onSwitchVault}
-                  onCreateVault={onCreateVault}
-                  onOpenVault={onOpenVault}
-                />
-              )}
               <button title="Cambia tema" onClick={toggleTheme}>
                 <Icon name={dark ? "sun" : "moon"} />
               </button>
@@ -333,6 +323,26 @@ export default function MainShell(props: MainShellProps) {
           onToggle={(id) => applyLayout(togglePanel(layout, id))}
           onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
         />
+      </div>
+      <div className="statusbar">
+        <VaultSwitcher current={vault} vaults={vaults} onSwitch={onSwitchVault} onManage={onHome} />
+        <span>{mdFiles.length} note</span>
+        {activeTab && (
+          <span>
+            {activeTab.content.length} caratteri ·{" "}
+            {activeTab.content.split(/\s+/).filter(Boolean).length} parole
+          </span>
+        )}
+        <span className="spacer" style={{ flex: 1 }} />
+        <span className="clickable statusitem" onClick={onOpenPalette}>
+          <Icon name="command" size={12} /> Apri nota
+        </span>
+        <span
+          className="clickable statusitem"
+          onClick={() => setShowTerminal((v) => !v)}
+        >
+          <Icon name="terminal" size={12} /> Terminale
+        </span>
       </div>
     </div>
   );

@@ -74,16 +74,17 @@ export function lastVault(): RecentVault | null {
 
 /**
  * Decide se riaprire l'ultimo vault al boot (o dopo un Cmd+R che ricarica la
- * webview). È volutamente permissiva: qualsiasi vault esistente va riaperto,
- * perché l'utente si aspetta di riprendere dove era rimasto. Il flag
- * `autoOpenLastVault` delle impostazioni riguarda solo la primissima apertura
- * dopo l'installazione (quando la lista dei vault recenti è vuota).
+ * webview): solo se `autoOpen` è attivo e l'ultimo vault esiste ancora.
+ * Con `autoOpen` disattivato si va sempre alla Home, anche se un vault
+ * recente c'è — è una scelta esplicita dell'utente, non solo il
+ * comportamento della primissima apertura dopo l'installazione.
  */
 export function shouldReopenVault(
   last: RecentVault | null,
-  exists: boolean
+  exists: boolean,
+  autoOpen: boolean
 ): boolean {
-  return last !== null && exists;
+  return autoOpen && last !== null && exists;
 }
 
 // ---- Creazione nuovo vault ----
@@ -96,11 +97,26 @@ export const BENVENUTO_CONTENT =
  * Compone il path di un nuovo vault: padre + nome. Estratto come funzione
  * perché creaVault in App.tsx è asincrona e legata a Tauri, ma la composizione
  * del path è pura e vale la pena testarla da sola.
+ *
+ * Bug fix: validation now rejects the same names the backend refuses
+ * (`..`, `.`, control characters, path separators) up front, so the user gets
+ * a clear Italian message in the form instead of a cryptic Rust traversal
+ * error after the dialog has already closed.
  */
 export function composeVaultPath(parent: string, name: string): string {
   const trimmed = name.trim();
   if (!trimmed) throw new Error("Il nome del vault non può essere vuoto");
-  if (trimmed.includes("/") || trimmed.includes("\\"))
+  if (trimmed.includes("/") || trimmed.includes("\\")) {
     throw new Error("Il nome del vault non può contenere separatori di percorso");
+  }
+  if (trimmed === "." || trimmed === "..") {
+    throw new Error("Il nome del vault non è valido");
+  }
+  // Reject anything that resolves outside the parent once joined, and control
+  // characters that have no business in a folder name.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f]/.test(trimmed)) {
+    throw new Error("Il nome del vault contiene caratteri non validi");
+  }
   return `${parent}/${trimmed}`;
 }

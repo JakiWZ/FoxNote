@@ -14,7 +14,8 @@ const props = {
   missing: null,
   autoOpen: false,
   onOpenVault: () => {},
-  onCreateVault: () => {},
+  onBrowseLocation: async () => null,
+  onCreateVaultAt: async () => null,
   onPickVault: () => {},
   onForgetVault: () => {},
   onToggleAutoOpen: () => {},
@@ -59,6 +60,85 @@ describe("Welcome — selettore dei vault", () => {
     render(<Welcome {...props} />);
     const box = screen.getByRole("checkbox") as HTMLInputElement;
     expect(box.checked).toBe(false);
+  });
+
+  it("mostra la versione dell'app in basso a destra", () => {
+    const { container } = render(<Welcome {...props} />);
+    const badge = container.querySelector(".vault-version");
+    expect(badge).toBeTruthy();
+    // The build-time APP_VERSION is injected by Vite; in tests it falls back
+    // to the constant, which always starts with "v".
+    expect(badge!.textContent?.startsWith("v")).toBe(true);
+  });
+});
+
+describe("Welcome — Crea vault locale", () => {
+  it("click su 'Crea' apre la vista dedicata (nome + posizione)", () => {
+    render(<Welcome {...props} />);
+    fireEvent.click(screen.getByText("Crea"));
+    expect(screen.getByText("Crea vault locale")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Nome vault")).toBeTruthy();
+    expect(screen.getByText("Sfoglia")).toBeTruthy();
+  });
+
+  it("'Indietro' torna alla lista dei vault", () => {
+    render(<Welcome {...props} />);
+    fireEvent.click(screen.getByText("Crea"));
+    fireEvent.click(screen.getByText("Indietro"));
+    expect(screen.queryByText("Crea vault locale")).toBeNull();
+    expect(screen.getByText("cartella senza nome 3")).toBeTruthy();
+  });
+
+  it("il bottone di submit è disabilitato finché mancano nome o posizione", () => {
+    render(<Welcome {...props} />);
+    fireEvent.click(screen.getByText("Crea"));
+    const submit = screen.getByRole("button", { name: "Crea" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+
+    fireEvent.change(screen.getByPlaceholderText("Nome vault"), {
+      target: { value: "Nuovo" },
+    });
+    expect(submit.disabled).toBe(true);
+  });
+
+  it("'Sfoglia' imposta la posizione e la mostra al posto dell'hint", async () => {
+    const onBrowseLocation = vi.fn().mockResolvedValue("/Users/user/Documents");
+    render(<Welcome {...props} onBrowseLocation={onBrowseLocation} />);
+    fireEvent.click(screen.getByText("Crea"));
+    fireEvent.click(screen.getByText("Sfoglia"));
+    expect(await screen.findByText("/Users/user/Documents")).toBeTruthy();
+  });
+
+  it("'Crea' chiama onCreateVaultAt con posizione e nome", async () => {
+    const onBrowseLocation = vi.fn().mockResolvedValue("/Users/user/Documents");
+    const onCreateVaultAt = vi.fn().mockResolvedValue(null);
+    render(
+      <Welcome {...props} onBrowseLocation={onBrowseLocation} onCreateVaultAt={onCreateVaultAt} />
+    );
+    fireEvent.click(screen.getByText("Crea"));
+    fireEvent.click(screen.getByText("Sfoglia"));
+    await screen.findByText("/Users/user/Documents");
+    fireEvent.change(screen.getByPlaceholderText("Nome vault"), {
+      target: { value: "Nuovo vault" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Crea" }));
+    expect(onCreateVaultAt).toHaveBeenCalledWith("/Users/user/Documents", "Nuovo vault");
+  });
+
+  it("mostra l'errore inline se la creazione fallisce", async () => {
+    const onBrowseLocation = vi.fn().mockResolvedValue("/Users/user/Documents");
+    const onCreateVaultAt = vi.fn().mockResolvedValue("Errore nella creazione del vault: boom");
+    render(
+      <Welcome {...props} onBrowseLocation={onBrowseLocation} onCreateVaultAt={onCreateVaultAt} />
+    );
+    fireEvent.click(screen.getByText("Crea"));
+    fireEvent.click(screen.getByText("Sfoglia"));
+    await screen.findByText("/Users/user/Documents");
+    fireEvent.change(screen.getByPlaceholderText("Nome vault"), {
+      target: { value: "Nuovo vault" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Crea" }));
+    expect(await screen.findByText(/errore nella creazione del vault/i)).toBeTruthy();
   });
 });
 

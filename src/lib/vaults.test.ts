@@ -99,31 +99,29 @@ describe("resilience", () => {
   });
 });
 
-describe("shouldReopenVault (bug #1 — reload butta fuori)", () => {
-  // Il comportamento atteso dopo un Cmd+R: si riprende dal vault aperto,
-  // non si torna al welcome screen. La decisione è "esiste l'ultimo vault?",
-  // non "l'utente ha flaggato autoOpenLastVault?".
+describe("shouldReopenVault", () => {
+  // Lo switch "Apri automaticamente l'ultimo vault" controlla ogni avvio
+  // (e ogni Cmd+R che ricarica la webview), non solo la primissima
+  // apertura: spuntato -> riapre sempre l'ultimo vault; non spuntato ->
+  // va sempre alla Home, anche se un vault recente esiste ed è valido.
   const last = { path: "/Users/me/Note", name: "Note", openedAt: 1 };
 
-  it("returns true when there is a last vault and the folder still exists", () => {
-    expect(shouldReopenVault(last, true)).toBe(true);
+  it("returns true when autoOpen is on, there is a last vault, and the folder still exists", () => {
+    expect(shouldReopenVault(last, true, true)).toBe(true);
   });
 
-  it("returns false when the folder is gone (moved/deleted)", () => {
-    expect(shouldReopenVault(last, false)).toBe(false);
+  it("returns false when autoOpen is off, even if the vault exists", () => {
+    expect(shouldReopenVault(last, true, false)).toBe(false);
+  });
+
+  it("returns false when the folder is gone (moved/deleted), even with autoOpen on", () => {
+    expect(shouldReopenVault(last, false, true)).toBe(false);
   });
 
   it("returns false when there is no last vault at all (fresh install)", () => {
-    expect(shouldReopenVault(null, true)).toBe(false);
-    expect(shouldReopenVault(null, false)).toBe(false);
-  });
-
-  it("ignores autoOpenLastVault — once a vault exists, it always reopens", () => {
-    // La regola precedente era: `last && autoOpenLastVault && exists`.
-    // La nuova: `last && exists`. Il flag non entra più in questa decisione.
-    // Questo test è una assertion forte sul comportamento nuovo: se qualcuno
-    // rimette autoOpenLastVault nel controllo di boot, va rosso.
-    expect(shouldReopenVault(last, true)).toBe(true);
+    expect(shouldReopenVault(null, true, true)).toBe(false);
+    expect(shouldReopenVault(null, false, true)).toBe(false);
+    expect(shouldReopenVault(null, true, false)).toBe(false);
   });
 });
 
@@ -145,5 +143,21 @@ describe("composeVaultPath (bug #2 — crea invece di selezionare)", () => {
     expect(() => composeVaultPath("/Users/me", "../evil")).toThrow();
     expect(() => composeVaultPath("/Users/me", "sub/dir")).toThrow();
     expect(() => composeVaultPath("/Users/me", "win\\dir")).toThrow();
+  });
+
+  it("refuses . and .. as names (would resolve outside the parent)", () => {
+    expect(() => composeVaultPath("/Users/me", ".")).toThrow();
+    expect(() => composeVaultPath("/Users/me", "..")).toThrow();
+  });
+
+  it("refuses control characters", () => {
+    expect(() => composeVaultPath("/Users/me", "evil\u0000name")).toThrow();
+    expect(() => composeVaultPath("/Users/me", "evil\u001fname")).toThrow();
+  });
+
+  it("accepts ordinary names with dots inside", () => {
+    expect(composeVaultPath("/Users/me", "my.vault.name")).toBe(
+      "/Users/me/my.vault.name"
+    );
   });
 });

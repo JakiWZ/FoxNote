@@ -9,11 +9,9 @@ import UnlockPanel from "../crypto/UnlockPanel";
 import TrashModal from "./TrashModal";
 import ContextMenu from "./ContextMenu";
 import { EmbedDialog, InputDialog, ToastBox } from "./Dialogs";
-import Icon from "./Icon";
 import type { MenuState } from "../../hooks/useMenuActions";
 import type { Settings } from "../../lib/settings";
 import type { EditorHandle } from "../editor/Editor";
-import type { Tab } from "../../hooks/useTabs";
 import { HelpPanel } from "./Welcome";
 
 interface DialogState {
@@ -24,10 +22,6 @@ interface DialogState {
 
 interface Props {
   // Status bar
-  mdFilesLength: number;
-  activeTab: Tab | null;
-  onOpenPalette: () => void;
-  onToggleTerminal: () => void;
   // Command palette
   palette: boolean;
   paletteCmd: boolean;
@@ -82,7 +76,6 @@ interface Props {
 
 export default function AppModals(props: Props) {
   const {
-    mdFilesLength, activeTab, onOpenPalette, onToggleTerminal,
     palette, paletteCmd, commands, recent, onPaletteClose, onPickFile, paletteFiles,
     templatePicker, templateFiles, onTemplatePick, onTemplateClose,
     showTrash, onTrashClose, onTrashChanged,
@@ -98,27 +91,6 @@ export default function AppModals(props: Props) {
 
   return (
     <>
-      {/* Status bar */}
-      <div className="statusbar">
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "var(--accent)" }}>
-          <Icon name="fox" size={13} /> FoxNote
-        </span>
-        <span>{mdFilesLength} note</span>
-        {activeTab && (
-          <span>
-            {activeTab.content.length} caratteri ·{" "}
-            {activeTab.content.split(/\s+/).filter(Boolean).length} parole
-          </span>
-        )}
-        <span className="spacer" style={{ flex: 1 }} />
-        <span className="clickable statusitem" onClick={onOpenPalette}>
-          <Icon name="command" size={12} /> Apri nota
-        </span>
-        <span className="clickable statusitem" onClick={onToggleTerminal}>
-          <Icon name="terminal" size={12} /> Terminale
-        </span>
-      </div>
-
       {/* Command palette */}
       {palette && (
         <CommandPalette

@@ -1,87 +1,51 @@
-// VaultSwitcher: popover per cambiare vault tra quelli recenti, ispirato a
-// quello di Obsidian. Click sul pulsante (icona cartella-aperta) → popover
-// con header, lista dei vault (nome + path), e in fondo due azioni: crea un
-// nuovo vault o apri una cartella esistente come vault.
-//
-// Nascosto del tutto quando c'è un solo vault recente: in quel caso non c'è
-// nulla da switchare.
-//
-// Il popover è posizionato via JS (position: fixed) calcolando le coordinate
-// dal bottone al click, e si riposiziona se uscirebbe dal viewport: questo
-// evita i casi in cui position: absolute fa uscire il menu dallo schermo.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+// VaultSwitcher: pill nella status bar (in basso a sinistra) che mostra il
+// vault corrente, ispirata a quella di Obsidian. Click → menu verso l'alto
+// con la lista dei vault recenti e, in fondo, "Gestisci vault..." che porta
+// alla schermata Home (che già fa da gestore vault: apri/crea/dimentica).
+import { useEffect, useRef, useState } from "react";
 import Icon from "../shell/Icon";
+import { dirExists } from "../../lib/api";
 import type { RecentVault } from "../../lib/vaults";
 
 interface Props {
   current: string;
   vaults: RecentVault[];
   onSwitch: (path: string) => void;
-  onCreateVault: () => void;
-  onOpenVault: () => void;
+  onManage: () => void;
 }
 
-interface Pos {
-  top: number;
-  left: number;
-  /** "right" apre il popover a destra del bottone, "left" a sinistra. */
-  side: "right" | "left";
-  /** Allineamento verticale per far corrispondere un lato del popover al bottone. */
-  align: "top" | "bottom";
-}
-
-const POPOVER_WIDTH = 280;
-const POPOVER_MAX_HEIGHT = 400;
-const GAP = 6;
-const VIEWPORT_MARGIN = 8;
-
-export default function VaultSwitcher({
-  current,
-  vaults,
-  onSwitch,
-  onCreateVault,
-  onOpenVault,
-}: Props) {
+export default function VaultSwitcher({ current, vaults, onSwitch, onManage }: Props) {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<Pos>({ top: 0, left: 0, side: "right", align: "top" });
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLDivElement>(null);
+  // Path dei vault recenti che non esistono più su disco (spostati, cancellati,
+  // unità esterna scollegata). Controllato solo all'apertura del menu, non ad
+  // ogni render: prima non c'era nessun avviso preventivo, l'utente scopriva
+  // il vault morto solo dopo averci cliccato e aver visto fallire l'apertura
+  // (bug fix).
+  const [missing, setMissing] = useState<Set<string>>(new Set());
 
-  // Calcola la posizione del popover quando si apre. Va in useLayoutEffect
-  // perché serve la dimensione reale del popover prima del paint, così non
-  // c'è flickering.
-  useLayoutEffect(() => {
-    if (!open || !btnRef.current || !menuRef.current) return;
-    const btn = btnRef.current.getBoundingClientRect();
-    const menu = menuRef.current.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-
-    // Lato orizzontale: preferisco destra (lato del bottone), ma se il popover
-    // non ci sta, lo mando a sinistra del bottone.
-    let side: "right" | "left" = "right";
-    let left = btn.right + GAP;
-    if (left + POPOVER_WIDTH > vw - VIEWPORT_MARGIN) {
-      side = "left";
-      left = btn.left - POPOVER_WIDTH - GAP;
-    }
-    // Se nemmeno a sinistra ci sta (finestra strettissima), lo attacco al
-    // bordo del viewport con il margine.
-    if (left < VIEWPORT_MARGIN) left = VIEWPORT_MARGIN;
-
-    // Allineamento verticale: di default allineo il top del popover al top
-    // del bottone. Se esce in basso, lo allineo dal basso.
-    let align: "top" | "bottom" = "top";
-    let top = btn.top;
-    if (top + menu.height > vh - VIEWPORT_MARGIN) {
-      align = "bottom";
-      top = btn.bottom - menu.height;
-    }
-    if (top < VIEWPORT_MARGIN) top = VIEWPORT_MARGIN;
-
-    setPos({ top, left, side, align });
-  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    (async () => {
+      const checks = await Promise.all(
+        vaults.map(async (v) => {
+          try {
+            return [v.path, await dirExists(v.path)] as const;
+          } catch {
+            // IPC unavailable/failed: assume it exists rather than flashing
+            // a false "missing" state.
+            return [v.path, true] as const;
+          }
+        })
+      );
+      if (cancelled) return;
+      setMissing(new Set(checks.filter(([, exists]) => !exists).map(([p]) => p)));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, vaults]);
 
   // Chiusura: click fuori o Escape.
   useEffect(() => {
@@ -105,101 +69,61 @@ export default function VaultSwitcher({
   return (
     <div className="vault-switcher" ref={ref}>
       <button
-        ref={btnRef}
+        className="vault-switcher-trigger clickable statusitem"
         title={`Vault corrente: ${currentName} — click per cambiare`}
-        className={open ? "active" : ""}
         onClick={() => setOpen((v) => !v)}
       >
-        <Icon name="folderOpen" />
+        <Icon name="folder" size={12} />
+        <span>{currentName}</span>
       </button>
       {open && (
-        <div
-          ref={menuRef}
-          className={
-            "vault-menu" +
-            (pos.side === "left" ? " vault-menu-left" : " vault-menu-right") +
-            (pos.align === "bottom" ? " vault-menu-align-bottom" : "")
-          }
-          style={{
-            position: "fixed",
-            top: pos.top,
-            left: pos.left,
-            width: POPOVER_WIDTH,
-            maxHeight: POPOVER_MAX_HEIGHT,
-          }}
-          role="dialog"
-          aria-label="Cambia vault"
-        >
-          {/* Freccia di collegamento al bottone */}
-          <span
-            className={
-              "vault-menu-arrow " +
-              (pos.side === "left"
-                ? pos.align === "bottom"
-                  ? "arrow-right-bottom"
-                  : "arrow-right-top"
-                : pos.align === "bottom"
-                  ? "arrow-left-bottom"
-                  : "arrow-left-top")
-            }
-            aria-hidden="true"
-          />
-          <div className="vault-menu-header">
-            <span>Cambia vault</span>
-            <button
-              className="vault-menu-close"
-              title="Chiudi"
-              onClick={() => setOpen(false)}
-            >
-              <Icon name="x" size={14} />
-            </button>
-          </div>
+        <div className="vault-menu" role="dialog" aria-label="Cambia vault">
           <div className="vault-menu-list">
             {vaults.length === 0 ? (
               <div className="vault-menu-empty">Nessun vault recente</div>
             ) : (
-              vaults.map((v) => (
-                <button
-                  key={v.path}
-                  className={"vault-menu-item" + (v.path === current ? " current" : "")}
-                  onClick={() => {
-                    setOpen(false);
-                    if (v.path !== current) onSwitch(v.path);
-                  }}
-                  title={v.path}
-                >
-                  <Icon name="folder" size={14} />
-                  <span className="vault-item-text">
-                    <span className="vault-item-name">{v.name}</span>
-                    <span className="vault-item-path">{v.path}</span>
-                  </span>
-                  {v.path === current && (
-                    <span className="dot" aria-hidden="true" />
-                  )}
-                </button>
-              ))
+              vaults.map((v) => {
+                const isMissing = missing.has(v.path);
+                return (
+                  <button
+                    key={v.path}
+                    className={
+                      "vault-menu-item" +
+                      (v.path === current ? " current" : "") +
+                      (isMissing ? " missing" : "")
+                    }
+                    onClick={() => {
+                      setOpen(false);
+                      if (v.path !== current) onSwitch(v.path);
+                    }}
+                    title={isMissing ? `${v.path} (non trovato)` : v.path}
+                  >
+                    <Icon name="folder" size={14} />
+                    <span className="vault-item-text">
+                      <span className="vault-item-name">
+                        {v.name}
+                        {isMissing && " (non trovato)"}
+                      </span>
+                      <span className="vault-item-path">{v.path}</span>
+                    </span>
+                    {v.path === current && <span className="dot" aria-hidden="true" />}
+                  </button>
+                );
+              })
             )}
           </div>
           <div className="vault-menu-footer">
             <button
-              className="vault-menu-action"
+              className="vault-menu-item"
               onClick={() => {
                 setOpen(false);
-                onCreateVault();
-              }}
-            >
-              <Icon name="plus" size={14} />
-              <span>Crea nuovo vault</span>
-            </button>
-            <button
-              className="vault-menu-action"
-              onClick={() => {
-                setOpen(false);
-                onOpenVault();
+                onManage();
               }}
             >
               <Icon name="folderOpen" size={14} />
-              <span>Apri cartella come vault</span>
+              <span className="vault-item-text">
+                <span className="vault-item-name">Gestisci vault...</span>
+              </span>
             </button>
           </div>
         </div>

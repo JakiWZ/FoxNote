@@ -53,7 +53,7 @@ function serialize(preamble: string, cols: Column[]): string {
 
 export default function Kanban({ content, onChange }: Props) {
   const parsed = useMemo(() => parse(content), [content]);
-  const [preamble] = useState(parsed.preamble);
+  const [preamble, setPreamble] = useState(parsed.preamble);
   const [cols, setCols] = useState<Column[]>(parsed.cols);
   const [drag, setDrag] = useState<{ col: number; card: number } | null>(null);
   const dragRef = useRef<{ col: number; card: number } | null>(null);
@@ -70,6 +70,23 @@ export default function Kanban({ content, onChange }: Props) {
     onChange(serialize(preamble, cols));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cols]);
+
+  // Sync incoming `content` into local state. Bug fix: previously the board
+  // was captured once on mount, so external edits (git pull, another editor)
+  // or reopening the same note left the user editing a stale board. The guard
+  // compares the parsed payload against the current local state, so our own
+  // onChange echo (which round-trips through serialize to the same value) does
+  // not trigger a redundant overwrite — only genuine external changes do.
+  useEffect(() => {
+    const incoming = JSON.stringify(parsed);
+    const current = JSON.stringify({ preamble, cols });
+    if (incoming === current) return;
+    setPreamble(parsed.preamble);
+    setCols(parsed.cols);
+    // Suppress the redundant "first edit" save that this sync would schedule.
+    first.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [content]);
 
   const startDrag = (col: number, card: number, e: React.MouseEvent) => {
     if (e.button !== 0) return;

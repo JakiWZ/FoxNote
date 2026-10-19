@@ -140,8 +140,7 @@ export default function App() {
     vault,
     settings.autoLockMinutes,
     settings.autoLockOnBlur,
-    notify,
-    refreshKey
+    notify
   );
 
   // ---- Tabs (open notes, autosave, history) ----
@@ -167,8 +166,11 @@ export default function App() {
     navBack,
     navForward,
     reset: resetTabs,
+    reloadFromDisk,
+    forceReload,
   } = useTabs(vault, {
     notify,
+    encrypted,
     onCorrupted: async (path) => {
       void path;
       return askConfirm(
@@ -189,6 +191,30 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vault]);
 
+  // Reconcile the active note with disk whenever the watcher reports a vault
+  // change (external editor, git pull, sync tool, another FoxNote window).
+  // Without this, the in-memory tab would survive until the next autosave and
+  // then silently overwrite the external change — a real data-loss path.
+  useEffect(() => {
+    if (!vault || !activePath) return;
+    let cancelled = false;
+    (async () => {
+      const status = await reloadFromDisk(activePath);
+      if (cancelled) return;
+      if (status === "dirty") {
+        const ok = await askConfirm(
+          "La nota attiva è stata modificata esternamente (git pull, un altro editor, " +
+            "sincronizzazione…). Ricaricarla? Le modifiche locali non salvate andranno perse."
+        );
+        if (!cancelled && ok) await forceReload(activePath);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
+
   // ---- Git automation (auto-commit, idle commit, pull on startup) ----
   const { autoCommit: gitAutoCommit } = useGitAutomation(vault, settings, tabs, notify, () =>
     setGitRefresh((n) => n + 1)
@@ -201,23 +227,67 @@ export default function App() {
   const outline = useOutline(activeTab?.content);
 
   // ---- Helpers bound to the current vault ----
+  // Wrapped in useCallback so the `commands` memo (and useFileOps) have stable
+  // deps and don't capture stale closures (bug fix #18). They read the vault
+  // through vaultRef so they don't need vault in their deps.
   const vaultRef = useRef<string | null>(vault);
   vaultRef.current = vault;
-  const inVault = () => vaultRef.current ?? "";
-  const readFile = (path: string) =>
-    import("./lib/api").then((m) => m.readFile(inVault(), path));
-  const writeFile = (path: string, content: string) =>
-    apiWriteFile(inVault(), path, content);
-  const createFile = (path: string) => apiCreateFile(inVault(), path);
-  const createFolder = (path: string) => apiCreateFolder(inVault(), path);
+  const inVault = useCallback(() => vaultRef.current ?? "", []);
+  const readFile = useCallback(
+    (path: string) => import("./lib/api").then((m) => m.readFile(inVault(), path)),
+    [inVault]
+  );
+  const writeFile = useCallback(
+    (path: string, content: string) => apiWriteFile(inVault(), path, content),
+    [inVault]
+  );
+  const createFile = useCallback(
+    (path: string) => apiCreateFile(inVault(), path),
+    [inVault]
+  );
+  const createFolder = useCallback(
+    (path: string) => apiCreateFolder(inVault(), path),
+    [inVault]
+  );
 
-  // note name (lower-case) -> path, for wikilink resolution
-  const noteMap = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const [name, path] of mdFiles) m.set(name.toLowerCase(), path);
+  // note name (lower-case) -> every path with that name, for wikilink
+  // resolution. Kept as an array per name (not a single path) because two
+  // notes in different folders can share a name — collapsing them into one
+  // Map entry made the loser silently unreachable by [[link]], with whichever
+  // path the filesystem walk happened to see last winning at random (bug fix).
+  const noteIndex = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const [name, path] of mdFiles) {
+      const key = name.toLowerCase();
+      const arr = m.get(key);
+      if (arr) arr.push(path);
+      else m.set(key, [path]);
+    }
     return m;
   }, [mdFiles]);
-  const knownNotes = useMemo(() => new Set([...noteMap.keys()]), [noteMap]);
+  const knownNotes = useMemo(() => new Set([...noteIndex.keys()]), [noteIndex]);
+
+  // Resolve a [[link]]/embed name to a concrete path. When several notes
+  // share the name, prefer one in the same folder as the note doing the
+  // linking, then the shallowest path, then alphabetical — deterministic
+  // instead of arbitrary (bug fix, see noteIndex above).
+  const resolveNotePath = useCallback(
+    (name: string, fromPath: string | null): string | undefined => {
+      const candidates = noteIndex.get(name.toLowerCase().replace(/\.md$/, ""));
+      if (!candidates || candidates.length === 0) return undefined;
+      if (candidates.length === 1) return candidates[0];
+      const dirOf = (p: string) => p.slice(0, p.lastIndexOf("/"));
+      if (fromPath) {
+        const sameDir = candidates.find((c) => dirOf(c) === dirOf(fromPath));
+        if (sameDir) return sameDir;
+      }
+      return [...candidates].sort((a, b) => {
+        const depthDiff = a.split("/").length - b.split("/").length;
+        return depthDiff !== 0 ? depthDiff : a.localeCompare(b);
+      })[0];
+    },
+    [noteIndex]
+  );
 
   // Ref filled below by useVaultTabs, once openFile exists. switchToVault and
   // onHome need to save the tabs of the vault being left, but they're defined
@@ -244,14 +314,14 @@ export default function App() {
     [setNeedsUnlock]
   );
 
-  const openVault = async () => {
+  const openVault = useCallback(async () => {
     const selected = await open({
       directory: true,
       multiple: false,
       title: "Apri cartella come vault",
     });
     if (typeof selected === "string") switchToVault(selected);
-  };
+  }, [switchToVault]);
 
   const pickVault = useCallback(
     async (path: string) => {
@@ -261,47 +331,56 @@ export default function App() {
     [switchToVault]
   );
 
-  const createVault = async () => {
-    // Two steps: Tauri's dialog has no "create new folder" mode, only an
-    // existing-folder picker. So we ask the user where (parent) then what
-    // (name), and create the directory ourselves.
-    const padre = await open({
+  // Tauri's dialog ha solo un picker di cartella esistente, non un "crea
+  // nuova cartella": la vista "Crea vault locale" in Welcome usa questi due
+  // passi separati (Sfoglia → posizione, poi nome + Crea) invece del
+  // prompt nativo che c'era prima.
+  const browseVaultLocation = async (): Promise<string | null> => {
+    const dir = await open({
       directory: true,
       multiple: false,
-      title: "Scegli la cartella che conterrà il nuovo vault",
+      title: "Scegli la posizione del nuovo vault",
     });
-    if (typeof padre !== "string") return;
-    const nome = await askInput("Nome del nuovo vault:");
-    if (!nome) return;
+    return typeof dir === "string" ? dir : null;
+  };
+
+  // Ritorna un messaggio di errore (o null se ok): la schermata di
+  // benvenuto non ha il toast montato (App.tsx la renderizza da sola,
+  // senza AppModals, finché non c'è un vault aperto), quindi l'errore va
+  // mostrato inline nel form invece che con `notify`.
+  const createVaultAt = async (parentDir: string, name: string): Promise<string | null> => {
     let path: string;
     try {
-      path = composeVaultPath(padre, nome);
+      path = composeVaultPath(parentDir, name);
     } catch (e) {
-      notify(`Nome non valido: ${String(e)}`);
-      return;
+      return `Nome non valido: ${String(e)}`;
     }
     try {
-      await createFolder(path);
+      // Non il `createFolder` scoped sul vault corrente (qui non c'è ancora
+      // nessun vault aperto, quindi il suo `root` sarebbe "" e il controllo
+      // "resta dentro il vault" nel backend fallirebbe sempre con ENOENT
+      // provando a canonicalizzare una stringa vuota). `parentDir` invece
+      // esiste già per davvero (scelto con "Sfoglia"), quindi va bene come
+      // root per il controllo.
+      await apiCreateFolder(parentDir, path);
       await apiWriteFile(path, `${path}/Benvenuto.md`, BENVENUTO_CONTENT);
       switchToVault(path);
+      return null;
     } catch (e) {
-      notify(`Errore nella creazione del vault: ${String(e)}`);
+      return `Errore nella creazione del vault: ${String(e)}`;
     }
   };
 
-  // On launch: reopen the last vault if its folder still exists.
-  // This runs after every webview reload (Cmd+R) too: the in-memory React
-  // state is wiped, but the last vault path is in localStorage, so we can
-  // pick up where the user left off instead of throwing them back to the
-  // welcome screen.
-  // `autoOpenLastVault` controls only the *first* launch after install (when
-  // there is no recent vault yet): once a vault has been opened, it always
-  // reopens if available.
+  // On launch: reopen the last vault if `autoOpenLastVault` is on and its
+  // folder still exists. This runs after every webview reload (Cmd+R) too:
+  // the in-memory React state is wiped, but the last vault path is in
+  // localStorage. With the setting off, every launch (and reload) goes to
+  // the welcome screen instead — that's the point of the toggle.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const last = lastVault();
-      if (shouldReopenVault(last, await dirExists(last?.path ?? ""))) {
+      if (shouldReopenVault(last, await dirExists(last?.path ?? ""), settings.autoOpenLastVault)) {
         if (!cancelled) switchToVault(last!.path);
       }
       if (!cancelled) setBootstrapped(true);
@@ -313,20 +392,35 @@ export default function App() {
   }, []);
 
   // ---- Open a note (md or canvas) by path ----
+  // In-flight canvas opens keyed by path, to deduplicate concurrent opens
+  // (bug fix: two rapid opens of different canvases used to race their
+  // readFile/setCanvasData/setCenter calls, leaving path-A paired with
+  // data-B). The same problem for markdown tabs is handled inside useTabs.
+  const canvasInflight = useRef<Map<string, Promise<void>>>(new Map());
   const openFile = useCallback(
     async (path: string, fromHistory = false) => {
       if (path.endsWith(".canvas")) {
-        const raw = await readFile(path).catch(() => "");
-        let data: CanvasData = { nodes: [], edges: [] };
+        const existing = canvasInflight.current.get(path);
+        if (existing) return existing;
+        const promise = (async () => {
+          const raw = await readFile(path).catch(() => "");
+          let data: CanvasData = { nodes: [], edges: [] };
+          try {
+            const p = JSON.parse(raw);
+            data = { nodes: p.nodes ?? [], edges: p.edges ?? [] };
+          } catch {
+            /* new / empty canvas */
+          }
+          setCanvasPath(path);
+          setCanvasData(data);
+          setCenter("canvas");
+        })();
+        canvasInflight.current.set(path, promise);
         try {
-          const p = JSON.parse(raw);
-          data = { nodes: p.nodes ?? [], edges: p.edges ?? [] };
-        } catch {
-          /* new / empty canvas */
+          await promise;
+        } finally {
+          canvasInflight.current.delete(path);
         }
-        setCanvasPath(path);
-        setCanvasData(data);
-        setCenter("canvas");
         return;
       }
       setCenter("editor");
@@ -334,7 +428,7 @@ export default function App() {
       const res = await openTab(path, fromHistory);
       if (res.kind === "needs-unlock") setNeedsUnlock(true);
     },
-    [openTab, rememberRecent, setNeedsUnlock]
+    [openTab, rememberRecent, setNeedsUnlock, readFile]
   );
 
   const navBackClick = () => {
@@ -347,7 +441,7 @@ export default function App() {
   };
 
   // ---- Per-vault tab persistence (save on leave, restore on enter) ----
-  const { saveBeforeLeave } = useVaultTabs(vault, tabs, openFile);
+  const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openFile, setActivePath);
   saveTabsRef.current = saveBeforeLeave;
 
   /** Home button (ActivityBar left, fondo): salva i tab e torna al welcome. */
@@ -388,7 +482,8 @@ export default function App() {
   const fileOps = useFileOps({
     vault,
     settings: { dailyFolder: settings.dailyFolder, templateFolder: settings.templateFolder },
-    noteMap,
+    resolveNotePath,
+    activePath,
     tabs,
     setTabs,
     setActivePath,
@@ -463,17 +558,24 @@ export default function App() {
   );
 
   // ---- Workspaces: save/restore the set of open notes ----
-  const saveWorkspace = async () => {
+  // Wrapped in useCallback so the `commands` memo below has stable deps and
+  // doesn't capture stale closures (bug fix: previously these were plain async
+  // functions redefined on every render, and the commands memo disabled the
+  // exhaustive-deps lint to hide the staleness).
+  const saveWorkspace = useCallback(async () => {
     const name = await askInput("Nome del workspace:");
     if (!name) return;
     saveWorkspaceList(name, tabs.map((t) => t.path));
-  };
-  const loadWorkspace = async (name: string) => {
-    const paths = loadWorkspaceList(name);
-    if (!paths) return;
-    for (const p of paths) await openFile(p);
-    if (paths.length) setActivePath(paths[paths.length - 1]);
-  };
+  }, [askInput, saveWorkspaceList, tabs]);
+  const loadWorkspace = useCallback(
+    async (name: string) => {
+      const paths = loadWorkspaceList(name);
+      if (!paths) return;
+      for (const p of paths) await openFile(p);
+      if (paths.length) setActivePath(paths[paths.length - 1]);
+    },
+    [loadWorkspaceList, openFile, setActivePath]
+  );
 
   // Note names that live under the template folder.
   const templateFiles = useMemo(() => {
@@ -485,7 +587,7 @@ export default function App() {
   // Read a note's content by name (for transclusion embeds).
   const resolveNote = useCallback(
     async (name: string): Promise<string | null> => {
-      const path = noteMap.get(name.toLowerCase().replace(/\.md$/, ""));
+      const path = resolveNotePath(name, activePath);
       if (!path) return null;
       try {
         return await readFile(path);
@@ -493,7 +595,7 @@ export default function App() {
         return null;
       }
     },
-    [noteMap]
+    [resolveNotePath, activePath, readFile]
   );
 
   // ---- Search (debounced) ----
@@ -533,11 +635,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, vault, mdFiles]);
 
-  const openGraph = () => {
+  const openGraph = useCallback(() => {
     setCenter("graph");
     if (graphMode === "local") buildLocalGraph(activeTab?.name);
     else buildGraph();
-  };
+  }, [graphMode, buildLocalGraph, buildGraph, activeTab?.name]);
 
   // Configurable global hotkeys.
   useEffect(() => {
@@ -616,8 +718,14 @@ export default function App() {
         notify,
         setGitRefresh,
       }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [workspaces, activeTab, vault]
+    [
+      vault, workspaces, activeTab,
+      createNoteRoot, createFolder, createCanvas, openDailyNote, openGraph,
+      setCenter, openPanel, saveWorkspace, loadWorkspace, setShowTerminal,
+      toggleTheme, exportNote, saveTab, setShowTrash, setShowSettings,
+      openVault, gitAutoCommit, resetTabs, askInput, refreshTree, notify,
+      setGitRefresh,
+    ]
   );
 
   if (!vault) {
@@ -629,7 +737,8 @@ export default function App() {
         missing={missingVault}
         autoOpen={settings.autoOpenLastVault}
         onOpenVault={openVault}
-        onCreateVault={createVault}
+        onBrowseLocation={browseVaultLocation}
+        onCreateVaultAt={createVaultAt}
         onPickVault={pickVault}
         onForgetVault={(p) => setVaults(forgetVault(p))}
         onToggleAutoOpen={(v) => setSettings({ ...settings, autoOpenLastVault: v })}
@@ -666,8 +775,7 @@ export default function App() {
         onHome={onHome}
         vaults={vaults}
         onSwitchVault={onSwitchVault}
-        onCreateVault={createVault}
-        onOpenVault={openVault}
+        onOpenPalette={() => setPalette(true)}
         center={center}
         graph={graph}
         graphMode={graphMode}
@@ -724,10 +832,6 @@ export default function App() {
         startDrag={startDrag}
       />
       <AppModals
-        mdFilesLength={mdFiles.length}
-        activeTab={activeTab}
-        onOpenPalette={() => setPalette(true)}
-        onToggleTerminal={() => setShowTerminal((s) => !s)}
         palette={palette}
         paletteCmd={paletteCmd}
         commands={commands}

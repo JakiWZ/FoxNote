@@ -8,11 +8,14 @@ import {
 } from "../lib/api";
 import type { CanvasData } from "../components/views/Canvas";
 import type { Tab } from "./useTabs";
+import { draftKey } from "./useTabs";
 
 export interface FileOpsDeps {
   vault: string | null;
   settings: { dailyFolder: string; templateFolder: string };
-  noteMap: Map<string, string>;
+  /** Resolve a [[link]]/note name to a concrete path, disambiguating same-name notes. */
+  resolveNotePath: (name: string, fromPath: string | null) => string | undefined;
+  activePath: string | null;
   tabs: Tab[];
   setTabs: (updater: (ts: Tab[]) => Tab[]) => void;
   setActivePath: (updater: (p: string | null) => string | null) => void;
@@ -31,7 +34,7 @@ export interface FileOpsDeps {
 
 export function useFileOps(deps: FileOpsDeps) {
   const {
-    vault, settings, noteMap, tabs, setTabs, setActivePath,
+    vault, settings, resolveNotePath, activePath, setTabs, setActivePath,
     setCenter, setCanvasPath, setCanvasData, setMode, refreshTree, notify,
     askInput, readFile, writeFile, createFile, openFile,
   } = deps;
@@ -44,7 +47,7 @@ export function useFileOps(deps: FileOpsDeps) {
     if (!vault) return;
     const folder = settings.dailyFolder ? `${vault}/${settings.dailyFolder}` : vault;
     const path = `${folder}/${date}.md`;
-    const existing = noteMap.get(date.toLowerCase());
+    const existing = resolveNotePath(date, activePath);
     if (!existing) {
       try {
         await createFile(path);
@@ -56,7 +59,7 @@ export function useFileOps(deps: FileOpsDeps) {
       }
     }
     openFile(existing ?? path);
-  }, [vault, settings.dailyFolder, noteMap, createFile, writeFile, refreshTree, notify, openFile]);
+  }, [vault, settings.dailyFolder, resolveNotePath, activePath, createFile, writeFile, refreshTree, notify, openFile]);
 
   const openDailyNote = useCallback(() =>
     openDay(new Date().toISOString().slice(0, 10)), [openDay]);
@@ -127,7 +130,20 @@ export function useFileOps(deps: FileOpsDeps) {
   ) => {
     if (!activeTab) return;
     setMode("preview");
-    await new Promise((r) => setTimeout(r, 250));
+    // Bug fix: the previous fixed 250 ms wait raced the lazy Preview chunk
+    // download + marked/DOMPurify/Mermaid render — on first use or a slow
+    // machine the export body came out empty. Poll for the rendered preview
+    // instead, with a generous fallback so we never hang forever.
+    const started = Date.now();
+    await new Promise<void>((resolve) => {
+      const tick = () => {
+        const el = document.querySelector(".preview");
+        if (el && el.innerHTML.trim().length > 0) return resolve();
+        if (Date.now() - started > 4000) return resolve();
+        window.setTimeout(tick, 40);
+      };
+      tick();
+    });
     if (fmt === "pdf") {
       window.print();
       return;
@@ -149,7 +165,7 @@ export function useFileOps(deps: FileOpsDeps) {
 
   // Resolve a [[wikilink]]: open existing note or create it in the vault root.
   const openWiki = useCallback(async (name: string) => {
-    const found = noteMap.get(name.toLowerCase());
+    const found = resolveNotePath(name, activePath);
     if (found) {
       openFile(found);
     } else if (vault) {
@@ -162,26 +178,38 @@ export function useFileOps(deps: FileOpsDeps) {
         notify(`Errore nella creazione della nota: ${String(e)}`);
       }
     }
-  }, [noteMap, vault, createFile, refreshTree, notify, openFile]);
+  }, [resolveNotePath, activePath, vault, createFile, refreshTree, notify, openFile]);
 
   // Flip the Nth `- [ ]` / `- [x]` checkbox in the active note and save.
   const toggleTask = useCallback(async (path: string, index: number) => {
-    const tab = tabs.find((t) => t.path === path);
-    if (!tab) return;
-    let n = -1;
-    const next = tab.content.replace(/- \[( |x|X)\]/g, (m, mark) => {
-      n++;
-      if (n !== index) return m;
-      return mark.trim() === "" ? "- [x]" : "- [ ]";
-    });
-    setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, content: next } : t)));
+    // Compute the next content inside the setTabs updater so it always acts
+    // on the latest state, not a `tabs` closure that can go stale when two
+    // toggles (or a toggle and an autosave) race each other. (Bug fix.)
+    let next: string | null = null;
+    setTabs((ts) =>
+      ts.map((t) => {
+        if (t.path !== path) return t;
+        let n = -1;
+        const content = t.content.replace(/- \[( |x|X)\]/g, (m, mark) => {
+          n++;
+          if (n !== index) return m;
+          return mark.trim() === "" ? "- [x]" : "- [ ]";
+        });
+        next = content;
+        // We persist immediately, so clear dirty. The CodeMirror editor is
+        // reconciled by its external-content effect (Editor.tsx) on the new
+        // `content` prop.
+        return { ...t, content, dirty: false };
+      })
+    );
+    if (next === null) return;
     try {
       await writeFile(path, next);
-      localStorage.removeItem(`foxnote.draft.${path}`);
+      localStorage.removeItem(draftKey(path));
     } catch (e) {
       notify(`Errore nel salvataggio: ${String(e)}`);
     }
-  }, [tabs, setTabs, writeFile, notify]);
+  }, [setTabs, writeFile, notify]);
 
   // Move a file/folder into another directory (drag & drop).
   const moveNode = useCallback(async (from: string, toDir: string) => {

@@ -98,6 +98,8 @@ export default function EditorArea(props: Props) {
               onNotify={notify}
               wrap={settings.wrap}
               lineNumbers={settings.lineNumbers}
+              onWikiClick={(name) => void openWiki(name)}
+              getKnownNotes={() => knownNotes}
             />
           </div>
         )}
@@ -114,6 +116,7 @@ export default function EditorArea(props: Props) {
                 setSearch("#" + tag);
               }}
               onToggleTask={(idx) => toggleTask(activeTab.path, idx)}
+              dark={dark}
             />
             {backlinks.length > 0 && (
               <div className="backlinks">
@@ -181,6 +184,8 @@ export default function EditorArea(props: Props) {
               getNoteNames={() => mdFiles.map(([n]) => n)}
               onChange={updateRight}
               onSave={() => void saveRight()}
+              onWikiClick={(name) => void openWiki(name)}
+              getKnownNotes={() => knownNotes}
             />
           </div>
         )}

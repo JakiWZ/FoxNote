@@ -63,6 +63,41 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote }: Props) {
     return () => clearTimeout(t);
   }, [nodes, edges, onSave]);
 
+  // Sync incoming `data` into local edit state. Bug fix: previously only the
+  // initial value of `data` was used (the component is keyed by canvasPath in
+  // CenterView, so reopening the same board, or an external edit landing while
+  // it is mounted, left the editor showing the stale snapshot). `onSave` does
+  // not feed back into `data`, so this cannot loop. The serialised signature
+  // avoids redundant updates on identity-only re-renders.
+  const dataSig = JSON.stringify(data);
+  useEffect(() => {
+    setNodes(data.nodes);
+    setEdges(data.edges);
+    // Suppress the redundant "first edit" save that this sync would otherwise
+    // schedule right after reopening a board.
+    first.current = true;
+    // Intentionally keyed on the serialised signature, not on data.nodes /
+    // data.edges: we want to sync only when the payload's value changes, not
+    // on every identity churn of the parent arrays.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataSig]);
+
+  // Native non-passive wheel listener so preventDefault actually takes effect
+  // on ⌘/Ctrl + wheel zoom (React's synthetic onWheel is passive in many
+  // setups, making the browser zoom the whole page instead of the canvas).
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const handler = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.1 : 0.9;
+      setZoom((z) => Math.max(0.2, Math.min(2.5, z * factor)));
+    };
+    host.addEventListener("wheel", handler, { passive: false });
+    return () => host.removeEventListener("wheel", handler);
+  }, []);
+
   const toCanvas = useCallback(
     (clientX: number, clientY: number) => {
       const rect = hostRef.current!.getBoundingClientRect();
@@ -140,13 +175,11 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote }: Props) {
   };
 
   const onWheel = (e: React.WheelEvent) => {
-    if (!e.ctrlKey && !e.metaKey) {
-      setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY }));
-      return;
-    }
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 0.9;
-    setZoom((z) => Math.max(0.2, Math.min(2.5, z * factor)));
+    // Pan on plain wheel. Zoom on ⌘/Ctrl + wheel is handled by the native
+    // non-passive listener above (so preventDefault actually works); here we
+    // only need to avoid also panning while zooming.
+    if (e.ctrlKey || e.metaKey) return;
+    setPan((p) => ({ x: p.x - e.deltaX, y: p.y - e.deltaY }));
   };
 
   // ---- Node drag ----
@@ -206,7 +239,6 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel, editing]);
 
   return (

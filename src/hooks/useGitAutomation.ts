@@ -15,6 +15,7 @@ import type { Settings } from "../lib/settings";
 export interface TabLike {
   path: string;
   dirty: boolean;
+  content: string;
 }
 
 export function useGitAutomation(
@@ -57,8 +58,26 @@ export function useGitAutomation(
     return () => window.clearInterval(id);
   }, [vault, settings.gitAutoCommitMinutes, autoCommit]);
 
+  // Cheap non-cryptographic hash (djb2) so the idle-timer fingerprint below
+  // changes on every keystroke, not just ones that change the text length —
+  // a length-only fingerprint misses in-place edits (character substitution,
+  // find/replace of equal-length text), letting the timer fire mid-edit.
+  const hashContent = (s: string) => {
+    let h = 5381;
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return h;
+  };
+
   // Commit once the document has been left alone for a while.
-  const dirtyCount = tabs.filter((t) => t.dirty).length;
+  // Bug fix: previously the timer depended only on the *count* of dirty tabs,
+  // so once a note was dirty, further edits to it did not change the count and
+  // the timer was not rearmed — firing mid-edit. We now key the effect on a
+  // fingerprint of the dirty content (paths + a content hash), which changes
+  // on every keystroke and reliably resets the idle window.
+  const dirtyFingerprint = tabs
+    .filter((t) => t.dirty)
+    .map((t) => `${t.path}:${hashContent(t.content)}`)
+    .join("|");
   useEffect(() => {
     if (!vault || !settings.gitCommitOnIdle) return;
     const id = window.setTimeout(
@@ -66,9 +85,7 @@ export function useGitAutomation(
       settings.gitIdleSeconds * 1000
     );
     return () => window.clearTimeout(id);
-    // Restarted by any edit, so it only fires once editing has stopped.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vault, settings.gitCommitOnIdle, settings.gitIdleSeconds, dirtyCount, autoCommit]);
+  }, [vault, settings.gitCommitOnIdle, settings.gitIdleSeconds, dirtyFingerprint, autoCommit]);
 
   // Pull once when a vault is opened.
   useEffect(() => {

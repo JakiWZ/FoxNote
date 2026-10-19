@@ -2,40 +2,32 @@
 // and runs the inactivity auto-lock. Locking is a security feature: the
 // master key is wiped from memory, so a laptop left open is not the same as
 // a decrypted vault.
-import { useCallback, useEffect, useState } from "react";
-import { cryptoLock, cryptoStatus, listEncryptedNotes } from "../lib/api";
+//
+// The list of which notes are encrypted is NOT tracked here anymore: it
+// duplicates `useVaultTree`, and the two could briefly disagree right after a
+// note was encrypted (bug fix / dead-code removal). App.tsx reads the
+// authoritative `encrypted` Set from useVaultTree and passes it down.
+import { useEffect, useState } from "react";
+import { cryptoLock, cryptoStatus } from "../lib/api";
 
 export function useCryptoSession(
   vault: string | null,
   autoLockMinutes: number,
   autoLockOnBlur: boolean,
-  notify: (msg: string) => void,
-  /** Bumped by anything that should also reset the inactivity timer. */
-  treeRefreshKey: number
+  notify: (msg: string) => void
 ) {
   const [needsUnlock, setNeedsUnlock] = useState(false);
-  const [encrypted, setEncrypted] = useState<Set<string>>(new Set());
-
-  // Read which notes carry a padlock in the tree. Does not require an unlocked
-  // vault: the marker is the file header, not its content.
-  useEffect(() => {
-    if (!vault) return;
-    let cancelled = false;
-    listEncryptedNotes(vault)
-      .then((paths) => {
-        if (!cancelled) setEncrypted(new Set(paths));
-      })
-      .catch(() => {
-        if (!cancelled) setEncrypted(new Set());
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [vault, treeRefreshKey]);
 
   // Auto-lock: after N minutes without activity the master key is dropped.
   // Without this, encryption protects a powered-off disk but not a laptop
   // left open, which is the more common case.
+  //
+  // Bug fix: this effect used to depend on a "treeRefreshKey" passed in, so
+  // any disk change (watcher event, autosave write, a scheduled git commit, a
+  // sync tool) rearmed the timer and the master key effectively never timed
+  // out. Filesystem activity is not user activity — only real input is. The
+  // listeners below already rearm on keydown/mousedown/wheel/touchstart,
+  // which is the correct signal.
   useEffect(() => {
     if (!vault || autoLockMinutes <= 0 || needsUnlock) return;
     let timer: number | undefined;
@@ -58,7 +50,7 @@ export function useCryptoSession(
       clearTimeout(timer);
       eventi.forEach((e) => window.removeEventListener(e, rearm));
     };
-  }, [vault, autoLockMinutes, needsUnlock, notify, treeRefreshKey]);
+  }, [vault, autoLockMinutes, needsUnlock, notify]);
 
   // Auto-lock on blur: if the window loses focus (cmd-tab, click on another
   // app, screen lock), drop the master key immediately. More cautious than the
@@ -89,13 +81,5 @@ export function useCryptoSession(
     };
   }, [vault, autoLockOnBlur, needsUnlock, notify]);
 
-  const refreshEncrypted = useCallback(async (root: string) => {
-    try {
-      setEncrypted(new Set(await listEncryptedNotes(root)));
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  return { needsUnlock, setNeedsUnlock, encrypted, refreshEncrypted };
+  return { needsUnlock, setNeedsUnlock };
 }
