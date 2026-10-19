@@ -215,6 +215,7 @@ fn scalar_text(y: &Yaml) -> Option<String> {
 
 fn parse_options(y: Option<&Yaml>) -> Vec<BaseOption> {
     let Some(Yaml::Sequence(items)) = y else { return vec![] };
+    let mut seen = HashSet::new();
     items
         .iter()
         .filter_map(|o| match o {
@@ -225,6 +226,9 @@ fn parse_options(y: Option<&Yaml>) -> Vec<BaseOption> {
             }),
             _ => scalar_text(o).map(|name| BaseOption { name, color: None, group: None }),
         })
+        // Un nome ripetuto conta una volta (vale il primo): le colonne di una
+        // board e le chiavi dei menu si identificano per nome.
+        .filter(|o| seen.insert(o.name.clone()))
         .collect()
 }
 

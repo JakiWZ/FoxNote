@@ -1260,3 +1260,151 @@ fn a_new_option_is_added_once_and_only_to_option_properties() {
     assert!(add_base_option_keyed(&base, "inesistente", "x", &no_keys()).is_err());
     assert!(add_base_option_keyed(&base, "prio", "  ", &no_keys()).is_err());
 }
+
+// ---- Verifiche: aggiornamento dell'indice, YAML ostile, .base malformati ----
+
+#[test]
+fn an_index_from_the_previous_schema_is_rebuilt_without_losing_anything() {
+    // Un utente della 0.2.4 ha già un index.db di schema v1 (senza `props`).
+    let dir = tempdir("index_v1_upgrade");
+    fs::write(dir.join("a.md"), "---\nstatus: todo\n---\nil girasole #fiore\n").unwrap();
+    fs::create_dir_all(dir.join(".foxnote")).unwrap();
+    {
+        let old = rusqlite::Connection::open(dir.join(".foxnote/index.db")).unwrap();
+        old.execute_batch(
+            "CREATE TABLE notes(id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, mtime INTEGER NOT NULL, size INTEGER NOT NULL, encrypted INTEGER NOT NULL);
+             CREATE TABLE tags(note_id INTEGER NOT NULL, tag TEXT NOT NULL, n INTEGER NOT NULL);
+             CREATE VIRTUAL TABLE docs USING fts5(text, content='', contentless_delete=1, tokenize='trigram');
+             INSERT INTO notes VALUES(1, '/fantasma.md', 1, 1, 0);
+             INSERT INTO tags VALUES(1, 'vecchio', 3);
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+    }
+    let root = dir.to_string_lossy().to_string();
+    assert_eq!(hits(&root, "girasole"), ["a.md"]);
+    let tags = collect_tags_keyed(&root, &no_keys()).unwrap();
+    assert_eq!(tags, [("fiore".to_string(), 1)], "un tag del vecchio indice è sopravvissuto");
+    let db = rusqlite::Connection::open(dir.join(".foxnote/index.db")).unwrap();
+    let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!(version, 2);
+    let ghosts: i64 = db.query_row("SELECT count(*) FROM notes WHERE path LIKE '%fantasma%'", [], |r| r.get(0)).unwrap();
+    assert_eq!(ghosts, 0);
+    // E le proprietà, che il vecchio indice non aveva, ci sono.
+    let props: i64 = db.query_row("SELECT count(*) FROM props WHERE key='status'", [], |r| r.get(0)).unwrap();
+    assert_eq!(props, 1);
+}
+
+#[test]
+fn hostile_yaml_in_a_note_cannot_freeze_the_index() {
+    // "Bomba dei miliardi di risate": ogni livello ripete il precedente 9 volte.
+    let mut y = String::from("a0: &a0 [x,x,x,x,x,x,x,x,x]\n");
+    for i in 1..10 {
+        y.push_str(&format!("a{i}: &a{i} [*a{p},*a{p},*a{p},*a{p},*a{p},*a{p},*a{p},*a{p},*a{p}]\n", p = i - 1));
+    }
+    let text = format!("---\n{y}---\ncorpo\n");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(frontmatter::parse(&text).len());
+    });
+    // Se si pianta o esaurisce la memoria, il test fallisce per scadenza.
+    rx.recv_timeout(std::time::Duration::from_secs(5)).expect("il parser non finisce: bomba di alias");
+}
+
+#[test]
+fn an_enormous_or_hostile_note_does_not_break_the_vault_scan() {
+    let dir = tempdir("hostile_notes");
+    fs::write(dir.join("ok.md"), "---\nstatus: todo\n---\nciao\n").unwrap();
+    // Frontmatter non valido, binario con estensione .md, chiave enorme, valori annidati profondi.
+    fs::write(dir.join("rotta.md"), "---\n: : [ {\n---\ncorpo\n").unwrap();
+    fs::write(dir.join("bin.md"), [0xff, 0xfe, 0x00, 0x01]).unwrap();
+    fs::write(dir.join("chiave.md"), format!("---\n{}: x\n---\n", "k".repeat(200_000))).unwrap();
+    fs::write(dir.join("annidata.md"), format!("---\nx: {}1{}\n---\n", "[".repeat(5_000), "]".repeat(5_000))).unwrap();
+    let root = dir.to_string_lossy().to_string();
+    let r = query_base_view_keyed(&root, None, 0, &no_keys()).unwrap();
+    assert!(r.rows.iter().any(|x| x.name == "ok"));
+    assert_eq!(hits(&root, "ciao"), ["ok.md"]);
+}
+
+#[test]
+fn malformed_base_files_give_errors_or_defaults_never_panics() {
+    let (dir, root, _b) = board_vault("base_hostile");
+    let q = |text: &str| {
+        let p = dir.join("H.base");
+        fs::write(&p, text).unwrap();
+        query_base_view_keyed(&root, Some(&p.to_string_lossy()), 0, &no_keys())
+    };
+    assert!(q("").is_ok(), "file vuoto");
+    assert!(q("# solo un commento\n").is_ok(), "solo commenti");
+    assert!(q("views: 3\n").is_ok(), "views non è una lista");
+    assert!(q("properties: [a, b]\n").is_ok(), "properties non è una mappa");
+    assert!(q("filters: 5\n").is_err(), "filtro senza senso");
+    assert!(q("filters:\n  and: 5\n").is_err());
+    assert!(q("- solo\n- una lista\n").is_err(), "la radice non è una mappa");
+    assert!(q("views:\n  - 3\n  - {type: board}\n").is_ok(), "viste che non sono mappe");
+    assert!(q("\u{0}\u{1}non yaml: [").is_err());
+    // Le scritture su un file così non devono corromperlo né andare in panico.
+    let p = dir.join("H.base").to_string_lossy().to_string();
+    fs::write(&p, "views: 3\n").unwrap();
+    assert!(add_base_view_keyed(&p, "X", "table", &no_keys()).is_err());
+    assert_eq!(fs::read_to_string(&p).unwrap(), "views: 3\n", "un errore ha toccato il file");
+    fs::write(&p, "- una\n- lista\n").unwrap();
+    assert!(save_base_sort_keyed(&p, 0, Some("a"), false, &no_keys()).is_err());
+    assert!(save_base_group_keyed(&p, 0, Some("a"), None, &no_keys()).is_err());
+    assert!(add_base_option_keyed(&p, "a", "x", &no_keys()).is_err());
+}
+
+#[test]
+fn duplicate_options_are_shown_once() {
+    // Con nomi doppi la board avrebbe colonne con la stessa chiave.
+    let (dir, root, _b) = board_vault("opt_dup");
+    let p = dir.join("D.base");
+    fs::write(&p, "properties:\n  note.status:\n    type: status\n    options: [todo, todo, {name: todo, color: red}, doing]\nviews:\n  - type: board\n    groupBy:\n      property: note.status\n").unwrap();
+    let r = query_base_view_keyed(&root, Some(&p.to_string_lossy()), 0, &no_keys()).unwrap();
+    let names: Vec<&str> = r.columns.iter().find(|c| c.key == "status").unwrap().options.iter().map(|o| o.name.as_str()).collect();
+    assert_eq!(names, ["todo", "doing"]);
+}
+
+#[test]
+fn strange_property_names_round_trip_or_are_refused_cleanly() {
+    let (dir, root, _b) = board_vault("prop_names");
+    let note = dir.join("Tasks/c1.md").to_string_lossy().to_string();
+    // Con spazi e accenti sì; con due punti, cancelletto, virgolette, a capo no, e la nota non cambia.
+    set_property_keyed(&root, &note, "data di scadenza", &serde_json::json!("2026-11-02"), &no_keys()).unwrap();
+    set_property_keyed(&root, &note, "priorità", &serde_json::json!("alta"), &no_keys()).unwrap();
+    let ok = fs::read_to_string(&note).unwrap();
+    assert!(ok.contains("data di scadenza: 2026-11-02") && ok.contains("priorità: alta"), "{ok}");
+    for bad in ["a:b", "a#b", "a\"b", "a\nb", " a", "-a", "", "[a]"] {
+        assert!(set_property_keyed(&root, &note, bad, &serde_json::json!("x"), &no_keys()).is_err(), "accettato «{bad}»");
+    }
+    assert_eq!(fs::read_to_string(&note).unwrap(), ok, "una chiave rifiutata ha modificato la nota");
+    let m = frontmatter::parse(&ok);
+    assert_eq!(m["data di scadenza"], "2026-11-02");
+}
+
+#[test]
+fn frontmatter_set_survives_awkward_files() {
+    // CRLF: la chiave si trova e si sostituisce.
+    let crlf = "---\r\nstatus: todo\r\nx: 1\r\n---\r\ncorpo\r\n";
+    let out = fm_set(crlf, "status", serde_json::json!("done"));
+    assert_eq!(frontmatter::parse(&out)["status"], "done");
+    assert_eq!(frontmatter::parse(&out)["x"], 1);
+    assert!(out.ends_with("corpo\r\n"));
+    // Senza riga di chiusura non è frontmatter: se ne crea uno nuovo senza perdere il testo.
+    let open = "---\nnota: senza chiusura\ncorpo\n";
+    let out = fm_set(open, "status", serde_json::json!("todo"));
+    assert!(out.starts_with("---\nstatus: todo\n---\n") && out.ends_with(open));
+    // Chiave ripetuta: ne resta una sola.
+    let dup = "---\na: 1\nb: 2\na: 3\n---\n";
+    assert_eq!(fm_set(dup, "a", serde_json::json!(9)), "---\na: 9\nb: 2\n---\n");
+    // Lista inline, blocco `|`, valore con # e :, data con ora: si leggono.
+    let m = frontmatter::parse("---\nl: [a, b]\nt: |\n  riga\n  due\nu: \"http://x.it/#a\"\nd: 2026-10-23T15:30:00\n---\n");
+    assert_eq!(m["l"], serde_json::json!(["a", "b"]));
+    assert_eq!(m["u"], "http://x.it/#a");
+    assert_eq!(m["d"], "2026-10-23T15:30:00");
+    // Una stringa che sembra un'altra cosa si scrive tra apici e si rilegge uguale.
+    for v in ["true", "123", "null", "~", "2026-10-23", "a: b", "# c", "- d", "'x'", "\"y\"", " spazi ", "multi\nriga"] {
+        let out = fm_set("corpo\n", "k", serde_json::json!(v));
+        assert_eq!(frontmatter::parse(&out)["k"], v, "«{v}» non torna uguale: {out}");
+    }
+}
