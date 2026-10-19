@@ -1533,3 +1533,87 @@ fn a_list_value_with_a_line_break_is_refused() {
     let out = fm_set(text, "tag", serde_json::json!(["ok", "due parole"]));
     assert_eq!(frontmatter::parse(&out)["tag"], serde_json::json!(["ok", "due parole"]));
 }
+
+#[test]
+fn a_base_as_obsidian_rewrote_it_reads_the_same() {
+    // Contenuto reale: un .base scritto da FoxNote e poi riscritto da Obsidian 1.14.4
+    // dopo un cambio di ordinamento. Obsidian canonicalizza `note.x` in `x`, espande
+    // le opzioni a blocchi e tiene tutto il resto, comprese le viste che non conosce.
+    let (dir, root, _b) = board_vault("obsidian_rewrite");
+    let p = dir.join("O.base");
+    fs::write(&p, r#"filters:
+  and:
+    - file.inFolder("Tasks")
+properties:
+  note.status:
+    type: status
+    options:
+      - name: todo
+        color: gray
+        group: to_do
+      - name: doing
+        color: blue
+        group: in_progress
+      - name: done
+        color: green
+        group: complete
+    displayName: Stato
+  note.prio:
+    type: select
+    options:
+      - name: Alta
+        color: red
+      - Bassa
+    displayName: Priorità
+views:
+  - type: table
+    name: Tabella
+    order:
+      - file.name
+      - status
+      - prio
+    sort:
+      - property: file.basename
+        direction: DESC
+  - type: board
+    name: Board
+    groupBy:
+      property: status
+      direction: ASC
+    order:
+      - file.name
+      - prio
+    subGroupBy:
+      property: note.prio
+"#).unwrap();
+    let b = p.to_string_lossy().to_string();
+    let t = query_base_view_keyed(&root, Some(&b), 0, &no_keys()).unwrap();
+    assert_eq!(t.columns.iter().map(|c| (c.key.as_str(), c.ty.as_str(), c.label.as_str())).collect::<Vec<_>>(),
+        [("file.name", "text", "Nome"), ("status", "status", "Stato"), ("prio", "select", "Priorità")]);
+    assert_eq!(t.sort.as_ref().map(|s| (s.key.as_str(), s.desc)), Some(("file.name", true)));
+    let s = &t.columns[1].options;
+    assert_eq!(s.iter().map(|o| (o.name.as_str(), o.group.as_deref())).collect::<Vec<_>>(),
+        [("todo", Some("todo")), ("doing", Some("in_progress")), ("done", Some("complete"))]);
+    let board = query_base_view_keyed(&root, Some(&b), 1, &no_keys()).unwrap();
+    assert_eq!((board.group_by.as_deref(), board.sub_group_by.as_deref()), (Some("status"), Some("prio")));
+    assert!(board.notice.is_none());
+    // Scrivere su questo file non perde niente di quello che Obsidian ha tenuto.
+    save_base_sort_keyed(&b, 0, Some("status"), false, &no_keys()).unwrap();
+    let after = fs::read_to_string(&b).unwrap();
+    assert!(after.contains("type: board") && after.contains("subGroupBy") && after.contains("group: in_progress"), "{after}");
+}
+
+#[test]
+fn every_group_by_foxnote_writes_has_a_direction_because_obsidian_refuses_files_without_it() {
+    // Provato in Obsidian 1.14.4: un `groupBy` senza `direction` rende illeggibile l'intero .base.
+    let (_dir, root, base) = board_vault("groupby_direction");
+    add_base_view_keyed(&base, "Nuova", "board", &no_keys()).unwrap();
+    save_base_group_keyed(&base, 1, Some("prio"), Some("status"), &no_keys()).unwrap();
+    let y: serde_yaml_ng::Value = serde_yaml_ng::from_str(&fs::read_to_string(&base).unwrap()).unwrap();
+    for (i, v) in y["views"].as_sequence().unwrap().iter().enumerate() {
+        if let Some(g) = v.get("groupBy") {
+            assert!(g.get("direction").is_some(), "la vista {i} ha un groupBy senza direction");
+        }
+    }
+    let _ = root;
+}

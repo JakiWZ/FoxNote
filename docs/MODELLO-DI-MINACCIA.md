@@ -104,9 +104,13 @@ Dichiarato, non risolto:
   `the_index_never_stores_encrypted_notes_and_ignores_itself`): da sbloccate
   si leggono dal vivo. Resta scoperto che l'indice contiene, in forma di
   trigrammi, il testo delle note *non* cifrate (la stessa esposizione dei file
-  originali), e che cifrare una nota già indicizzata può lasciare frammenti
-  nei segmenti FTS fino alla prossima fusione: chi cifra un vault esistente
-  dovrebbe cancellare `.foxnote/`.
+  originali). Quando una nota già indicizzata diventa cifrata, l'FTS si
+  compatta subito e il testo non resta nel file dell'indice (test
+  `a_note_that_becomes_encrypted_leaves_no_trace_in_the_index_file`). Se
+  `.foxnote/`, il suo `.gitignore` o `index.db` sono link simbolici (vault di
+  terzi) l'indice non si usa e non si scrive fuori dal vault; il file si apre
+  in modalità difensiva di SQLite. Il file `index.db` resta però dentro il
+  vault: chi lo aggiunge a git con `-f` ne pubblica il contenuto.
 - **`sync_all` non è coperto da test**: la sua assenza si vedrebbe solo dopo un
   crash del sistema. **Corretto**: cinque test su `write_atomic` verificano
   atomicità, cleanup dei temporanei, visibilità e il caso di failure (cartella

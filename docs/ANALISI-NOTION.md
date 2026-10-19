@@ -45,7 +45,8 @@ Ricavate da come Notion serializza i dati.
 - **Una vista di Notion** ha: raggruppamento (proprietà, "per opzione" o "per gruppo", mostra o nascondi i vuoti, ordine), sotto-raggruppamento, proprietà visibili, layout della carta, proprietà della data per calendario e timeline, filtri avanzati annidati, quick filter, ordinamenti. Sono le chiavi da prevedere in `views[]`.
 - **Trascinare una carta** scrive solo la proprietà di raggruppamento (verificato: cambia `Stato` e il "modificato" automatico, niente altro). Nella board l'ordine manuale dentro una cella non ha un equivalente su file: si ordina per una proprietà.
 - **ID univoco**: l'API lo dà come numero, l'interfaccia lo mostra con il prefisso (`FX-4`). Su file serve un contatore, che con sincronizzazione esterna può collidere: da rimandare.
-- **Obsidian**: conserva `type` e `options` dentro `properties` quando riscrive un `.base`, e mostra `displayName` solo se la proprietà è scritta `note.x`. La chiave `sort` esiste anche se la documentazione non la elenca.
+- **Obsidian** (provato con la 1.14.4): conserva `type`, `options` (anche a oggetti con `color` e `group`), `displayName`, le viste che non conosce (`board`, `cards`) e `subGroupBy` quando riscrive un `.base`. Cambia solo la grafia dei riferimenti (`note.x` → `x`), che FoxNote legge in entrambe le forme. Mostra `displayName` solo se la proprietà è scritta `note.x`. La chiave `sort` esiste anche se la documentazione non la elenca.
+- **Vista `board` in Obsidian**: la riconosce come "unknown view type: board" **solo in quella vista**, le altre restano usabili. Attenzione: un `groupBy` **senza `direction`** rende illeggibile l'intero file ("groupBy must be a object"): FoxNote lo scrive sempre con `direction`, ma una board scritta a mano deve averlo.
 
 ## Concorrenti locali
 
