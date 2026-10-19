@@ -43,6 +43,10 @@ pub fn run() {
             // vault
             vault::allow_vault_assets,
             vault::dir_exists,
+            vault::list_bases,
+            vault::query_base,
+            vault::set_property,
+            vault::save_base_sort,
             vault::list_dir,
             vault::read_file,
             vault::write_file,

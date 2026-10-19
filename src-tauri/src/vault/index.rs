@@ -29,7 +29,7 @@ use walkdir::WalkDir;
 
 use crate::crypto;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS notes(
@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS notes(
 );
 CREATE TABLE IF NOT EXISTS tags(note_id INTEGER NOT NULL, tag TEXT NOT NULL, n INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS tags_note ON tags(note_id);
+CREATE TABLE IF NOT EXISTS props(note_id INTEGER NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS props_note ON props(note_id);
 CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
     text, content='', contentless_delete=1, tokenize='trigram'
 );
@@ -90,7 +92,7 @@ fn init(db: &Path) -> rusqlite::Result<Connection> {
     conn.execute_batch("BEGIN IMMEDIATE")?;
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version != SCHEMA_VERSION {
-        conn.execute_batch("DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS tags; DROP TABLE IF EXISTS notes;")?;
+        conn.execute_batch("DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS tags; DROP TABLE IF EXISTS props; DROP TABLE IF EXISTS notes;")?;
         conn.execute_batch(SCHEMA)?;
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
@@ -118,6 +120,7 @@ fn remove(tx: &Transaction, id: i64) -> rusqlite::Result<()> {
     tx.execute("DELETE FROM notes WHERE id=?1", [id])?;
     tx.execute("DELETE FROM docs WHERE rowid=?1", [id])?;
     tx.execute("DELETE FROM tags WHERE note_id=?1", [id])?;
+    tx.execute("DELETE FROM props WHERE note_id=?1", [id])?;
     Ok(())
 }
 
@@ -148,6 +151,12 @@ fn index_note(
     if let Some(text) = text {
         let id = tx.last_insert_rowid();
         tx.execute("INSERT INTO docs(rowid, text) VALUES(?1, ?2)", params![id, text])?;
+        for (key, value) in super::frontmatter::parse(text) {
+            tx.execute(
+                "INSERT INTO props(note_id, key, value) VALUES(?1, ?2, ?3)",
+                params![id, key, value.to_string()],
+            )?;
+        }
         for (tag, n) in note_tags(text) {
             tx.execute("INSERT INTO tags(note_id, tag, n) VALUES(?1, ?2, ?3)", params![id, tag, n as i64])?;
         }
@@ -245,4 +254,48 @@ pub(crate) fn cached_tags(root: &str) -> Option<CachedTags> {
         .collect();
     let encrypted = paths(&conn, "SELECT path FROM notes WHERE encrypted=1", &[])?;
     Some((tags, encrypted))
+}
+
+/// Una nota in chiaro com'è nell'indice, per le tabelle (`vault/base.rs`).
+pub(crate) struct IndexedNote {
+    pub path: String,
+    pub props: serde_json::Map<String, serde_json::Value>,
+    pub tags: Vec<String>,
+}
+
+/// Tutte le note in chiaro con proprietà e tag. `None` se l'indice non è
+/// disponibile. Le cifrate non ci sono: come per il testo, non entrano mai.
+pub(crate) fn notes_with_props(root: &str) -> Option<Vec<IndexedNote>> {
+    let conn = synced(root)?;
+    let mut by_id: HashMap<i64, IndexedNote> = HashMap::new();
+    let mut order = Vec::new();
+    {
+        let mut st = conn.prepare("SELECT id, path FROM notes WHERE encrypted=0 ORDER BY path").ok()?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).ok()?;
+        for (id, path) in rows.filter_map(Result::ok) {
+            order.push(id);
+            by_id.insert(id, IndexedNote { path, props: Default::default(), tags: vec![] });
+        }
+    }
+    {
+        let mut st = conn.prepare("SELECT note_id, key, value FROM props").ok()?;
+        let rows = st
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
+            .ok()?;
+        for (id, key, value) in rows.filter_map(Result::ok) {
+            if let (Some(n), Ok(v)) = (by_id.get_mut(&id), serde_json::from_str(&value)) {
+                n.props.insert(key, v);
+            }
+        }
+    }
+    {
+        let mut st = conn.prepare("SELECT note_id, tag FROM tags").ok()?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).ok()?;
+        for (id, tag) in rows.filter_map(Result::ok) {
+            if let Some(n) = by_id.get_mut(&id) {
+                n.tags.push(tag);
+            }
+        }
+    }
+    Some(order.into_iter().filter_map(|id| by_id.remove(&id)).collect())
 }

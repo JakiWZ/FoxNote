@@ -4,6 +4,8 @@
 //!
 //! La logica è divisa per responsabilità:
 //! - [`io`] per leggere, scrivere, creare, rinominare, spostare, cancellare
+//! - [`base`] per i database (file `.base`: tipi, filtri, viste) e [`frontmatter`]
+//!   per leggere e modificare le proprietà delle note
 //! - [`index`] per l'indice di ricerca su disco (cache, ricostruibile)
 //! - [`scan`] per albero, ricerca, tag, menzioni, elenchi
 //! - [`trash`] per il cestino `.trash/`
@@ -18,11 +20,14 @@ use walkdir::WalkDir;
 
 use crate::crypto::{self, KeySet};
 
+pub mod base;
+pub mod frontmatter;
 pub mod index;
 pub mod io;
 pub mod scan;
 pub mod trash;
 
+pub use base::*;
 pub use io::*;
 pub use scan::*;
 pub use trash::*;

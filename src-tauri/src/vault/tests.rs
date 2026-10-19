@@ -913,3 +913,188 @@ fn a_note_that_becomes_encrypted_leaves_the_index() {
         .unwrap();
     assert_eq!(encrypted, 1);
 }
+
+// ---- Database (vault/base.rs, vault/frontmatter.rs) ----
+
+fn fm_set(text: &str, key: &str, value: serde_json::Value) -> String {
+    frontmatter::set(text, key, &value).unwrap()
+}
+
+#[test]
+fn frontmatter_set_changes_only_the_key_it_is_asked_to() {
+    let text = "---\n# nota mia\nstato: todo\ndue: 2026-10-21\ntags:\n  - a\n  - b\ndone: false\n---\nCorpo\nstato: no\n";
+    let out = fm_set(text, "stato", serde_json::json!("doing"));
+    assert_eq!(out, text.replace("stato: todo", "stato: doing"), "toccato altro che la chiave");
+    // Una lista si rimpiazza intera, senza lasciare righe orfane.
+    let out = fm_set(text, "tags", serde_json::json!(["x"]));
+    assert_eq!(out, text.replace("tags:\n  - a\n  - b\n", "tags:\n  - x\n"));
+    // Chiave nuova in coda al blocco; testo che sembra un numero tra virgolette;
+    // una data resta una data.
+    let out = fm_set(text, "n", serde_json::json!(3));
+    assert!(out.contains("done: false\nn: 3\n---\nCorpo"), "{out}");
+    let out = fm_set(text, "codice", serde_json::json!("007"));
+    assert!(out.contains("codice: '007'\n") || out.contains("codice: \"007\"\n"), "{out}");
+    let out = fm_set(text, "scadenza", serde_json::json!("2026-11-02"));
+    assert!(out.contains("scadenza: 2026-11-02\n"), "{out}");
+}
+
+#[test]
+fn frontmatter_set_creates_and_clears() {
+    assert_eq!(fm_set("Solo corpo\n", "stato", serde_json::json!("todo")), "---\nstato: todo\n---\nSolo corpo\n");
+    // Cella svuotata = chiave tolta; su una nota senza frontmatter non cambia niente.
+    assert_eq!(fm_set("---\nstato: todo\nx: 1\n---\nC\n", "stato", serde_json::Value::Null), "---\nx: 1\n---\nC\n");
+    assert_eq!(fm_set("Solo corpo\n", "stato", serde_json::Value::Null), "Solo corpo\n");
+    // Blocco `|` con riga vuota dentro: se ne va tutto, non resta niente di orfano.
+    let out = fm_set("---\nnota: |\n  a\n\n  b\nz: 1\n---\n", "nota", serde_json::json!("ok"));
+    assert_eq!(out, "---\nnota: ok\nz: 1\n---\n");
+    assert!(frontmatter::set("---\n---\n", "a: b", &serde_json::json!(1)).is_err());
+    assert!(frontmatter::set("---\n---\n", "a", &serde_json::json!({"x": 1})).is_err());
+}
+
+#[test]
+fn frontmatter_parse_reads_typed_values() {
+    let m = frontmatter::parse("---\nn: 3\nok: true\nd: 2026-10-21\nl:\n  - a\n  - '[[b]]'\n---\ncorpo");
+    assert_eq!(m["n"], 3);
+    assert_eq!(m["ok"], true);
+    assert_eq!(m["d"], "2026-10-21");
+    assert_eq!(m["l"], serde_json::json!(["a", "[[b]]"]));
+    assert!(frontmatter::parse("niente frontmatter").is_empty());
+    assert!(frontmatter::parse("---\n: : non yaml [\n---\n").is_empty());
+}
+
+fn task_vault(name: &str) -> (PathBuf, String) {
+    let dir = tempdir(name);
+    fs::create_dir_all(dir.join("Tasks")).unwrap();
+    fs::create_dir_all(dir.join("Altro")).unwrap();
+    for (i, (stato, due, done)) in [("todo", "2026-10-21", false), ("doing", "2026-10-22", false), ("done", "2026-10-23", true)].iter().enumerate() {
+        fs::write(
+            dir.join(format!("Tasks/compito-{}.md", i + 1)),
+            format!("---\nstatus: {stato}\ndue: {due}\ndone: {done}\ntags: [lavoro]\n---\nCorpo #cosa\n"),
+        )
+        .unwrap();
+    }
+    fs::write(dir.join("Altro/fuori.md"), "---\nstatus: todo\n---\n").unwrap();
+    fs::write(
+        dir.join("Tasks.base"),
+        "filters:\n  and:\n    - file.inFolder(\"Tasks\")\n    - status != \"done\"\nproperties:\n  note.status:\n    type: select\n    options: [todo, doing, done]\n    displayName: Stato\n  note.due:\n    type: date\n  note.done:\n    type: checkbox\nviews:\n  - type: table\n    name: Tabella\n    order: [file.name, note.status, note.due, note.done, note.extra]\n    sort:\n      - property: note.due\n        direction: DESC\n",
+    )
+    .unwrap();
+    let root = dir.to_string_lossy().to_string();
+    (dir, root)
+}
+
+#[test]
+fn a_base_file_selects_rows_and_types_columns() {
+    let (dir, root) = task_vault("base_query");
+    let r = query_base_keyed(&root, Some(&dir.join("Tasks.base").to_string_lossy()), &no_keys()).unwrap();
+    // inFolder + != "done": due righe, nessuna da Altro/.
+    let mut names: Vec<&str> = r.rows.iter().map(|x| x.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["compito-1", "compito-2"]);
+    let cols: Vec<(&str, &str, bool)> = r.columns.iter().map(|c| (c.key.as_str(), c.ty.as_str(), c.declared)).collect();
+    assert_eq!(cols, [("file.name", "text", false), ("status", "select", true), ("due", "date", true), ("done", "checkbox", true), ("extra", "text", false)]);
+    assert_eq!(r.columns[1].label, "Stato");
+    assert_eq!(r.columns[1].options, ["todo", "doing", "done"]);
+    assert_eq!(r.rows[0].values["status"], "todo");
+    assert_eq!(r.rows[0].values["done"], false);
+    assert_eq!(r.sort.as_ref().map(|s| (s.key.as_str(), s.desc)), Some(("due", true)));
+    assert_eq!(r.new_folder.as_deref(), Some("Tasks"));
+    assert_eq!(r.name, "Tabella");
+}
+
+#[test]
+fn the_default_base_lists_every_note_with_what_it_finds() {
+    let (_dir, root) = task_vault("base_default");
+    let r = query_base_keyed(&root, None, &no_keys()).unwrap();
+    assert_eq!(r.rows.len(), 4);
+    let keys: Vec<&str> = r.columns.iter().map(|c| c.key.as_str()).collect();
+    assert_eq!(keys, ["file.name", "file.folder", "done", "due", "status", "tags"]);
+    assert!(r.columns.iter().all(|c| !c.declared), "senza .base nessuna cella è modificabile");
+}
+
+#[test]
+fn base_filters_support_tags_and_or_not_and_reject_the_rest() {
+    let (dir, root) = task_vault("base_filters");
+    let q = |filters: &str| {
+        fs::write(dir.join("F.base"), format!("filters:\n{filters}\n")).unwrap();
+        query_base_keyed(&root, Some(&dir.join("F.base").to_string_lossy()), &no_keys())
+    };
+    // hasTag guarda sia i tag nel corpo sia la proprietà `tags`.
+    assert_eq!(q("  and:\n    - file.hasTag(\"cosa\")").unwrap().rows.len(), 3);
+    assert_eq!(q("  and:\n    - file.hasTag(\"lavoro\")").unwrap().rows.len(), 3);
+    assert_eq!(q("  or:\n    - status == \"todo\"\n    - done == true").unwrap().rows.len(), 3);
+    assert_eq!(q("  not:\n    - file.inFolder(\"Tasks\")").unwrap().rows.len(), 1);
+    let err = q("  and:\n    - 'file.mtime > now()'").err().unwrap();
+    assert!(err.contains("Filtro non supportato"), "{err}");
+}
+
+#[test]
+fn encrypted_notes_never_appear_in_a_base() {
+    let (dir, root) = task_vault("base_encrypted");
+    write_encrypted(&dir.join("Tasks/segreto.md"), "---\nstatus: todo\n---\ncorpo\n");
+    let r = query_base_keyed(&root, None, &test_keys()).unwrap();
+    assert!(r.rows.iter().all(|x| x.name != "segreto"), "una nota cifrata è finita in tabella");
+}
+
+#[test]
+fn set_property_edits_the_note_and_the_table_follows() {
+    let (dir, root) = task_vault("base_set");
+    let note = dir.join("Tasks/compito-1.md").to_string_lossy().to_string();
+    set_property_keyed(&root, &note, "status", &serde_json::json!("done"), &no_keys()).unwrap();
+    let text = fs::read_to_string(&note).unwrap();
+    assert!(text.contains("status: done\n") && text.contains("Corpo #cosa"), "{text}");
+    let r = query_base_keyed(&root, Some(&dir.join("Tasks.base").to_string_lossy()), &no_keys()).unwrap();
+    let names: Vec<&str> = r.rows.iter().map(|x| x.name.as_str()).collect();
+    assert_eq!(names, ["compito-2"], "la riga non è uscita dal filtro dopo la modifica");
+    // Fuori dal vault e fuori dalle note Markdown: no.
+    let other = tempdir("base_set_outside");
+    fs::write(other.join("x.md"), "x").unwrap();
+    assert!(set_property_keyed(&root, &other.join("x.md").to_string_lossy(), "a", &serde_json::json!(1), &no_keys()).is_err());
+    assert!(set_property_keyed(&root, &dir.join("Tasks.base").to_string_lossy(), "a", &serde_json::json!(1), &no_keys()).is_err());
+}
+
+#[test]
+fn set_property_keeps_an_encrypted_note_encrypted() {
+    let dir = tempdir("base_set_enc");
+    let note = dir.join("segreta.md");
+    write_encrypted(&note, "---\nstatus: todo\n---\ncorpo\n");
+    let root = dir.to_string_lossy().to_string();
+    // Bloccato: rifiuta, e il file non si tocca.
+    let before = fs::read(&note).unwrap();
+    assert!(set_property_keyed(&root, &note.to_string_lossy(), "status", &serde_json::json!("done"), &no_keys()).is_err());
+    assert_eq!(fs::read(&note).unwrap(), before);
+    // Sbloccato: scrive, e resta cifrata.
+    set_property_keyed(&root, &note.to_string_lossy(), "status", &serde_json::json!("done"), &test_keys()).unwrap();
+    assert!(crypto::is_encrypted(&fs::read(&note).unwrap()), "la nota è tornata in chiaro");
+    assert!(read_file_keyed(&note.to_string_lossy(), &test_keys()).unwrap().contains("status: done"));
+}
+
+#[test]
+fn saving_a_base_sort_keeps_types_and_options() {
+    let (dir, root) = task_vault("base_sort");
+    let base = dir.join("Tasks.base").to_string_lossy().to_string();
+    let sort = || {
+        query_base_keyed(&root, Some(&base), &no_keys())
+            .unwrap()
+            .sort
+            .map(|s| (s.key, s.desc))
+    };
+    save_base_sort_keyed(&base, Some("status"), false, &no_keys()).unwrap();
+    let text = fs::read_to_string(&base).unwrap();
+    assert!(text.contains("note.status") && text.contains("type: select") && text.contains("displayName: Stato"), "{text}");
+    assert_eq!(sort(), Some(("status".into(), false)));
+    save_base_sort_keyed(&base, Some("file.name"), true, &no_keys()).unwrap();
+    assert_eq!(sort(), Some(("file.name".into(), true)));
+    save_base_sort_keyed(&base, None, false, &no_keys()).unwrap();
+    assert_eq!(sort(), None);
+}
+
+#[test]
+fn list_bases_skips_hidden_folders() {
+    let (dir, root) = task_vault("base_list");
+    fs::create_dir_all(dir.join(".trash")).unwrap();
+    fs::write(dir.join(".trash/vecchio.base"), "").unwrap();
+    let found = list_bases(root).unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].ends_with("Tasks.base"));
+}
