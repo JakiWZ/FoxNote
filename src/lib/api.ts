@@ -116,21 +116,30 @@ export const listEncryptedNotes = (root: string) =>
   invoke<string[]>("list_encrypted_notes", { root });
 export const collectTags = (root: string) =>
   invoke<[string, number][]>("collect_tags", { root });
-// ---- Database (file .base): righe, colonne tipizzate, modifica delle celle ----
+// ---- Database (file .base): righe, colonne tipizzate, viste, modifica delle celle ----
 export type BaseColumnType =
   | "text"
   | "number"
   | "date"
   | "checkbox"
   | "select"
+  | "status"
   | "multi_select"
   | "relation";
+/** Un'opzione di select, multi-select o status. */
+export interface BaseOption {
+  name: string;
+  /** Colore di Notion (`gray`, `blue`, ...); assente = scelto in automatico. */
+  color: string | null;
+  /** Solo status: `todo`, `in_progress` o `complete`. */
+  group: string | null;
+}
 export interface BaseColumn {
   /** `file.name`, `file.folder`, oppure il nome della proprietà. */
   key: string;
   label: string;
   type: BaseColumnType;
-  options: string[];
+  options: BaseOption[];
   /** Tipo dichiarato nel `.base`: solo allora la cella si modifica. */
   declared: boolean;
 }
@@ -140,27 +149,57 @@ export interface BaseRow {
   folder: string;
   values: Record<string, unknown>;
 }
+export interface BaseViewInfo {
+  name: string;
+  /** `table`, `board`; altri tipi (cards, list, map) si leggono come tabella. */
+  type: string;
+}
 export interface BaseResult {
   name: string;
+  views: BaseViewInfo[];
+  view: number;
+  viewType: string;
   columns: BaseColumn[];
   rows: BaseRow[];
   sort: { key: string; desc: boolean } | null;
   /** Cartella (relativa al vault) dove nasce una riga nuova, se il `.base` la dichiara. */
   new_folder: string | null;
+  /** Board: proprietà delle colonne e delle corsie. */
+  groupBy: string | null;
+  subGroupBy: string | null;
+  /** Le proprietà select e status dichiarate: quelle che si possono raggruppare. */
+  groupable: { key: string; label: string }[];
+  /** Qualcosa nella vista non si può mostrare. */
+  notice: string | null;
 }
 export const listBases = (root: string) => invoke<string[]>("list_bases", { root });
 /** Senza `basePath`: tutte le note, con le proprietà che hanno. */
-export const queryBase = (root: string, basePath: string | null) =>
-  invoke<BaseResult>("query_base", { root, basePath });
+export const queryBase = (root: string, basePath: string | null, view = 0) =>
+  invoke<BaseResult>("query_base", { root, basePath, view });
 /** `null` o testo vuoto tolgono la proprietà dal frontmatter. */
 export const setProperty = (root: string, path: string, key: string, value: unknown) =>
   invoke<void>("set_property", { root, path, key, value });
 export const saveBaseSort = (
   root: string,
   basePath: string,
+  view: number,
   key: string | null,
   desc: boolean
-) => invoke<void>("save_base_sort", { root, basePath, key, desc });
+) => invoke<void>("save_base_sort", { root, basePath, view, key, desc });
+/** Aggiunge una vista in coda al `.base` e ne restituisce l'indice. */
+export const addBaseView = (root: string, basePath: string, name: string, kind: "table" | "board") =>
+  invoke<number>("add_base_view", { root, basePath, name, kind });
+/** Colonne e corsie di una board (`null` toglie). */
+export const saveBaseGroup = (
+  root: string,
+  basePath: string,
+  view: number,
+  group: string | null,
+  sub: string | null
+) => invoke<void>("save_base_group", { root, basePath, view, group, sub });
+/** Aggiunge un'opzione a una proprietà select, multi-select o status. */
+export const addBaseOption = (root: string, basePath: string, key: string, name: string) =>
+  invoke<void>("add_base_option", { root, basePath, key, name });
 export const savePastedImage = (
   root: string,
   dir: string,

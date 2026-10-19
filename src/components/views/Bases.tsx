@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../shell/Icon";
+import BaseBoard from "./BaseBoard";
 import BaseCell, { display } from "./BaseCell";
+import { compareRows } from "./baseSort";
 import {
+  addBaseOption,
+  addBaseView,
   createFile,
   listBases,
   queryBase,
+  saveBaseGroup,
   saveBaseSort,
   setProperty,
   writeFile,
@@ -22,32 +27,24 @@ interface Props {
 
 const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1).replace(/\.base$/, "");
 
-/** Il valore di una riga per una colonna, come stringa o numero ordinabile. */
-function cellValue(r: BaseRow, c: BaseColumn): string | number {
-  if (c.key === "file.name") return r.name;
-  if (c.key === "file.folder") return r.folder;
-  const v = r.values[c.key];
-  if (c.type === "number") return typeof v === "number" ? v : Number.NEGATIVE_INFINITY;
-  if (c.type === "checkbox") return v === true ? 1 : 0;
-  return display(v);
-}
-
-/** Tabella di un database: le note come righe, le proprietà come colonne. */
+/** Un database: le note come righe, le proprietà come colonne, in più viste (tabella, board). */
 export default function Bases({ noteNames, vault, onOpenNote }: Props) {
   const [bases, setBases] = useState<string[]>([]);
   const [basePath, setBasePath] = useState<string | null>(null);
+  const [view, setView] = useState(0);
   const [result, setResult] = useState<BaseResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: string; desc: boolean } | null>(null);
   const [textFilter, setTextFilter] = useState("");
   const [newName, setNewName] = useState<string | null>(null);
+  const [newView, setNewView] = useState<{ name: string; kind: "table" | "board" } | null>(null);
   const request = useRef(0);
 
   const load = useCallback(
     async (initSort: boolean) => {
       const id = ++request.current;
       try {
-        const [list, res] = await Promise.all([listBases(vault), queryBase(vault, basePath)]);
+        const [list, res] = await Promise.all([listBases(vault), queryBase(vault, basePath, view)]);
         if (id !== request.current) return; // è arrivata una richiesta più recente
         setBases(list);
         setResult(res);
@@ -57,18 +54,24 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
         if (id === request.current) setError(String(e));
       }
     },
-    [vault, basePath]
+    [vault, basePath, view]
   );
 
-  // Cambio di database: ordinamento da quello salvato nel file.
+  // Cambio di database o di vista: ordinamento da quello salvato nel file.
   useEffect(() => {
     setResult(null);
     void load(true);
-  }, [basePath, vault]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [basePath, vault, view]); // eslint-disable-line react-hooks/exhaustive-deps
   // Cambio delle note: si rilegge senza toccare l'ordinamento scelto.
   useEffect(() => {
     void load(false);
   }, [noteNames]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pickBase = (p: string | null) => {
+    setBasePath(p);
+    setView(0);
+    setNewView(null);
+  };
 
   const rows = useMemo(() => {
     if (!result) return [];
@@ -83,33 +86,36 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
     }
     const col = result.columns.find((c) => c.key === sort?.key);
     if (!col || !sort) return v;
-    return [...v].sort((a, b) => {
-      const x = cellValue(a, col);
-      const y = cellValue(b, col);
-      const c =
-        typeof x === "number" && typeof y === "number"
-          ? x - y
-          : String(x).localeCompare(String(y), undefined, { numeric: true });
-      return sort.desc ? -c : c;
-    });
+    return [...v].sort((a, b) => compareRows(a, b, col, sort.desc));
   }, [result, textFilter, sort]);
 
   const toggleSort = (key: string) => {
     const next = sort?.key === key ? { key, desc: !sort.desc } : { key, desc: false };
     setSort(next);
     if (basePath) {
-      saveBaseSort(vault, basePath, next.key, next.desc).catch((e) => setError(String(e)));
+      saveBaseSort(vault, basePath, view, next.key, next.desc).catch((e) => setError(String(e)));
     }
   };
 
-  const commit = async (row: BaseRow, col: BaseColumn, value: unknown) => {
+  const attempt = async (action: () => Promise<unknown>) => {
     try {
-      await setProperty(vault, row.path, col.key, value);
+      await action();
       await load(false);
     } catch (e) {
       setError(String(e));
     }
   };
+
+  const commit = (row: BaseRow, col: BaseColumn, value: unknown) =>
+    attempt(() => setProperty(vault, row.path, col.key, value));
+
+  const moveCard = (row: BaseRow, updates: Record<string, string | null>) =>
+    attempt(async () => {
+      for (const [key, value] of Object.entries(updates)) await setProperty(vault, row.path, key, value);
+    });
+
+  const createOption = (col: BaseColumn) =>
+    basePath ? (name: string) => addBaseOption(vault, basePath, col.key, name) : undefined;
 
   const createRow = async (name: string) => {
     setNewName(null);
@@ -117,16 +123,27 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
     if (!clean) return;
     const folder = result?.new_folder ? `${result.new_folder}/` : "";
     const path = `${vault}/${folder}${clean}.md`;
-    try {
+    await attempt(async () => {
       await createFile(vault, path);
       await writeFile(vault, path, "");
-      await load(false);
+    });
+  };
+
+  const createView = async () => {
+    if (!basePath || !newView) return;
+    const { name, kind } = newView;
+    setNewView(null);
+    try {
+      const index = await addBaseView(vault, basePath, name, kind);
+      if (index === view) await load(true);
+      else setView(index);
     } catch (e) {
       setError(String(e));
     }
   };
 
   const columns = result?.columns ?? [];
+  const isBoard = result?.viewType === "board";
   return (
     <div className="base-host">
       <div className="base-toolbar">
@@ -135,7 +152,7 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
           className="base-select"
           title="Database"
           value={basePath ?? ""}
-          onChange={(e) => setBasePath(e.target.value || null)}
+          onChange={(e) => pickBase(e.target.value || null)}
         >
           <option value="">Tutte le note</option>
           {bases.map((b) => (
@@ -145,6 +162,43 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
           ))}
         </select>
         <span className="canvas-hint">{result ? `${rows.length} righe` : "Lettura note…"}</span>
+        {isBoard && result && basePath && (
+          <>
+            {(
+              [
+                ["Colonne", result.groupBy, false],
+                ["Corsie", result.subGroupBy, true],
+              ] as const
+            ).map(([label, current, optional]) => (
+              <label key={label} className="base-group-pick">
+                {label}
+                <select
+                  className="base-select"
+                  value={current ?? ""}
+                  onChange={(e) => {
+                    const v = e.target.value || null;
+                    void attempt(() =>
+                      saveBaseGroup(
+                        vault,
+                        basePath,
+                        view,
+                        optional ? result.groupBy : v,
+                        optional ? v : result.subGroupBy
+                      )
+                    );
+                  }}
+                >
+                  {(optional || !current) && <option value="">{optional ? "Nessuna" : "Scegli…"}</option>}
+                  {result.groupable.map((g) => (
+                    <option key={g.key} value={g.key}>
+                      {g.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </>
+        )}
         <span style={{ flex: 1 }} />
         {basePath &&
           (newName === null ? (
@@ -176,52 +230,110 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
         />
       </div>
 
+      {basePath && result && (
+        <div className="base-tabs">
+          {result.views.map((v, i) => (
+            <button
+              key={i}
+              className={`base-tab${i === result.view ? " active" : ""}`}
+              onClick={() => setView(i)}
+            >
+              {v.type === "board" ? "▥" : "▦"} {v.name}
+            </button>
+          ))}
+          {newView === null ? (
+            <button className="base-tab" title="Nuova vista" onClick={() => setNewView({ name: "", kind: "table" })}>
+              ＋
+            </button>
+          ) : (
+            <span className="base-newview">
+              <input
+                className="base-search"
+                autoFocus
+                placeholder="Nome della vista…"
+                value={newView.name}
+                onChange={(e) => setNewView({ ...newView, name: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void createView();
+                  if (e.key === "Escape") setNewView(null);
+                }}
+              />
+              <select
+                className="base-select"
+                value={newView.kind}
+                onChange={(e) => setNewView({ ...newView, kind: e.target.value as "table" | "board" })}
+              >
+                <option value="table">Tabella</option>
+                <option value="board">Board</option>
+              </select>
+              <button className="navbtn" title="Crea" onClick={() => void createView()}>
+                <Icon name="plus" size={14} />
+              </button>
+              <button className="navbtn" title="Annulla" onClick={() => setNewView(null)}>
+                <Icon name="x" size={14} />
+              </button>
+            </span>
+          )}
+        </div>
+      )}
+
       {error && <div className="base-error">{error}</div>}
 
       <div className="base-scroll">
-        <table className="base-table">
-          <thead>
-            <tr>
-              {columns.map((c) => (
-                <th key={c.key} onClick={() => toggleSort(c.key)}>
-                  {c.label} {sort?.key === c.key ? (sort.desc ? "▼" : "▲") : ""}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.path} onClick={() => onOpenNote(r.path)}>
-                {columns.map((c) =>
-                  c.key === "file.name" ? (
-                    <td key={c.key} className="base-name">
-                      <Icon name="file" size={13} /> {r.name}
-                    </td>
-                  ) : c.key === "file.folder" ? (
-                    <td key={c.key} className="base-folder">
-                      {r.folder}
-                    </td>
-                  ) : (
-                    <td key={c.key} onClick={(e) => c.declared && e.stopPropagation()}>
-                      <BaseCell column={c} value={r.values[c.key]} onCommit={(v) => void commit(r, c, v)} />
-                    </td>
-                  )
-                )}
+        {result?.notice ? (
+          <div className="base-empty-hint">{result.notice}</div>
+        ) : isBoard && result ? (
+          <BaseBoard result={{ ...result, rows }} onMove={(r, u) => void moveCard(r, u)} onOpenNote={onOpenNote} />
+        ) : (
+          <table className="base-table">
+            <thead>
+              <tr>
+                {columns.map((c) => (
+                  <th key={c.key} onClick={() => toggleSort(c.key)}>
+                    {c.label} {sort?.key === c.key ? (sort.desc ? "▼" : "▲") : ""}
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-        {result && rows.length === 0 && <div className="tree-empty">Nessuna nota</div>}
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.path} onClick={() => onOpenNote(r.path)}>
+                  {columns.map((c) =>
+                    c.key === "file.name" ? (
+                      <td key={c.key} className="base-name">
+                        <Icon name="file" size={13} /> {r.name}
+                      </td>
+                    ) : c.key === "file.folder" ? (
+                      <td key={c.key} className="base-folder">
+                        {r.folder}
+                      </td>
+                    ) : (
+                      <td key={c.key} onClick={(e) => c.declared && e.stopPropagation()}>
+                        <BaseCell
+                          column={c}
+                          value={r.values[c.key]}
+                          onCommit={(v) => void commit(r, c, v)}
+                          onCreateOption={c.declared ? createOption(c) : undefined}
+                        />
+                      </td>
+                    )
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {result && rows.length === 0 && !isBoard && <div className="tree-empty">Nessuna nota</div>}
         {result && !basePath && columns.length <= 2 && rows.length > 0 && (
           <div className="base-empty-hint">
             Nessuna proprietà trovata. Aggiungi un frontmatter YAML alle note:
             <pre>{"---\nstato: in corso\ntag: progetto\n---"}</pre>
           </div>
         )}
-        {basePath && result && (
+        {basePath && result && !isBoard && (
           <div className="base-empty-hint">
             Le celle si modificano solo per le proprietà con un tipo dichiarato nel file{" "}
-            <code>{baseName(basePath)}.base</code> (<code>type: select</code>, <code>date</code>,{" "}
+            <code>{baseName(basePath)}.base</code> (<code>type: select</code>, <code>status</code>, <code>date</code>,{" "}
             <code>number</code>, <code>checkbox</code>, <code>multi_select</code>).
           </div>
         )}

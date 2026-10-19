@@ -1,10 +1,13 @@
 import type { BaseColumn } from "../../lib/api";
+import OptionPicker from "./OptionPicker";
 
 interface Props {
   column: BaseColumn;
   value: unknown;
   /** Scrive il nuovo valore; `null` svuota la cella (la proprietà esce dal frontmatter). */
   onCommit: (value: unknown) => void;
+  /** Aggiunge un'opzione al `.base`; senza, la cella non può crearne. */
+  onCreateOption?: (name: string) => Promise<void>;
 }
 
 /** Il valore come testo, per le celle in sola lettura. */
@@ -19,7 +22,7 @@ export function display(value: unknown): string {
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Una cella di tabella: l'editor giusto per il tipo dichiarato nel `.base`. */
-export default function BaseCell({ column, value, onCommit }: Props) {
+export default function BaseCell({ column, value, onCommit, onCreateOption }: Props) {
   // Tipo non dichiarato, o un valore che l'editor del tipo non saprebbe
   // riscrivere senza cambiarlo (data con ora, oggetto): si mostra e basta.
   // Una proprietà assente dalla nota (`undefined`) è una cella vuota, modificabile.
@@ -27,7 +30,7 @@ export default function BaseCell({ column, value, onCommit }: Props) {
   const readOnly =
     !column.declared ||
     (column.type === "date" && typeof value === "string" && value !== "" && !ISO_DAY.test(value)) ||
-    (["text", "relation", "number", "select", "date"].includes(column.type) && !scalar);
+    (["text", "relation", "number", "select", "status", "date"].includes(column.type) && !scalar);
   if (readOnly) return <>{display(value)}</>;
 
   // `key` rimonta l'input quando il valore cambia da fuori (ricarica della tabella).
@@ -78,58 +81,27 @@ export default function BaseCell({ column, value, onCommit }: Props) {
           onKeyDown={onEnter}
         />
       );
-    case "select": {
-      const current = typeof value === "string" ? value : "";
-      const options = current && !column.options.includes(current) ? [current, ...column.options] : column.options;
+    case "select":
+    case "status":
       return (
-        <select
-          className="base-cell-input"
-          value={current}
-          onChange={(e) => onCommit(e.target.value || null)}
-        >
-          <option value="">—</option>
-          {options.map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
-          ))}
-        </select>
+        <OptionPicker
+          column={column}
+          value={typeof value === "string" ? value : null}
+          multi={false}
+          onChange={(v) => onCommit(v)}
+          onCreate={onCreateOption}
+        />
       );
-    }
-    case "multi_select": {
-      const items = Array.isArray(value) ? value.map(display) : value ? [display(value)] : [];
-      const free = column.options.filter((o) => !items.includes(o));
+    case "multi_select":
       return (
-        <span className="base-chips">
-          {items.map((it) => (
-            <span key={it} className="base-chip">
-              {it}
-              <button
-                className="base-chip-x"
-                title="Togli"
-                onClick={() => onCommit(items.filter((x) => x !== it))}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-          {free.length > 0 && (
-            <select
-              className="base-cell-input base-chip-add"
-              value=""
-              onChange={(e) => e.target.value && onCommit([...items, e.target.value])}
-            >
-              <option value="">+</option>
-              {free.map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-            </select>
-          )}
-        </span>
+        <OptionPicker
+          column={column}
+          value={Array.isArray(value) ? value.map(display) : value ? [display(value)] : []}
+          multi
+          onChange={(v) => onCommit(v)}
+          onCreate={onCreateOption}
+        />
       );
-    }
     default:
       return (
         <input
