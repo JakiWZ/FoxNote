@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { BaseResult } from "../../lib/api";
 
 const result: BaseResult = {
@@ -46,6 +46,20 @@ describe("Bases", () => {
     // scarta la prima, e l'ordinamento del file non doveva andare perso.
     render(<Bases noteNames={[]} vault="/v" onOpenNote={vi.fn()} />);
     await waitFor(() => expect(screen.getByText(/Scadenza/).textContent).toContain("▼"));
+  });
+
+  it("cambiando vault non chiede al nuovo vault il database del vecchio", async () => {
+    api.listBases.mockResolvedValue(["/a/Tasks.base"]);
+    const { rerender } = render(<Bases noteNames={[]} vault="/a" onOpenNote={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole("option", { name: "Tasks" })).toBeTruthy());
+    fireEvent.change(screen.getByTitle("Database"), { target: { value: "/a/Tasks.base" } });
+    await waitFor(() => expect(api.queryBase).toHaveBeenCalledWith("/a", "/a/Tasks.base", 0));
+    api.queryBase.mockClear();
+    api.listBases.mockResolvedValue([]);
+    rerender(<Bases noteNames={[]} vault="/b" onOpenNote={vi.fn()} />);
+    await waitFor(() => expect(api.queryBase).toHaveBeenCalledWith("/b", null, 0));
+    expect(api.queryBase).not.toHaveBeenCalledWith("/b", "/a/Tasks.base", expect.anything());
+    expect((screen.getByTitle("Database") as HTMLSelectElement).value).toBe("");
   });
 
   it("senza ordinamento salvato non inventa una freccia", async () => {

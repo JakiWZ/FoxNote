@@ -30,8 +30,12 @@ const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1).replace(/\.base$
 /** Un database: le note come righe, le proprietà come colonne, in più viste (tabella, board). */
 export default function Bases({ noteNames, vault, onOpenNote }: Props) {
   const [bases, setBases] = useState<string[]>([]);
-  const [basePath, setBasePath] = useState<string | null>(null);
-  const [view, setView] = useState(0);
+  // Il database e la vista scelti valgono per il vault in cui li si è scelti: se il
+  // vault cambia con questa vista aperta, si riparte da "Tutte le note" invece di
+  // chiedere al nuovo vault un file del vecchio.
+  const [sel, setSel] = useState({ vault, basePath: null as string | null, view: 0 });
+  const { basePath, view } = sel.vault === vault ? sel : { basePath: null, view: 0 };
+  const setView = (i: number) => setSel({ vault, basePath, view: i });
   const [result, setResult] = useState<BaseResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: string; desc: boolean } | null>(null);
@@ -75,8 +79,7 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
   }, [noteNames]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickBase = (p: string | null) => {
-    setBasePath(p);
-    setView(0);
+    setSel({ vault, basePath: p, view: 0 });
     setNewView(null);
   };
 
