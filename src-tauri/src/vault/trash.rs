@@ -1,18 +1,41 @@
 //! Comandi del cestino `.trash/`. FoxNote non cancella mai in modo definitivo:
 //! sposta in `.trash` dentro il vault, da dove si può ripristinare o svuotare.
-//! Il nome delle voci nel cestino può avere un prefisso `N_` (aggiunto in
-//! `io::delete_path` per evitare collisioni) che qui viene tolto al ripristino.
+//! Una collisione di nomi viene messa in una sottocartella `_dupN/` (creata
+//! in `io::delete_path`) invece di alterare il nome del file: un file
+//! originale chiamato ad es. "1_report.md" era prima indistinguibile da un
+//! prefisso aggiunto da FoxNote, e veniva ripristinato con il nome troncato
+//! (bug fix). Le voci in `_dupN/` sono esposte come `"_dupN/nome"`.
+//!
+//! Una cartella `_dupN/` è riconosciuta dalla presenza del file sentinella
+//! [`super::TRASH_DUP_SENTINEL`] al suo interno, non dal nome: `_dupN` è solo
+//! una convenzione, e una cartella *utente* chiamata per coincidenza `_dup1`
+//! non deve mai essere scambiata per una cartella interna del cestino (bug fix).
 use std::fs;
 use std::path::Path;
 
 use serde::Serialize;
 
-use super::{assert_within, safe_name};
+use super::{assert_within, safe_name, TRASH_DUP_SENTINEL};
+
+/// True se `dir` è una cartella di collisione creata da FoxNote stesso.
+fn is_dup_folder(dir: &Path) -> bool {
+    dir.join(TRASH_DUP_SENTINEL).is_file()
+}
 
 #[derive(Serialize)]
 pub struct TrashEntry {
     pub name: String,
     pub is_dir: bool,
+}
+
+/// Valida ogni segmento di un identificatore di voce del cestino: può essere
+/// un nome semplice, o `"_dupN/nome"` per una voce che era in collisione.
+/// `safe_name` da sola rifiuta '/', quindi va applicata segmento per segmento.
+fn safe_trash_name(name: &str) -> Result<(), String> {
+    for seg in name.split('/') {
+        safe_name(seg)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -23,10 +46,22 @@ pub fn list_trash(root: String) -> Result<Vec<TrashEntry>, String> {
     }
     let mut items = Vec::new();
     for entry in fs::read_dir(&trash).map_err(|e| e.to_string())?.filter_map(|e| e.ok()) {
-        items.push(TrashEntry {
-            name: entry.file_name().to_string_lossy().to_string(),
-            is_dir: entry.path().is_dir(),
-        });
+        let fname = entry.file_name().to_string_lossy().to_string();
+        let epath = entry.path();
+        if epath.is_dir() && is_dup_folder(&epath) {
+            for inner in fs::read_dir(&epath).into_iter().flatten().filter_map(|e| e.ok()) {
+                let iname = inner.file_name().to_string_lossy().to_string();
+                if iname == TRASH_DUP_SENTINEL {
+                    continue;
+                }
+                items.push(TrashEntry {
+                    name: format!("{fname}/{iname}"),
+                    is_dir: inner.path().is_dir(),
+                });
+            }
+            continue;
+        }
+        items.push(TrashEntry { name: fname, is_dir: epath.is_dir() });
     }
     items.sort_by_key(|a| a.name.to_lowercase());
     Ok(items)
@@ -35,31 +70,47 @@ pub fn list_trash(root: String) -> Result<Vec<TrashEntry>, String> {
 /// Restore a trashed item back to the vault root.
 #[tauri::command]
 pub fn restore_trash(root: String, name: String) -> Result<(), String> {
-    safe_name(&name)?;
+    safe_trash_name(&name)?;
     let trash = Path::new(&root).join(".trash");
     let src = trash.join(&name);
     assert_within(&trash, &src)?;
-    // Strip the "N_" collision prefix added on delete, if present.
-    let restored_name = name.split_once('_').map(|x| x.1).filter(|_| name.chars().next().is_some_and(|c| c.is_ascii_digit())).unwrap_or(&name);
+    let restored_name = name.rsplit('/').next().unwrap_or(&name);
     safe_name(restored_name)?;
     let dest = Path::new(&root).join(restored_name);
     if dest.exists() {
         return Err("Esiste già un elemento con questo nome nel vault".into());
     }
-    fs::rename(src, dest).map_err(|e| e.to_string())
+    fs::rename(&src, &dest).map_err(|e| e.to_string())?;
+    // Clean up an emptied _dupN folder so .trash doesn't accumulate husks.
+    // Gated on is_dup_folder, not just "parent != trash": a real user folder
+    // must never be auto-deleted just because something restored from it.
+    if let Some(parent) = src.parent() {
+        if parent != trash && is_dup_folder(parent) {
+            let _ = fs::remove_file(parent.join(TRASH_DUP_SENTINEL));
+            let _ = fs::remove_dir(parent);
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
 pub fn delete_trash_item(root: String, name: String) -> Result<(), String> {
-    safe_name(&name)?;
+    safe_trash_name(&name)?;
     let trash = Path::new(&root).join(".trash");
     let p = trash.join(&name);
     assert_within(&trash, &p)?;
-    if p.is_dir() {
-        fs::remove_dir_all(p).map_err(|e| e.to_string())
+    let result = if p.is_dir() {
+        fs::remove_dir_all(&p).map_err(|e| e.to_string())
     } else {
-        fs::remove_file(p).map_err(|e| e.to_string())
+        fs::remove_file(&p).map_err(|e| e.to_string())
+    };
+    if let Some(parent) = p.parent() {
+        if parent != trash && is_dup_folder(parent) {
+            let _ = fs::remove_file(parent.join(TRASH_DUP_SENTINEL));
+            let _ = fs::remove_dir(parent);
+        }
     }
+    result
 }
 
 #[tauri::command]

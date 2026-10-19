@@ -14,7 +14,7 @@ use crate::crypto::{CryptoState, KeySet};
 
 use super::{
     assert_parent_within, assert_within, note_state, read_note, reject_traversal,
-    safe_name, write_atomic, write_note,
+    safe_name, write_atomic, write_note, RenameResult,
 };
 
 /// Read a note as text, transparently decrypting it when it is an encrypted
@@ -90,18 +90,106 @@ pub fn create_folder(root: String, path: String) -> Result<(), String> {
     fs::create_dir_all(&path).map_err(|e| e.to_string())
 }
 
+/// Rename a file or folder. For a folder, also rewrites any Markdown link
+/// (`](old/rel/path/...)`) that pointed at something inside it, the same way
+/// `rename_file` does for a single file. `[[wikilink]]`s are unaffected —
+/// they resolve by note name, not by path — but plain relative links to
+/// assets (images, attachments) inside a renamed folder used to silently
+/// break, since this command only ever touched the filesystem (bug fix).
 #[tauri::command]
-pub fn rename_path(root: String, from: String, to: String) -> Result<(), String> {
-    let base = Path::new(&root);
+pub fn rename_path(
+    root: String,
+    from: String,
+    to: String,
+    state: State<'_, CryptoState>,
+) -> Result<RenameResult, String> {
+    rename_path_keyed(&root, &from, &to, &state.keys())
+}
+
+pub(crate) fn rename_path_keyed(
+    root: &str,
+    from: &str,
+    to: &str,
+    keys: &KeySet,
+) -> Result<RenameResult, String> {
+    let base = Path::new(root);
     // Prima non si controllava nulla rispetto al vault: `safe_name` guarda solo
     // l'ultimo segmento, quindi un `from` o un `to` fuori dal vault passavano.
-    assert_within(base, Path::new(&from))?;
-    assert_parent_within(base, Path::new(&to))?;
-    safe_name(Path::new(&to).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
-    if Path::new(&to).exists() {
+    assert_within(base, Path::new(from))?;
+    assert_parent_within(base, Path::new(to))?;
+    safe_name(Path::new(to).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
+    if Path::new(to).exists() {
         return Err("Esiste già un elemento con questo nome".into());
     }
-    fs::rename(&from, &to).map_err(|e| e.to_string())
+    let was_dir = Path::new(from).is_dir();
+    fs::rename(from, to).map_err(|e| e.to_string())?;
+
+    if !was_dir {
+        return Ok(RenameResult { path: to.to_string(), unresolved_links: vec![], skipped_locked_notes: 0 });
+    }
+
+    let old_rel = relative_to_root(base, Path::new(from));
+    let new_rel = relative_to_root(base, Path::new(to));
+    let (unresolved_links, skipped_locked_notes) =
+        rewrite_folder_path_links(base, &old_rel, &new_rel, keys);
+    Ok(RenameResult { path: to.to_string(), unresolved_links, skipped_locked_notes })
+}
+
+fn relative_to_root(root: &Path, p: &Path) -> String {
+    p.strip_prefix(root)
+        .unwrap_or(p)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// Rewrite `](old_rel/...)` markdown link targets to `](new_rel/...)` across
+/// every note in the vault. Mirrors the encrypted-note handling in
+/// `rename_note_keyed`/`rename_file_keyed`: a note that can't be checked
+/// (encrypted, vault locked) is counted, not silently skipped.
+fn rewrite_folder_path_links(
+    root: &Path,
+    old_rel: &str,
+    new_rel: &str,
+    keys: &KeySet,
+) -> (Vec<String>, usize) {
+    let mut unresolved_links = Vec::new();
+    let mut skipped_locked_notes = 0usize;
+    if old_rel.is_empty() || old_rel == new_rel {
+        return (unresolved_links, skipped_locked_notes);
+    }
+    let escaped = regex::escape(old_rel);
+    let re = match regex::Regex::new(&format!(r"(\]\()({escaped}/)")) {
+        Ok(re) => re,
+        Err(_) => return (unresolved_links, skipped_locked_notes),
+    };
+    for entry in walkdir::WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) != Some("md") {
+            continue;
+        }
+        match read_note(path, keys) {
+            Some((content, note_state_val)) => {
+                let replaced = re.replace_all(&content, format!("${{1}}{new_rel}/"));
+                if replaced != content
+                    && write_note(path, replaced.as_ref(), note_state_val, keys).is_err()
+                {
+                    unresolved_links.push(path.to_string_lossy().to_string());
+                }
+            }
+            None => {
+                if fs::read(path)
+                    .map(|b| crate::crypto::is_encrypted(&b))
+                    .unwrap_or(false)
+                {
+                    skipped_locked_notes += 1;
+                }
+            }
+        }
+    }
+    (unresolved_links, skipped_locked_notes)
 }
 
 /// Move a file or folder into the vault's `.trash` (soft delete) instead of
@@ -114,12 +202,30 @@ pub fn delete_path(root: String, path: String) -> Result<(), String> {
     fs::create_dir_all(&trash).map_err(|e| e.to_string())?;
 
     let name = p.file_name().ok_or("Nome non valido")?.to_string_lossy().to_string();
-    // Avoid clobbering an existing trashed item with the same name.
+    // Avoid clobbering an existing trashed item with the same name by nesting
+    // it inside a numbered subfolder instead of mangling the filename with a
+    // "N_" prefix: a real file already named e.g. "1_report.md" used to be
+    // indistinguishable from one FoxNote had prefixed itself, so restoring it
+    // silently dropped the "1_" from its name (bug fix, see trash.rs).
     let mut dest = trash.join(&name);
     let mut n = 1;
+    let mut nested = false;
     while dest.exists() {
-        dest = trash.join(format!("{n}_{name}"));
+        dest = trash.join(format!("_dup{n}")).join(&name);
+        nested = true;
         n += 1;
+    }
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        if nested {
+            // Sentinel marking this as a collision folder FoxNote created,
+            // not a user folder that happens to be named "_dupN": list_trash
+            // must tell the two apart by this file's presence, not by name,
+            // or a real folder called e.g. "_dup1" gets silently unpacked
+            // and its structure lost on restore (bug fix).
+            fs::write(parent.join(super::TRASH_DUP_SENTINEL), b"")
+                .map_err(|e| e.to_string())?;
+        }
     }
     fs::rename(p, &dest).map_err(|e| e.to_string())
 }
@@ -154,7 +260,8 @@ pub fn rename_note(
     from: String,
     new_name: String,
     state: State<'_, CryptoState>,
-) -> Result<String, String> {
+) -> Result<RenameResult, String> {
+    assert_within(Path::new(&root), Path::new(&from))?;
     rename_note_keyed(&root, &from, &new_name, &state.keys())
 }
 
@@ -163,7 +270,7 @@ pub(crate) fn rename_note_keyed(
     from: &str,
     new_name: &str,
     keys: &KeySet,
-) -> Result<String, String> {
+) -> Result<RenameResult, String> {
     safe_name(new_name.trim_end_matches(".md"))?;
     let from_path = Path::new(&from);
     let old_stem = from_path
@@ -186,6 +293,8 @@ pub(crate) fn rename_note_keyed(
     // The link rewrite must go through read_note/write_note: writing the result
     // with a plain fs::write would silently decrypt every encrypted note that
     // happens to link to the renamed one.
+    let mut unresolved_links = Vec::new();
+    let mut skipped_locked_notes = 0usize;
     for entry in walkdir::WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
         let path = entry.path();
         if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
@@ -194,14 +303,37 @@ pub(crate) fn rename_note_keyed(
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
-        if let Some((content, state)) = read_note(path, keys) {
-            let replaced = re.replace_all(&content, format!("${{1}}{new_stem}${{2}}"));
-            if replaced != content {
-                let _ = write_note(path, replaced.as_ref(), state, keys);
+        match read_note(path, keys) {
+            Some((content, state)) => {
+                let replaced = re.replace_all(&content, format!("${{1}}{new_stem}${{2}}"));
+                if replaced != content {
+                    // Bug fix: a failed rewrite used to be discarded with
+                    // `let _ =`, so the note kept linking to the old,
+                    // now-nonexistent name with no trace of it anywhere.
+                    // Collected here and surfaced to the frontend instead.
+                    if write_note(path, replaced.as_ref(), state, keys).is_err() {
+                        unresolved_links.push(path.to_string_lossy().to_string());
+                    }
+                }
+            }
+            // read_note returns None for an encrypted note while the vault is
+            // locked: we can't even check whether it links to the renamed
+            // note, so it can't be silently treated as "nothing to update".
+            None => {
+                if fs::read(path)
+                    .map(|b| crate::crypto::is_encrypted(&b))
+                    .unwrap_or(false)
+                {
+                    skipped_locked_notes += 1;
+                }
             }
         }
     }
-    Ok(to_path.to_string_lossy().to_string())
+    Ok(RenameResult {
+        path: to_path.to_string_lossy().to_string(),
+        unresolved_links,
+        skipped_locked_notes,
+    })
 }
 
 /// Rename a non-Markdown file (e.g. an image) and update its `![[embed]]`
@@ -212,7 +344,8 @@ pub fn rename_file(
     from: String,
     new_name: String,
     state: State<'_, CryptoState>,
-) -> Result<String, String> {
+) -> Result<RenameResult, String> {
+    assert_within(Path::new(&root), Path::new(&from))?;
     rename_file_keyed(&root, &from, &new_name, &state.keys())
 }
 
@@ -221,7 +354,7 @@ pub(crate) fn rename_file_keyed(
     from: &str,
     new_name: &str,
     keys: &KeySet,
-) -> Result<String, String> {
+) -> Result<RenameResult, String> {
     safe_name(new_name)?;
     let from_path = Path::new(&from);
     let old_full = from_path.file_name().and_then(|s| s.to_str()).ok_or("Nome non valido")?.to_string();
@@ -235,6 +368,8 @@ pub(crate) fn rename_file_keyed(
     let esc = regex::escape(&old_full);
     let embed_re = regex::Regex::new(&format!(r"(?i)(!?\[\[){}(\]\]|\|)", esc)).map_err(|e| e.to_string())?;
     let md_re = regex::Regex::new(&format!(r"(?i)(\]\()([^)]*/)?{}(\))", esc)).map_err(|e| e.to_string())?;
+    let mut unresolved_links = Vec::new();
+    let mut skipped_locked_notes = 0usize;
     for entry in walkdir::WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
         let path = entry.path();
         if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
@@ -243,15 +378,29 @@ pub(crate) fn rename_file_keyed(
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
             continue;
         }
-        if let Some((content, state)) = read_note(path, keys) {
-            let step1 = embed_re.replace_all(&content, format!("${{1}}{new_name}${{2}}"));
-            let step2 = md_re.replace_all(&step1, format!("${{1}}${{2}}{new_name}${{3}}"));
-            if step2 != content {
-                let _ = write_note(path, step2.as_ref(), state, keys);
+        match read_note(path, keys) {
+            Some((content, state)) => {
+                let step1 = embed_re.replace_all(&content, format!("${{1}}{new_name}${{2}}"));
+                let step2 = md_re.replace_all(&step1, format!("${{1}}${{2}}{new_name}${{3}}"));
+                if step2 != content && write_note(path, step2.as_ref(), state, keys).is_err() {
+                    unresolved_links.push(path.to_string_lossy().to_string());
+                }
+            }
+            None => {
+                if fs::read(path)
+                    .map(|b| crate::crypto::is_encrypted(&b))
+                    .unwrap_or(false)
+                {
+                    skipped_locked_notes += 1;
+                }
             }
         }
     }
-    Ok(to_path.to_string_lossy().to_string())
+    Ok(RenameResult {
+        path: to_path.to_string_lossy().to_string(),
+        unresolved_links,
+        skipped_locked_notes,
+    })
 }
 
 /// Move a file/folder to a new parent directory (drag & drop). Returns new path.

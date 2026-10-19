@@ -28,6 +28,13 @@ pub use trash::*;
 #[cfg(test)]
 mod tests;
 
+/// Nome del file sentinella (vuoto) che marca una cartella `_dupN/` dentro
+/// `.trash` come creata da `io::delete_path` per una collisione di nomi.
+/// Riconoscere queste cartelle dalla sua presenza, non dal nome `_dupN`,
+/// evita che una cartella utente reale chiamata così venga scambiata per una
+/// cartella interna del cestino (bug fix, vedi `trash.rs`).
+pub(crate) const TRASH_DUP_SENTINEL: &str = ".foxnote-trash-dup";
+
 // ---- Tipi condivisi ----
 
 /// Voce dell'albero del vault, restituita da `scan::list_dir`.
@@ -37,6 +44,22 @@ pub struct FileNode {
     pub path: String,
     pub is_dir: bool,
     pub children: Vec<FileNode>,
+}
+
+/// Esito di una rename con riscrittura dei link: il nuovo percorso, più due
+/// segnali di link potenzialmente non aggiornati. Prima questi fallimenti
+/// venivano scartati con `let _ =`, lasciando link rotti senza che l'utente
+/// lo sapesse mai (bug fix).
+#[derive(Debug, Serialize)]
+pub struct RenameResult {
+    pub path: String,
+    /// Note che referenziavano il vecchio nome ma il tentativo di riscrittura
+    /// è fallito (scrittura su disco fallita, non un problema di chiavi).
+    pub unresolved_links: Vec<String>,
+    /// Numero di note cifrate che non è stato possibile nemmeno controllare
+    /// perché il vault era bloccato: potrebbero linkare la nota rinominata
+    /// senza che sia stato possibile verificarlo o aggiornarlo.
+    pub skipped_locked_notes: usize,
 }
 
 /// Lo stato del file che stiamo per riscrivere.

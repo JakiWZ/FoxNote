@@ -159,9 +159,17 @@ pub struct GitBranch {
 
 #[tauri::command]
 pub fn git_branch(root: String) -> Result<GitBranch, String> {
-    let name = run(&root, &["rev-parse", "--abbrev-ref", "HEAD"])?
+    let mut name = run(&root, &["rev-parse", "--abbrev-ref", "HEAD"])?
         .trim()
         .to_string();
+    // `--abbrev-ref HEAD` returns the literal string "HEAD" for a detached
+    // HEAD (e.g. mid-rebase, or a checked-out tag/commit), which read like a
+    // real branch name in the UI. Show the short commit instead (bug fix).
+    if name == "HEAD" {
+        if let Ok(short) = run(&root, &["rev-parse", "--short", "HEAD"]) {
+            name = format!("HEAD scollegato @ {}", short.trim());
+        }
+    }
     // No upstream yet (fresh repo or unpublished branch) is normal, not an error.
     let upstream = run(&root, &["rev-parse", "--abbrev-ref", "@{upstream}"])
         .ok()
@@ -276,10 +284,10 @@ pub fn git_set_remote(root: String, url: String) -> Result<(), String> {
         return Err("L'URL del remote non può essere vuoto.".into());
     }
     // Replace an existing origin rather than failing on the second attempt.
-    if run(&root, &["remote", "get-url", "origin"]).is_ok() {
-        run(&root, &["remote", "set-url", "origin", &url]).map(|_| ())
+    if run(&root, &["remote", "get-url", "--", "origin"]).is_ok() {
+        run(&root, &["remote", "set-url", "--", "origin", &url]).map(|_| ())
     } else {
-        run(&root, &["remote", "add", "origin", &url]).map(|_| ())
+        run(&root, &["remote", "add", "--", "origin", &url]).map(|_| ())
     }
 }
 

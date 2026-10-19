@@ -86,6 +86,83 @@ fn trash_roundtrip() {
     assert!(file.exists());
 }
 
+#[test]
+fn trashing_a_file_whose_name_starts_with_a_digit_keeps_its_real_name_on_restore() {
+    // Bug fix: il vecchio schema di anti-collisione prefissava "N_" al nome
+    // per evitare scontri nel cestino, e lo toglieva al ripristino indovinando
+    // dal primo carattere — un file originale come "1_backup.md" veniva
+    // ripristinato come "backup.md", perdendo il vero nome.
+    let root = tempdir("trash_digit_name");
+    let file = root.join("1_backup.md");
+    fs::write(&file, "contenuto originale").unwrap();
+    delete_path(root.to_string_lossy().to_string(), file.to_string_lossy().to_string()).unwrap();
+    assert!(!file.exists());
+
+    let items = list_trash(root.to_string_lossy().to_string()).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].name, "1_backup.md", "il nome non deve essere alterato senza collisione");
+
+    restore_trash(root.to_string_lossy().to_string(), items[0].name.clone()).unwrap();
+    assert!(file.exists(), "il file deve tornare con il suo nome esatto");
+}
+
+#[test]
+fn trashing_a_real_folder_named_like_the_collision_scheme_survives_intact() {
+    // Bug fix: list_trash riconosceva le cartelle di collisione dal nome
+    // ("_dupN"), quindi una cartella UTENTE chiamata per coincidenza "_dup1"
+    // veniva scambiata per una cartella interna, il suo contenuto veniva
+    // esposto come voci separate, e al ripristino la struttura andava persa
+    // (la cartella "_dup1" stessa veniva cancellata dalla cleanup automatica).
+    let root = tempdir("trash_fake_dup_name");
+    let folder = root.join("_dup1");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("dentro.md"), "contenuto").unwrap();
+
+    delete_path(root.to_string_lossy().to_string(), folder.to_string_lossy().to_string()).unwrap();
+    assert!(!folder.exists());
+
+    let items = list_trash(root.to_string_lossy().to_string()).unwrap();
+    assert_eq!(items.len(), 1, "la cartella deve comparire come UNA sola voce, non spacchettata");
+    assert_eq!(items[0].name, "_dup1");
+    assert!(items[0].is_dir);
+
+    restore_trash(root.to_string_lossy().to_string(), items[0].name.clone()).unwrap();
+    assert!(folder.is_dir(), "la cartella deve tornare intatta");
+    assert_eq!(
+        fs::read_to_string(folder.join("dentro.md")).unwrap(),
+        "contenuto",
+        "il contenuto della cartella non deve essere alterato"
+    );
+}
+
+#[test]
+fn trashing_two_items_with_the_same_name_nests_the_second_and_restores_both() {
+    let root = tempdir("trash_collision");
+    let file1 = root.join("nota.md");
+    fs::write(&file1, "prima versione").unwrap();
+    delete_path(root.to_string_lossy().to_string(), file1.to_string_lossy().to_string()).unwrap();
+
+    let file2 = root.join("nota.md");
+    fs::write(&file2, "seconda versione").unwrap();
+    delete_path(root.to_string_lossy().to_string(), file2.to_string_lossy().to_string()).unwrap();
+
+    let mut items = list_trash(root.to_string_lossy().to_string()).unwrap();
+    assert_eq!(items.len(), 2);
+    items.sort_by_key(|i| i.name.clone());
+    // La prima resta "nota.md", la seconda finisce annidata in "_dup1/nota.md".
+    assert_eq!(items[0].name, "_dup1/nota.md");
+    assert_eq!(items[1].name, "nota.md");
+
+    restore_trash(root.to_string_lossy().to_string(), "nota.md".to_string()).unwrap();
+    assert_eq!(fs::read_to_string(&file1).unwrap(), "prima versione");
+
+    let e = restore_trash(root.to_string_lossy().to_string(), "_dup1/nota.md".to_string());
+    assert!(
+        e.is_err(),
+        "restituire la seconda ora collide con la prima già ripristinata"
+    );
+}
+
 // ---- Data integrity: the user's notes must survive every operation ----
 
 /// Content that would break naive handling: accents, emoji, CRLF, trailing
@@ -118,7 +195,7 @@ fn renaming_a_note_preserves_its_content() {
     let content = tricky_content();
     fs::write(&file, &content).unwrap();
 
-    let new_path = rename_note_keyed(
+    let result = rename_note_keyed(
         &dir.to_string_lossy(),
         &file.to_string_lossy(),
         "nuovo nome",
@@ -127,7 +204,7 @@ fn renaming_a_note_preserves_its_content() {
     .unwrap();
 
     assert!(!file.exists(), "il file originale è rimasto");
-    assert_eq!(fs::read_to_string(&new_path).unwrap(), content);
+    assert_eq!(fs::read_to_string(&result.path).unwrap(), content);
 }
 
 #[test]
@@ -408,16 +485,45 @@ fn renaming_cannot_reach_outside_the_vault() {
     fs::write(&fuori, "roba di qualcun altro").unwrap();
 
     assert!(
-        rename_path(
-            root.clone(),
-            fuori.to_string_lossy().into(),
-            dir.join("rubata.md").to_string_lossy().into(),
+        rename_path_keyed(
+            &root,
+            &fuori.to_string_lossy(),
+            &dir.join("rubata.md").to_string_lossy(),
+            &no_keys(),
         )
         .is_err(),
         "si è potuto rinominare un file fuori dal vault"
     );
     assert!(fuori.exists(), "il file esterno è stato spostato");
     let _ = fs::remove_file(&fuori);
+}
+
+#[test]
+fn renaming_a_folder_rewrites_relative_markdown_links_into_it() {
+    // Bug fix: rename_path toccava solo il filesystem, senza aggiornare i
+    // link markdown relativi (`](cartella/img.png)`) che puntavano dentro la
+    // cartella rinominata — a differenza di rename_note/rename_file.
+    let dir = tempdir("rename_folder_links");
+    let assets = dir.join("assets");
+    fs::create_dir_all(&assets).unwrap();
+    fs::write(assets.join("img.png"), "finto png").unwrap();
+    let note = dir.join("nota.md");
+    fs::write(&note, "vedi ![alt](assets/img.png) qui\n").unwrap();
+
+    let result = rename_path_keyed(
+        &dir.to_string_lossy(),
+        &assets.to_string_lossy(),
+        &dir.join("risorse").to_string_lossy(),
+        &no_keys(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        fs::read_to_string(&note).unwrap(),
+        "vedi ![alt](risorse/img.png) qui\n",
+        "il link relativo non è stato aggiornato dopo la rename della cartella"
+    );
+    assert!(result.unresolved_links.is_empty());
 }
 
 #[test]
@@ -438,10 +544,11 @@ fn the_error_messages_are_in_italian() {
 
     let altra = dir.join("altra.md");
     fs::write(&altra, "y").unwrap();
-    let e = rename_path(
-        root,
-        file.to_string_lossy().into(),
-        altra.to_string_lossy().into(),
+    let e = rename_path_keyed(
+        &root,
+        &file.to_string_lossy(),
+        &altra.to_string_lossy(),
+        &no_keys(),
     )
     .unwrap_err();
     assert!(e.contains("Esiste già"), "messaggio non tradotto: {e}");
@@ -561,7 +668,7 @@ fn renaming_while_locked_leaves_encrypted_notes_untouched() {
     write_encrypted(&linker, "vedi [[bersaglio]]\n");
     let before = fs::read(&linker).unwrap();
 
-    rename_note_keyed(
+    let result = rename_note_keyed(
         &dir.to_string_lossy(),
         &target.to_string_lossy(),
         "nuovo bersaglio",
@@ -570,6 +677,13 @@ fn renaming_while_locked_leaves_encrypted_notes_untouched() {
     .unwrap();
 
     assert_eq!(fs::read(&linker).unwrap(), before, "la nota cifrata è stata alterata");
+    // Bug fix: prima questo caso passava sotto silenzio. Ora deve essere
+    // segnalato al chiamante invece di apparire come una rename pulita.
+    assert_eq!(
+        result.skipped_locked_notes, 1,
+        "la nota cifrata non controllabile deve essere segnalata"
+    );
+    assert!(result.unresolved_links.is_empty());
 }
 
 #[test]

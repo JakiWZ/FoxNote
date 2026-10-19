@@ -4,6 +4,7 @@
 //! scansione rilegge tutto il vault, ora anche decifrando.
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::State;
@@ -12,6 +13,12 @@ use walkdir::WalkDir;
 use crate::crypto::{self, CryptoState, KeySet};
 
 use super::{read_note, FileNode};
+
+/// The vault folder currently allowed on the asset protocol. Tracked so the
+/// previous vault's directory can be revoked when switching: without this, the
+/// scope would accumulate and a note in vault B could resolve
+/// `http://asset.localhost/<path inside vault A>` URLs (bug fix).
+static CURRENT_ASSET_VAULT: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Un risultato di ricerca: path, numero di riga e snippet (max 200 char).
 #[derive(Serialize)]
@@ -62,6 +69,10 @@ fn build_tree(dir: &Path) -> Vec<FileNode> {
 /// never to $HOME or a broad glob: serving arbitrary local paths over a custom
 /// protocol is what allowed Obsidian's `app://local/<path>` file-exfiltration
 /// bug (fixed in 1.2.8), and the same shape would apply here.
+///
+/// When switching vaults the previously allowed directory is revoked, so the
+/// scope never accumulates across vaults (bug fix: a note in vault B used to
+/// be able to resolve asset URLs pointing inside vault A).
 #[tauri::command]
 pub fn allow_vault_assets(app: tauri::AppHandle, root: String) -> Result<(), String> {
     use tauri::Manager;
@@ -69,7 +80,23 @@ pub fn allow_vault_assets(app: tauri::AppHandle, root: String) -> Result<(), Str
     if !dir.is_dir() {
         return Err(format!("Non è una cartella: {root}"));
     }
-    app.asset_protocol_scope()
+    // Canonicalize so a vault reached through a symlink compares equal to the
+    // same vault reached by its real path: otherwise the previous vault's
+    // scope is never revoked below, reopening the cross-vault asset leak this
+    // function exists to close.
+    let dir = dir.canonicalize().unwrap_or(dir);
+    let scope = app.asset_protocol_scope();
+    if let Ok(mut prev) = CURRENT_ASSET_VAULT.lock() {
+        if let Some(old) = prev.take() {
+            if old != dir {
+                // forbid_directory takes precedence over a prior allow, so the
+                // previous vault's files are no longer reachable as assets.
+                let _ = scope.forbid_directory(&old, true);
+            }
+        }
+        *prev = Some(dir.clone());
+    }
+    scope
         .allow_directory(&dir, true)
         .map_err(|e| e.to_string())
 }
