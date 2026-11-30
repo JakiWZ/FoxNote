@@ -44,7 +44,7 @@ pub(crate) const TRASH_DUP_SENTINEL: &str = ".foxnote-trash-dup";
 
 // ---- Tipi condivisi ----
 
-/// Voce dell'albero del vault, restituita da `scan::list_dir`.
+/// Voce dell'albero del vault, restituita da `scan::scan_vault`.
 #[derive(Serialize)]
 pub struct FileNode {
     pub name: String,

@@ -50,7 +50,7 @@ pub fn run() {
             vault::add_base_view,
             vault::save_base_group,
             vault::add_base_option,
-            vault::list_dir,
+            vault::scan_vault,
             vault::read_file,
             vault::write_file,
             vault::create_file,
@@ -69,7 +69,6 @@ pub fn run() {
             vault::graph_links,
             vault::search_vault,
             vault::list_markdown_files,
-            vault::list_encrypted_notes,
             vault::collect_tags,
             vault::save_pasted_image,
             // crypto

@@ -29,30 +29,38 @@ pub struct SearchHit {
     pub text: String,
 }
 
-fn build_tree(dir: &Path) -> Vec<FileNode> {
-    let mut entries: Vec<_> = match fs::read_dir(dir) {
-        Ok(rd) => rd.filter_map(|e| e.ok()).collect(),
-        Err(_) => return vec![],
-    };
+/// The tree under `dir`, collecting on the way its notes as (name, path) into
+/// `notes`: one walk where the tree, the note list and the encrypted list used
+/// to walk the vault three times. Notes behind a symlinked folder show in the
+/// tree but are not collected, as `list_markdown_files` never followed links.
+fn build_tree(dir: &Path, notes: &mut Vec<(String, String)>, linked: bool) -> Vec<FileNode> {
+    let Ok(read) = fs::read_dir(dir) else { return vec![] };
+    // The entry's own type comes with the directory listing: no stat per
+    // comparison while sorting, only for symlinks.
+    let mut entries: Vec<_> = read
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            // Skip hidden files/folders (.git, .obsidian, etc.).
+            if name.starts_with('.') {
+                return None;
+            }
+            let kind = e.file_type().ok()?;
+            let path = e.path();
+            let is_dir = kind.is_dir() || (kind.is_symlink() && path.is_dir());
+            Some((name, path, is_dir, kind.is_symlink()))
+        })
+        .collect();
     // Folders first, then files, each alphabetically (case-insensitive).
-    entries.sort_by(|a, b| {
-        let a_dir = a.path().is_dir();
-        let b_dir = b.path().is_dir();
-        b_dir
-            .cmp(&a_dir)
-            .then_with(|| a.file_name().to_string_lossy().to_lowercase().cmp(&b.file_name().to_string_lossy().to_lowercase()))
-    });
+    entries.sort_by_cached_key(|(name, _, is_dir, _)| (!is_dir, name.to_lowercase()));
 
     let mut nodes = Vec::new();
-    for entry in entries {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
-        // Skip hidden files/folders (.git, .obsidian, etc.).
-        if name.starts_with('.') {
-            continue;
+    for (name, path, is_dir, link) in entries {
+        let children = if is_dir { build_tree(&path, notes, linked || link) } else { vec![] };
+        if !is_dir && !linked && path.extension().and_then(|e| e.to_str()) == Some("md") {
+            let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+            notes.push((stem, path.to_string_lossy().to_string()));
         }
-        let is_dir = path.is_dir();
-        let children = if is_dir { build_tree(&path) } else { vec![] };
         nodes.push(FileNode {
             name,
             path: path.to_string_lossy().to_string(),
@@ -108,14 +116,29 @@ pub fn dir_exists(path: String) -> bool {
     PathBuf::from(&path).is_dir()
 }
 
-#[tauri::command]
-pub fn list_dir(path: String) -> Result<Vec<FileNode>, String> {
-    let dir = PathBuf::from(&path);
-    if !dir.is_dir() {
-        return Err(format!("Non è una cartella: {path}"));
-    }
-    Ok(build_tree(&dir))
+/// What the sidebar needs from the vault, from one walk of the disk.
+#[derive(Serialize)]
+pub struct VaultScan {
+    pub tree: Vec<FileNode>,
+    pub notes: Vec<(String, String)>,
+    pub encrypted: Vec<String>,
 }
+
+#[tauri::command]
+pub fn scan_vault(root: String) -> Result<VaultScan, String> {
+    let dir = PathBuf::from(&root);
+    if !dir.is_dir() {
+        return Err(format!("Non è una cartella: {root}"));
+    }
+    let mut notes = Vec::new();
+    let tree = build_tree(&dir, &mut notes, false);
+    let encrypted = match index::encrypted_paths(&root) {
+        Some(paths) => paths,
+        None => list_encrypted_notes(root)?,
+    };
+    Ok(VaultScan { tree, notes, encrypted })
+}
+
 
 /// All Markdown files as (name-without-ext, full-path) pairs — used for the
 /// graph view and [[wikilink]] resolution.
@@ -141,7 +164,6 @@ pub fn list_markdown_files(root: String) -> Result<Vec<(String, String)>, String
 /// si ridisegna spesso e una IPC per riga sarebbe uno spreco. Legge i primi
 /// byte di ogni nota, non il contenuto, e **non richiede il vault sbloccato**:
 /// serve a mostrare il lucchetto, non ad aprire niente.
-#[tauri::command]
 pub fn list_encrypted_notes(root: String) -> Result<Vec<String>, String> {
     use std::io::Read;
     let mut out = Vec::new();

@@ -65,7 +65,8 @@ export const gitDiff = (root: string, path: string, staged: boolean) =>
 export const gitInit = (root: string) => invoke<string>("git_init", { root });
 export const gitSetRemote = (root: string, url: string) =>
   invoke<void>("git_set_remote", { root, url });
-export const listDir = (path: string) => invoke<FileNode[]>("list_dir", { path });
+export const scanVault = (root: string) =>
+  invoke<{ tree: FileNode[]; notes: [string, string][]; encrypted: string[] }>("scan_vault", { root });
 /** `root` serve al backend per rifiutare percorsi fuori dal vault. */
 export const readFile = (root: string, path: string) =>
   invoke<string>("read_file", { root, path });
@@ -116,8 +117,6 @@ export const searchVault = (root: string, query: string) =>
 export const listMarkdownFiles = (root: string) =>
   invoke<[string, string][]>("list_markdown_files", { root });
 /** I percorsi delle note cifrate: una chiamata per tutto l'albero, non una per riga. */
-export const listEncryptedNotes = (root: string) =>
-  invoke<string[]>("list_encrypted_notes", { root });
 export const collectTags = (root: string) =>
   invoke<[string, number][]>("collect_tags", { root });
 // ---- Database (file .base): righe, colonne tipizzate, viste, modifica delle celle ----

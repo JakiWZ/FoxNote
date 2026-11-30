@@ -383,7 +383,7 @@ fn the_temporary_file_is_hidden_so_the_vault_ignores_it() {
     fs::write(dir.join("vera.md"), "nota vera con girasole").unwrap();
     let root = dir.to_string_lossy().to_string();
 
-    let albero = list_dir(root.clone()).unwrap();
+    let albero = scan_vault(root.clone()).unwrap().tree;
     assert_eq!(albero.len(), 1, "il temporaneo compare nell'albero");
     assert_eq!(albero[0].name, "vera.md");
     assert_eq!(
@@ -537,7 +537,7 @@ fn the_error_messages_are_in_italian() {
     let e = create_file(root.clone(), file.to_string_lossy().into()).unwrap_err();
     assert!(e.contains("Esiste già"), "messaggio non tradotto: {e}");
 
-    let e = list_dir(file.to_string_lossy().into())
+    let e = scan_vault(file.to_string_lossy().into())
         .err()
         .expect("una nota non è una cartella");
     assert!(e.contains("Non è una cartella"), "messaggio non tradotto: {e}");
@@ -868,7 +868,7 @@ fn the_index_never_stores_encrypted_notes_and_ignores_itself() {
     assert_eq!(indexed_tag_rows(&dir, "segreta.md"), 0, "i tag cifrati sono nell'indice");
     // La cartella dell'indice non compare nell'albero né nelle ricerche, e si
     // ignora da sola per git.
-    assert!(list_dir(root.clone()).unwrap().iter().all(|n| n.name != ".foxnote"));
+    assert!(scan_vault(root.clone()).unwrap().tree.iter().all(|n| n.name != ".foxnote"));
     assert_eq!(fs::read_to_string(dir.join(".foxnote/.gitignore")).unwrap(), "*\n");
 }
 
@@ -1739,4 +1739,33 @@ fn a_watched_index_checks_only_what_changed() {
     fs::write(root.join("e.md"), "quokka six").unwrap();
     index::mark_event(r, None);
     assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md", "d.md", "e.md"], "a watcher that lost track");
+}
+
+#[test]
+fn one_scan_gives_the_same_notes_and_locks_as_the_separate_walks() {
+    let dir = tempdir("scan_vault");
+    let outside = tempdir("scan_vault_outside");
+    fs::create_dir_all(dir.join("Cartella 🦊/sotto")).unwrap();
+    fs::create_dir_all(dir.join(".nascosta")).unwrap();
+    fs::write(dir.join("a.md"), "x").unwrap();
+    fs::write(dir.join("Cartella 🦊/sotto/b.md"), "x").unwrap();
+    fs::write(dir.join(".nascosta/c.md"), "x").unwrap();
+    fs::write(dir.join("immagine.png"), b"\x89PNG").unwrap();
+    write_encrypted(&dir.join("Cartella 🦊/segreta.md"), "contenuto");
+    fs::write(outside.join("fuori.md"), "x").unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("collegata")).unwrap();
+    let root: String = dir.to_string_lossy().into();
+
+    let scan = scan_vault(root.clone()).unwrap();
+    let mut notes = scan.notes.clone();
+    notes.sort();
+    let mut walked = list_markdown_files(root.clone()).unwrap();
+    walked.sort();
+    assert_eq!(notes, walked);
+    assert_eq!(notes.len(), 3, "{notes:?}");
+    assert!(scan.tree.iter().any(|n| n.name == "collegata" && n.is_dir), "a linked folder shows");
+    assert_eq!(scan.tree[0].name, "Cartella 🦊", "folders first");
+    assert_eq!(scan.encrypted, list_encrypted_notes(root.clone()).unwrap());
+    assert_eq!(scan.encrypted.len(), 1);
+    assert!(scan_vault(dir.join("a.md").to_string_lossy().into()).is_err());
 }

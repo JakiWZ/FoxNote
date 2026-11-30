@@ -327,6 +327,13 @@ fn paths(conn: &Connection, sql: &str, args: &[&str]) -> Option<Vec<PathBuf>> {
     Some(rows.filter_map(Result::ok).map(PathBuf::from).collect())
 }
 
+/// The encrypted notes, from the index; None when there is no index.
+pub(crate) fn encrypted_paths(root: &str) -> Option<Vec<String>> {
+    let conn = synced(root)?;
+    let found = paths(&conn, "SELECT path FROM notes WHERE encrypted=1 ORDER BY path", &[])?;
+    Some(found.into_iter().map(|p| p.to_string_lossy().to_string()).collect())
+}
+
 /// Le note da leggere per trovare `needle_lc` (già minuscola): quelle che la
 /// contengono, più le cifrate se `include_encrypted` (la chiave è in sessione).
 /// Un superset va bene: chi chiama rifà il confronto esatto riga per riga.
