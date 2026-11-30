@@ -1666,3 +1666,18 @@ fn backlinks_handles_short_and_unicode_names_and_an_empty_vault() {
         vec![ox]
     );
 }
+
+#[test]
+#[should_panic(expected = "heading links")]
+fn backlinks_count_links_to_a_heading() {
+    let root = tempdir("backlinks_heading");
+    let a = root.join("a.md");
+    let b = root.join("b.md");
+    fs::write(&a, "see [[Fox#Habitat]]").unwrap();
+    fs::write(&b, "see [[Fox#Habitat|where it lives]]").unwrap();
+    let keys = crate::crypto::KeySet::new();
+    let mut found = backlinks_keyed(root.to_str().unwrap(), "Fox", "", &keys).unwrap();
+    found.sort();
+    let expected = vec![a.to_string_lossy().to_string(), b.to_string_lossy().to_string()];
+    assert_eq!(found, expected, "heading links are links to the note");
+}
