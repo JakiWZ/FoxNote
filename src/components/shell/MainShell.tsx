@@ -63,8 +63,9 @@ export interface MainShellProps {
   center: CenterViewKind;
   graph: { nodes: GraphNode[]; links: GraphLink[] };
   graphMode: GraphMode;
+  graphScope: string | null;
   setGraphMode: (m: GraphMode) => void;
-  buildGraph: () => Promise<void>;
+  buildGraph: (folder?: string) => Promise<void>;
   buildLocalGraph: (name: string | undefined) => Promise<void>;
   onFitReady: (fit: () => void) => void;
   onFit: () => void;
@@ -129,7 +130,7 @@ export default function MainShell(props: MainShellProps) {
     sidebarW, setSidebarW, rightSidebarW, setRightSidebarW,
     dark, toggleTheme, setShowTerminal, setShowTrash, setShowSettings, setShowHelp,
     onHome, vaults, onSwitchVault, onOpenPalette,
-    center, graph, graphMode, setGraphMode, buildGraph, buildLocalGraph,
+    center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas,
     mdFiles, vault,
     tabs, activePath, activeTab, pinned, canGoBack, canGoForward,
@@ -200,6 +201,7 @@ export default function MainShell(props: MainShellProps) {
               center={center}
               graph={graph}
               graphMode={graphMode}
+              graphScope={graphScope}
               setGraphMode={setGraphMode}
               buildGraph={buildGraph}
               buildLocalGraph={buildLocalGraph}

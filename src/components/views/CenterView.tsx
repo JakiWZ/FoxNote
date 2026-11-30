@@ -18,8 +18,10 @@ interface Props {
   // Graph
   graph: { nodes: GraphNode[]; links: GraphLink[] };
   graphMode: GraphMode;
+  /** Folder shown by the global graph (grouped above 2000 notes). */
+  graphScope: string | null;
   setGraphMode: (m: GraphMode) => void;
-  buildGraph: () => Promise<void>;
+  buildGraph: (folder?: string) => Promise<void>;
   buildLocalGraph: (centerName: string | undefined) => Promise<void>;
   onFitReady: (fit: () => void) => void;
   onFit: () => void;
@@ -49,7 +51,7 @@ function Lazy({ children }: { children: React.ReactNode }) {
 
 export default function CenterView(props: Props) {
   const {
-    center, graph, graphMode, setGraphMode, buildGraph, buildLocalGraph,
+    center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas, mdFiles, vault,
     activeTab, openFile, setCenter, updateContent, writeFile, notify,
     dark,
@@ -70,6 +72,7 @@ export default function CenterView(props: Props) {
               links={graph.links}
               dark={dark}
               onOpen={openFile}
+              onEnter={(folder) => void buildGraph(folder)}
               onFitReady={onFitReady}
             >
               <div className="graph-toggle">
@@ -77,7 +80,7 @@ export default function CenterView(props: Props) {
                   className={graphMode === "global" ? "active" : ""}
                   onClick={() => {
                     setGraphMode("global");
-                    void buildGraph();
+                    void buildGraph(vault);
                   }}
                 >
                   Globale
@@ -91,6 +94,14 @@ export default function CenterView(props: Props) {
                 >
                   Locale
                 </button>
+                {graphMode === "global" && graphScope && graphScope !== vault && (
+                  <button
+                    title="Torna alla cartella sopra"
+                    onClick={() => void buildGraph(graphScope.slice(0, graphScope.lastIndexOf("/")))}
+                  >
+                    ← Su
+                  </button>
+                )}
                 <button title="Adatta il grafo alla vista" onClick={onFit}>
                   Adatta
                 </button>

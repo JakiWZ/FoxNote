@@ -1,8 +1,9 @@
 // Graph view: builds the node/link set for the force-directed canvas.
 // Two modes: global (the whole vault) and local (the active note + its
 // direct neighbours, in or out).
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { graphLinks, listMarkdownFiles } from "../lib/api";
+import { groupGraph } from "../lib/graphGroups";
 import type { GraphNode, GraphLink } from "../components/views/GraphView";
 
 export type GraphMode = "global" | "local";
@@ -12,13 +13,24 @@ export function useGraph(vault: string | null) {
     { nodes: [], links: [] }
   );
 
-  const buildGlobal = useCallback(async () => {
-    if (!vault) return;
-    const [files, pairs] = await Promise.all([listMarkdownFiles(vault), graphLinks(vault)]);
-    const nodes: GraphNode[] = files.map(([name, path]) => ({ id: name.toLowerCase(), label: name, path }));
-    const links: GraphLink[] = pairs.map(([source, target]) => ({ source, target }));
-    setGraph({ nodes, links });
-  }, [vault]);
+  // The folder the global graph shows; big vaults are grouped by folder
+  // (see groupGraph). Null means the vault root.
+  const [scope, setScope] = useState<string | null>(null);
+  const scopeRef = useRef<string | null>(null);
+
+  /** Builds the global graph of `folder`, or of the current folder. */
+  const buildGlobal = useCallback(
+    async (folder?: string) => {
+      if (!vault) return;
+      const inVault = (p: string | null) => (p && p.startsWith(vault + "/") ? p : vault);
+      const target = inVault(folder ?? scopeRef.current);
+      scopeRef.current = target;
+      setScope(target);
+      const [files, pairs] = await Promise.all([listMarkdownFiles(vault), graphLinks(vault)]);
+      setGraph(groupGraph(files, pairs, vault, target));
+    },
+    [vault]
+  );
 
   const buildLocal = useCallback(
     async (centerName: string | undefined) => {
@@ -48,5 +60,5 @@ export function useGraph(vault: string | null) {
     [vault]
   );
 
-  return { graph, buildGlobal, buildLocal };
+  return { graph, scope, buildGlobal, buildLocal };
 }

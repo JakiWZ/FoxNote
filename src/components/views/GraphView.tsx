@@ -14,6 +14,8 @@ export interface GraphNode extends SimulationNodeDatum {
   id: string; // note name (lower-case key)
   label: string;
   path: string;
+  /** Set on folder nodes of a grouped graph: how many notes it holds. */
+  count?: number;
 }
 export interface GraphLink {
   source: string | GraphNode;
@@ -25,6 +27,8 @@ interface Props {
   links: GraphLink[];
   dark: boolean;
   onOpen: (path: string) => void;
+  /** Click on a folder node of a grouped graph. */
+  onEnter?: (folder: string) => void;
   /** Called with a "fit all nodes in view" handler, so the parent can wire a button. */
   onFitReady?: (fit: () => void) => void;
   /** Overlay controls, positioned against the graph host. */
@@ -45,6 +49,7 @@ export default function GraphView({
   links,
   dark,
   onOpen,
+  onEnter,
   onFitReady,
   children,
 }: Props) {
@@ -136,7 +141,7 @@ export default function GraphView({
         ctx.arc(n.x!, n.y!, r, 0, Math.PI * 2);
         ctx.fillStyle = n === hover ? accent : nodeColor;
         ctx.fill();
-        if (n === hover || nodes.length < 60) {
+        if (n === hover || nodes.length < 60 || n.count !== undefined) {
           ctx.fillStyle = textColor;
           ctx.font = `${11 / k}px -apple-system, sans-serif`;
           ctx.fillText(n.label, n.x! + r + 3 / k, n.y! + 3 / k);
@@ -281,7 +286,10 @@ export default function GraphView({
         dragNode.fx = null;
         dragNode.fy = null;
         // A press without meaningful movement is a click: open the note.
-        if (!moved) onOpen(dragNode.path);
+        if (!moved) {
+          if (dragNode.count !== undefined) onEnter?.(dragNode.path);
+          else onOpen(dragNode.path);
+        }
         dragNode = null;
       } else if (panning) {
         panning = false;

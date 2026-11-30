@@ -221,7 +221,7 @@ export default function App() {
   );
 
   // ---- Graph + derived backlink/outline data ----
-  const { graph, buildGlobal: buildGraph, buildLocal: buildLocalGraph } = useGraph(vault);
+  const { graph, scope: graphScope, buildGlobal: buildGraph, buildLocal: buildLocalGraph } = useGraph(vault);
   // Backlinks and mentions are only drawn under the preview: computing them in
   // the other modes was work for nothing on every note change.
   const linksPath = mode === "preview" || mode === "split" ? activePath : null;
@@ -782,6 +782,7 @@ export default function App() {
         center={center}
         graph={graph}
         graphMode={graphMode}
+        graphScope={graphScope}
         setGraphMode={setGraphMode}
         buildGraph={buildGraph}
         buildLocalGraph={buildLocalGraph}
