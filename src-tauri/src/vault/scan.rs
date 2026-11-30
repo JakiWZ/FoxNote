@@ -243,6 +243,46 @@ pub fn collect_tags_keyed(
     Ok(tags)
 }
 
+/// Notes with a `[[name]]` or `[[name|alias]]` link to `name`, as paths. The
+/// index narrows the reading to the notes that contain the name: the frontend
+/// used to read every note of the vault on each note change.
+#[tauri::command]
+pub fn backlinks(
+    root: String,
+    name: String,
+    exclude: String,
+    state: State<'_, CryptoState>,
+) -> Result<Vec<String>, String> {
+    backlinks_keyed(&root, &name, &exclude, &state.keys())
+}
+
+pub(crate) fn backlinks_keyed(
+    root: &str,
+    name: &str,
+    exclude: &str,
+    keys: &KeySet,
+) -> Result<Vec<String>, String> {
+    let link_re =
+        regex::Regex::new(r"\[\[([^\]|]+)(?:\|[^\]]+)?\]\]").map_err(|e| e.to_string())?;
+    let target = name.trim().to_lowercase();
+    let mut found = Vec::new();
+    for path in index::candidates(root, &target, !keys.is_empty()) {
+        let path = path.to_string_lossy().to_string();
+        if path == exclude {
+            continue;
+        }
+        if let Some((content, _)) = read_note(Path::new(&path), keys) {
+            if link_re
+                .captures_iter(&content)
+                .any(|c| c[1].trim().to_lowercase() == target)
+            {
+                found.push(path);
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// Unlinked mentions: lines that contain the note's name as plain text but not
 /// already as a `[[wikilink]]`.
 #[tauri::command(async)]

@@ -1617,3 +1617,52 @@ fn every_group_by_foxnote_writes_has_a_direction_because_obsidian_refuses_files_
     }
     let _ = root;
 }
+
+#[test]
+fn backlinks_finds_only_real_wikilinks_to_the_name() {
+    let root = tempdir("backlinks");
+    let note = |name: &str, text: &str| {
+        let p = root.join(format!("{name}.md"));
+        fs::write(&p, text).unwrap();
+        p.to_string_lossy().to_string()
+    };
+    let target = note("Fox", "the note itself links [[Fox]]");
+    let plain = note("plain", "see [[Fox]] here");
+    let alias = note("alias", "see [[fox|the animal]]");
+    let spaced = note("spaced", "see [[ FOX ]]");
+    note("mention", "a Fox without brackets");
+    note("longer", "see [[Fox hunt]]");
+    note("other", "see [[Wolf]]");
+    let keys = crate::crypto::KeySet::new();
+    let mut found = backlinks_keyed(root.to_str().unwrap(), "Fox", &target, &keys).unwrap();
+    found.sort();
+    let mut expected = vec![plain, alias, spaced];
+    expected.sort();
+    assert_eq!(found, expected);
+    assert!(
+        backlinks_keyed(root.to_str().unwrap(), "Nobody", &target, &keys)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn backlinks_handles_short_and_unicode_names_and_an_empty_vault() {
+    let root = tempdir("backlinks_short");
+    let keys = crate::crypto::KeySet::new();
+    assert!(backlinks_keyed(root.to_str().unwrap(), "Ox", "", &keys)
+        .unwrap()
+        .is_empty());
+    let ox = root.join("a.md");
+    fs::write(&ox, "[[ox]] and [[Volpe 🦊]]").unwrap();
+    let ox = ox.to_string_lossy().to_string();
+    // Two letters: the trigram index cannot filter, every note is read.
+    assert_eq!(
+        backlinks_keyed(root.to_str().unwrap(), "Ox", "", &keys).unwrap(),
+        vec![ox.clone()]
+    );
+    assert_eq!(
+        backlinks_keyed(root.to_str().unwrap(), "volpe 🦊", "", &keys).unwrap(),
+        vec![ox]
+    );
+}
