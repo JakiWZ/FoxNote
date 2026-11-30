@@ -263,7 +263,7 @@ pub(crate) fn backlinks_keyed(
     keys: &KeySet,
 ) -> Result<Vec<String>, String> {
     let link_re =
-        regex::Regex::new(r"\[\[([^\]|]+)(?:\|[^\]]+)?\]\]").map_err(|e| e.to_string())?;
+        regex::Regex::new(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]+)?\]\]").map_err(|e| e.to_string())?;
     let target = name.trim().to_lowercase();
     let mut found = Vec::new();
     for path in index::candidates(root, &target, !keys.is_empty()) {

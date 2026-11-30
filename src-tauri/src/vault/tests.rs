@@ -1668,7 +1668,6 @@ fn backlinks_handles_short_and_unicode_names_and_an_empty_vault() {
 }
 
 #[test]
-#[should_panic(expected = "heading links")]
 fn backlinks_count_links_to_a_heading() {
     let root = tempdir("backlinks_heading");
     let a = root.join("a.md");

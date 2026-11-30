@@ -26,7 +26,7 @@ export function useGraph(vault: string | null) {
     for (const [, path] of files) {
       const content = await readFile(vault, path);
       const from = path.split("/").pop()!.replace(/\.md$/, "").toLowerCase();
-      const re = /\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g;
+      const re = /\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]/g;
       let m: RegExpExecArray | null;
       const seen = new Set<string>();
       while ((m = re.exec(content))) {
