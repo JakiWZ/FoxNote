@@ -222,8 +222,11 @@ export default function App() {
 
   // ---- Graph + derived backlink/outline data ----
   const { graph, buildGlobal: buildGraph, buildLocal: buildLocalGraph } = useGraph(vault);
-  const backlinks = useBacklinks(vault, activePath, activeTab?.name, mdFiles, refreshKey);
-  const unlinked = useUnlinked(vault, activePath, activeTab?.name, mdFiles);
+  // Backlinks and mentions are only drawn under the preview: computing them in
+  // the other modes was work for nothing on every note change.
+  const linksPath = mode === "preview" || mode === "split" ? activePath : null;
+  const backlinks = useBacklinks(vault, linksPath, activeTab?.name, mdFiles, refreshKey);
+  const unlinked = useUnlinked(vault, linksPath, activeTab?.name, mdFiles);
   const outline = useOutline(activeTab?.content);
 
   // ---- Helpers bound to the current vault ----
