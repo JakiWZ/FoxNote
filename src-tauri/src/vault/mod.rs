@@ -180,7 +180,9 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         e.to_string()
-    })
+    })?;
+    index::mark(path);
+    Ok(())
 }
 
 // ---- Controlli sui percorsi ----

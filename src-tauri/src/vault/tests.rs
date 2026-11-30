@@ -1695,3 +1695,48 @@ fn graph_links_lists_each_link_between_existing_notes_once() {
     let empty = tempdir("graph_links_empty");
     assert!(graph_links_keyed(empty.to_str().unwrap(), &keys).is_empty());
 }
+
+#[test]
+fn a_watched_index_checks_only_what_changed() {
+    let root = tempdir("dirty_index");
+    let r = root.to_str().unwrap();
+    let found = |word: &str| {
+        let mut v: Vec<String> = index::candidates(r, word, false)
+            .into_iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+            .collect();
+        v.sort();
+        v
+    };
+    fs::write(root.join("a.md"), "quokka one").unwrap();
+    index::watch(r);
+    assert_eq!(found("quokka"), ["a.md"], "the first query checks everything");
+
+    fs::write(root.join("b.md"), "quokka two").unwrap();
+    assert_eq!(found("quokka"), ["a.md"], "an unmarked change is not looked for");
+    index::mark(&root.join("b.md"));
+    assert_eq!(found("quokka"), ["a.md", "b.md"]);
+
+    let keys = crate::crypto::KeySet::new();
+    write_file_keyed(root.join("Volpe 🦊.md").to_str().unwrap(), "quokka three", &keys).unwrap();
+    assert_eq!(found("quokka"), ["Volpe 🦊.md", "a.md", "b.md"], "the app's own save");
+
+    fs::remove_file(root.join("a.md")).unwrap();
+    index::mark(&root.join("a.md"));
+    assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md"], "a deleted note");
+
+    fs::create_dir_all(root.join("sub/deep")).unwrap();
+    fs::write(root.join("sub/deep/c.md"), "quokka four").unwrap();
+    index::mark(&root.join("sub"));
+    assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md", "c.md"], "a new folder");
+    fs::remove_dir_all(root.join("sub")).unwrap();
+    index::mark(&root.join("sub"));
+    assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md"], "a deleted folder");
+
+    fs::write(root.join("d.md"), "quokka five").unwrap();
+    index::mark_event(r, Some(&[PathBuf::from("/elsewhere/d.md")]));
+    assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md", "d.md"], "an event it cannot place");
+    fs::write(root.join("e.md"), "quokka six").unwrap();
+    index::mark_event(r, None);
+    assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md", "d.md", "e.md"], "a watcher that lost track");
+}

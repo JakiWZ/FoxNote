@@ -46,7 +46,11 @@ pub fn watch_vault(
         }
     });
 
+    crate::vault::index::watch(&path);
+    let root = path.clone();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        let paths = res.as_ref().ok().filter(|ev| !ev.need_rescan()).map(|ev| ev.paths.as_slice());
+        crate::vault::index::mark_event(&root, paths);
         // L'indice di ricerca vive in `.foxnote/`: scriverlo non è una modifica
         // del vault, e avviare un'altra scansione ne scriverebbe ancora.
         if let Ok(ev) = res {
