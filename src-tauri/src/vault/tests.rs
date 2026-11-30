@@ -1680,3 +1680,18 @@ fn backlinks_count_links_to_a_heading() {
     let expected = vec![a.to_string_lossy().to_string(), b.to_string_lossy().to_string()];
     assert_eq!(found, expected, "heading links are links to the note");
 }
+
+#[test]
+fn graph_links_lists_each_link_between_existing_notes_once() {
+    let root = tempdir("graph_links");
+    fs::write(root.join("A.md"), "[[b]] [[B#Top]] [[b|again]] [[a]] [[Missing]]").unwrap();
+    fs::create_dir_all(root.join("sub")).unwrap();
+    fs::write(root.join("sub/B.md"), "[[ A ]] and [[Volpe 🦊|fox]]").unwrap();
+    fs::write(root.join("Volpe 🦊.md"), "no links").unwrap();
+    let keys = crate::crypto::KeySet::new();
+    let links = graph_links_keyed(root.to_str().unwrap(), &keys);
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(links, vec![pair("a", "b"), pair("b", "a"), pair("b", "volpe 🦊")]);
+    let empty = tempdir("graph_links_empty");
+    assert!(graph_links_keyed(empty.to_str().unwrap(), &keys).is_empty());
+}

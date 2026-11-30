@@ -102,6 +102,8 @@ export const restoreTrash = (root: string, name: string) =>
 export const deleteTrashItem = (root: string, name: string) =>
   invoke<void>("delete_trash_item", { root, name });
 export const emptyTrash = (root: string) => invoke<void>("empty_trash", { root });
+export const graphLinks = (root: string) =>
+  invoke<[string, string][]>("graph_links", { root });
 export const backlinkPaths = (root: string, name: string, exclude: string) =>
   invoke<string[]>("backlinks", { root, name, exclude });
 export const unlinkedMentions = (root: string, name: string, exclude: string) =>

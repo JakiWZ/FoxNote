@@ -243,6 +243,34 @@ pub fn collect_tags_keyed(
     Ok(tags)
 }
 
+/// Every `[[link]]` between notes of the vault as (from, to) lowercase note
+/// names: links to missing notes and to the note itself are left out, and
+/// each pair appears once. One call instead of the frontend reading every note.
+#[tauri::command]
+pub fn graph_links(root: String, state: State<'_, CryptoState>) -> Vec<(String, String)> {
+    graph_links_keyed(&root, &state.keys())
+}
+
+pub(crate) fn graph_links_keyed(root: &str, keys: &KeySet) -> Vec<(String, String)> {
+    let link_re = regex::Regex::new(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]+)?\]\]").expect("valid regex");
+    let stem = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+    let files = index::note_files(root);
+    let names: std::collections::HashSet<String> = files.iter().map(|p| stem(p)).collect();
+    let mut links = std::collections::BTreeSet::new();
+    for path in &files {
+        let from = stem(path);
+        if let Some((content, _)) = read_note(path, keys) {
+            for c in link_re.captures_iter(&content) {
+                let to = c[1].trim().to_lowercase();
+                if to != from && names.contains(&to) {
+                    links.insert((from.clone(), to));
+                }
+            }
+        }
+    }
+    links.into_iter().collect()
+}
+
 /// Notes with a `[[name]]` or `[[name|alias]]` link to `name`, as paths. The
 /// index narrows the reading to the notes that contain the name: the frontend
 /// used to read every note of the vault on each note change.
