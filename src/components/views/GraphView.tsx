@@ -36,6 +36,8 @@ const MAX_ZOOM = 5;
 /** Pointer travel (screen px) beyond which a mousedown counts as a drag, not a click. */
 const CLICK_SLOP = 4;
 
+const BIG_GRAPH = 2000;
+
 // Canvas force-directed graph of note ↔ [[wikilink]] relationships.
 // Supports wheel zoom, background pan and node dragging, like Obsidian's graph.
 export default function GraphView({
@@ -82,6 +84,10 @@ export default function GraphView({
       // Weak pull toward the origin so orphan nodes don't drift away forever.
       .force("x", forceX(0).strength(0.02))
       .force("y", forceY(0).strength(0.02));
+    // d3 settles in ~300 ticks; on a big vault that was ~9 s of full CPU.
+    // Above BIG_GRAPH nodes it settles in ~100 (a slightly rougher layout).
+    const big = nodes.length > BIG_GRAPH;
+    if (big) sim.alphaDecay(1 - Math.pow(sim.alphaMin(), 1 / 100));
 
     const accent = "#e07b39";
     const nodeColor = dark ? "#9cb4d8" : "#3a6db0";
@@ -180,7 +186,7 @@ export default function GraphView({
 
     // Pre-warm the layout so the opening view already frames every node,
     // orphans included, instead of showing them fly in from a corner.
-    sim.tick(150);
+    sim.tick(big ? 50 : 150);
     fitToView();
 
     sim.on("tick", draw);
