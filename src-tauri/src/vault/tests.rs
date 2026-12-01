@@ -1838,6 +1838,8 @@ fn life_data_counts_chosen_properties_and_lists_deadlines() {
     assert_eq!(counts("umore"), vec![("felice".into(), 2), ("triste".into(), 1)]);
     assert_eq!(counts("Abitudini"), vec![("lettura".into(), 1), ("palestra".into(), 2)], "a repeat counts once per note");
     assert_eq!(counts("energia"), vec![("7".into(), 1)]);
+    assert_eq!(got.notes.get("umore"), Some(&3), "the blank umore of d.md does not count");
+    assert_eq!(got.notes.get("Abitudini"), Some(&2), "the empty list of c.md does not count");
     assert!(!got.counts.contains_key("assente"));
     let dates: Vec<_> = got.deadlines.iter().map(|d| (d.name.as_str(), d.date.as_str())).collect();
     assert_eq!(dates, vec![("d", "2026-11-01"), ("b 🦊", "2026-12-10")], "invalid dates are skipped");

@@ -14,25 +14,32 @@ const shift = (days: number) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(lifeData).mockResolvedValue({ counts: {}, deadlines: [] });
+  vi.mocked(lifeData).mockResolvedValue({ counts: {}, notes: {}, deadlines: [] });
 });
 
 describe("LifeTile", () => {
   it("draws one labelled donut per property, with counts and shares in the legend", async () => {
-    vi.mocked(lifeData).mockResolvedValue({ counts: { umore: { felice: 3, "triste 😢": 1 } }, deadlines: [] });
+    vi.mocked(lifeData).mockResolvedValue({ counts: { umore: { felice: 3, "triste 😢": 1 }, abitudini: { lettura: 4, palestra: 2 } }, notes: { umore: 4, abitudini: 4 }, deadlines: [] });
     render(<LifeTile vault="/v" props={["umore", "abitudini"]} days={7} openFile={vi.fn()} />);
     const pie = await screen.findByRole("img", { name: /umore/ });
     expect(pie.querySelectorAll("circle")).toHaveLength(2);
     expect(screen.getByText("3 · 75%")).toBeTruthy();
     expect(screen.getByText("1 · 25%")).toBeTruthy();
-    expect(screen.getByText(/negli ultimi 7 giorni/)).toBeTruthy();
+    expect(screen.getByText("4 · 100%")).toBeTruthy();
+    expect(screen.getByText("2 · 50%")).toBeTruthy();
     expect(lifeData).toHaveBeenCalledWith("/v", ["umore", "abitudini"], 7);
+  });
+
+  it("explains an empty pie", async () => {
+    render(<LifeTile vault="/v" props={["umore"]} days={7} openFile={vi.fn()} />);
+    expect(await screen.findByText(/negli ultimi 7 giorni/)).toBeTruthy();
   });
 
   it("lists overdue and upcoming deadlines, not the far ones, and opens them", async () => {
     const d = (name: string, date: string) => ({ path: `/v/${name}.md`, name, date });
     vi.mocked(lifeData).mockResolvedValue({
       counts: {},
+      notes: {},
       deadlines: [d("Bolletta", shift(-2)), d("Visita", shift(3)), d("Lontana", shift(60))],
     });
     const openFile = vi.fn();

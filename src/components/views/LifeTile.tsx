@@ -25,16 +25,16 @@ function Donut({ title, slices }: { title: string; slices: Slice[] }) {
         <desc id={`${id}-d`}>{slices.map((s) => `${s.label}: ${s.count}`).join(", ")}</desc>
         {slices.map((s, i) => {
           const offset = 25 - start; // 25 = start at 12 o'clock
-          start += s.pct;
+          start += s.share;
           return (
             <circle
               key={s.label}
               className={`life-slice life-slice-${i + 1}`}
               cx="21" cy="21" r={R}
-              strokeDasharray={`${Math.max(s.pct - gap, 0.01)} ${100 - s.pct + gap}`}
+              strokeDasharray={`${Math.max(s.share - gap, 0.01)} ${100 - s.share + gap}`}
               strokeDashoffset={offset}
             >
-              <title>{`${s.label}: ${s.count} (${Math.round(s.pct)}%)`}</title>
+              <title>{`${s.label}: ${s.count}${s.pct === null ? "" : ` (${Math.round(s.pct)}%)`}`}</title>
             </circle>
           );
         })}
@@ -45,7 +45,7 @@ function Donut({ title, slices }: { title: string; slices: Slice[] }) {
           {slices.map((s, i) => (
             <li key={s.label}>
               <span className={`life-swatch life-slice-${i + 1}`} aria-hidden="true" />
-              {s.label} <span className="dashboard-muted">{s.count} · {Math.round(s.pct)}%</span>
+              {s.label} <span className="dashboard-muted">{s.count}{s.pct === null ? "" : ` · ${Math.round(s.pct)}%`}</span>
             </li>
           ))}
         </ul>
@@ -82,7 +82,7 @@ export default function LifeTile({ vault, props, days, openFile }: Props) {
           ) : (
             <div className="life-pies">
               {props.map((p) => {
-                const slices = pieSlices(data.counts[p] ?? {});
+                const slices = pieSlices(data.counts[p] ?? {}, data.notes[p]);
                 return slices.length === 0 ? (
                   <p key={p} className="dashboard-empty">
                     Nessuna nota con <code>{p}:</code> negli ultimi {days} giorni

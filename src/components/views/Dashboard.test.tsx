@@ -16,7 +16,7 @@ beforeEach(() => {
   vi.mocked(gitIsRepo).mockResolvedValue(false);
   vi.mocked(localRepos).mockResolvedValue([]);
   vi.mocked(repoStates).mockResolvedValue([]);
-  vi.mocked(lifeData).mockResolvedValue({ counts: {}, deadlines: [] });
+  vi.mocked(lifeData).mockResolvedValue({ counts: {}, notes: {}, deadlines: [] });
 });
 
 const files: [string, string][] = [

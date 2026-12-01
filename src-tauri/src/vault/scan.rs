@@ -386,6 +386,8 @@ pub struct Deadline {
 pub struct LifeData {
     /// Property → value → how many notes have it, among notes changed in the last `days`.
     pub counts: std::collections::BTreeMap<String, std::collections::BTreeMap<String, usize>>,
+    /// Property → how many of those notes have at least one value for it.
+    pub notes: std::collections::BTreeMap<String, usize>,
     /// Every note with a valid `scadenza:`, earliest first.
     pub deadlines: Vec<Deadline>,
 }
@@ -448,8 +450,13 @@ pub fn life_data(root: String, props: Vec<String>, days: u32) -> Result<LifeData
                 continue;
             }
             if let Some((_, label)) = wanted.iter().find(|(k, _)| *k == key) {
+                let values = prop_values(value);
+                if values.is_empty() {
+                    continue;
+                }
+                *data.notes.entry(label.clone()).or_default() += 1;
                 let counts = data.counts.entry(label.clone()).or_default();
-                for v in prop_values(value) {
+                for v in values {
                     *counts.entry(v).or_default() += 1;
                 }
             }

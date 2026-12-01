@@ -122,6 +122,8 @@ export interface Deadline {
 export interface LifeData {
   /** Property → value → number of notes. */
   counts: Record<string, Record<string, number>>;
+  /** Property → notes with at least one value for it. */
+  notes: Record<string, number>;
   deadlines: Deadline[];
 }
 export const lifeData = (root: string, props: string[], days: number) =>
