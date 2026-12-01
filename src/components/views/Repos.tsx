@@ -3,8 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { gitClone, localRepos, remoteRepos, type ProviderRepos } from "../../lib/api";
-import { choices, filterRepos, mergeRepos, NO_FILTER, type Repo, type RepoFilter } from "../../lib/repos";
+import {
+  gitClone, localRepos, remoteRepos, repoFetch, repoPull, repoStates,
+  type ProviderRepos, type RepoState,
+} from "../../lib/api";
+import { choices, describeGit, filterRepos, mergeRepos, NO_FILTER, type Repo, type RepoFilter } from "../../lib/repos";
 
 interface Props {
   /** Extra folders to look for clones in (settings). */
@@ -43,6 +46,31 @@ export default function Repos({ repoFolders, openTerminalAt }: Props) {
   const [refreshing, setRefreshing] = useState(true);
   /** Per repository: "…" while cloning, or the last error. */
   const [work, setWork] = useState<Record<string, string>>({});
+  /** Git state of each clone, by folder. */
+  const [states, setStates] = useState<Record<string, RepoState>>({});
+  const localPaths = (loaded?.repos ?? []).map((r) => r.local).filter((p): p is string => !!p).join("\n");
+
+  useEffect(() => {
+    if (!localPaths) return;
+    let cancelled = false;
+    repoStates(localPaths.split("\n"))
+      .then((list) => { if (!cancelled) setStates(Object.fromEntries(list.map((s) => [s.path, s]))); })
+      .catch(() => { /* no states: the rows just show no git line */ });
+    return () => { cancelled = true; };
+  }, [localPaths]);
+
+  /** Runs fetch or pull on a clone, one at a time per repository. */
+  const sync = async (r: Repo, action: typeof repoFetch) => {
+    const id = keyOf(r);
+    setWork((w) => ({ ...w, [id]: "…" }));
+    try {
+      const state = await action(r.local!);
+      setStates((s) => ({ ...s, [state.path]: state }));
+      setWork(({ [id]: _, ...rest }) => rest);
+    } catch (e) {
+      setWork((w) => ({ ...w, [id]: String(e) }));
+    }
+  };
 
   const clone = async (r: Repo) => {
     let last: string | undefined;
@@ -87,7 +115,11 @@ export default function Repos({ repoFolders, openTerminalAt }: Props) {
     return () => { cancelled = true; };
   }, [folders]);
 
-  const shown = useMemo(() => (loaded ? filterRepos(loaded.repos, filter) : []), [loaded, filter]);
+  const changed = useMemo(
+    () => new Set(Object.values(states).filter((s) => s.changed > 0).map((s) => s.path)),
+    [states],
+  );
+  const shown = useMemo(() => (loaded ? filterRepos(loaded.repos, filter, changed) : []), [loaded, filter, changed]);
   const set = <K extends keyof RepoFilter>(key: K, value: RepoFilter[K]) => setFilter((f) => ({ ...f, [key]: value }));
 
   if (!loaded) return <div className="repos"><p className="dashboard-empty">Caricamento dei repository…</p></div>;
@@ -114,6 +146,7 @@ export default function Repos({ repoFolders, openTerminalAt }: Props) {
           <option value="">Clonati e non</option>
           <option value="yes">Sul Mac</option>
           <option value="no">Non sul Mac</option>
+          <option value="changed">Con modifiche</option>
         </select>
         <label className="repos-check">
           <input type="checkbox" checked={filter.archived} onChange={(e) => set("archived", e.target.checked)} /> Archiviati
@@ -140,6 +173,11 @@ export default function Repos({ repoFolders, openTerminalAt }: Props) {
               <div className="repos-meta">
                 {r.local ? `Sul Mac: ${r.local}` : "Non clonato"} · aggiornato {r.updated_at.slice(0, 10)}
               </div>
+              {r.local && states[r.local] && (
+                <div className="repos-git">
+                  {states[r.local].branch ? describeGit(states[r.local].branch!, states[r.local].changed) : states[r.local].error}
+                </div>
+              )}
               {work[keyOf(r)] && work[keyOf(r)] !== "…" && (
                 <p className="repos-error">{work[keyOf(r)]}</p>
               )}
@@ -147,6 +185,12 @@ export default function Repos({ repoFolders, openTerminalAt }: Props) {
                 {/* The URL comes from the provider's API: open only web pages. */}
                 {r.url_web.startsWith("https://") && (
                   <button onClick={() => void openUrl(r.url_web)}>Apri sul web</button>
+                )}
+                {r.local && states[r.local]?.branch?.upstream && (
+                  <>
+                    <button disabled={work[keyOf(r)] === "…"} onClick={() => void sync(r, repoFetch)}>Controlla aggiornamenti</button>
+                    <button disabled={work[keyOf(r)] === "…"} onClick={() => void sync(r, repoPull)}>Aggiorna (pull)</button>
+                  </>
                 )}
                 {!r.local && (
                   <button disabled={work[keyOf(r)] === "…"} onClick={() => void clone(r)}>

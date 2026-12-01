@@ -44,6 +44,9 @@ pub fn run() {
             repos::remote_repos,
             repos::local_repos,
             repos::git_clone,
+            repos::repo_states,
+            repos::repo_fetch,
+            repos::repo_pull,
             // vault
             vault::allow_vault_assets,
             vault::dir_exists,

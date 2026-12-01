@@ -314,6 +314,15 @@ export interface LocalRepo {
 }
 export const remoteRepos = () => invoke<ProviderRepos[]>("remote_repos");
 export const localRepos = (extra: string[]) => invoke<LocalRepo[]>("local_repos", { extra });
+export interface RepoState {
+  path: string;
+  branch: GitBranch | null;
+  changed: number;
+  error: string | null;
+}
+export const repoStates = (paths: string[]) => invoke<RepoState[]>("repo_states", { paths });
+export const repoFetch = (path: string) => invoke<RepoState>("repo_fetch", { path });
+export const repoPull = (path: string) => invoke<RepoState>("repo_pull", { path });
 /** Clones into `base/name` and returns the new folder. */
 export const gitClone = (url: string, base: string, name: string) =>
   invoke<string>("git_clone", { url, base, name });

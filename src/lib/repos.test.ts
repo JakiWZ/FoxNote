@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RemoteRepo } from "./api";
-import { choices, filterRepos, mergeRepos, NO_FILTER } from "./repos";
+import { choices, describeGit, filterRepos, mergeRepos, NO_FILTER } from "./repos";
 
 const remote = (over: Partial<RemoteRepo>): RemoteRepo => ({
   provider: "github",
@@ -67,10 +67,22 @@ describe("filterRepos", () => {
     expect(names({ language: "Rust" })).toEqual(["me/Fox 🦊"]);
     expect(names({ cloned: "yes" })).toEqual(["group/ossido"]);
     expect(names({ cloned: "no" })).toEqual(["me/Fox 🦊"]);
+    expect(names({ cloned: "changed" })).toEqual([]);
+    expect(filterRepos(repos, { ...NO_FILTER, cloned: "changed" }, new Set(["/p/ossido"])).map((r) => r.full_name)).toEqual(["group/ossido"]);
   });
 
   it("offers each choice once, without blanks", () => {
     expect(choices(repos, (r) => r.owner)).toEqual(["group", "me"]);
     expect(choices(repos, (r) => r.language)).toEqual(["Rust"]);
+  });
+});
+
+describe("describeGit", () => {
+  const branch = { name: "main", ahead: 0, behind: 0, upstream: "origin/main" };
+  it("says what matters in one line", () => {
+    expect(describeGit(branch, 0)).toBe("main · nessuna modifica");
+    expect(describeGit(branch, 1)).toBe("main · 1 file modificato");
+    expect(describeGit({ ...branch, ahead: 2, behind: 1 }, 3)).toBe("main · 3 file modificati · 2 da inviare · 1 da ricevere");
+    expect(describeGit({ ...branch, upstream: null }, 0)).toBe("main · nessuna modifica · nessun remoto");
   });
 });

@@ -5,6 +5,7 @@ import {
   codeNotes, gitBranch, gitIsRepo, gitStatus, openTasks, projects as loadProjects,
   type CodeNote, type GitBranch, type Project, type SearchHit,
 } from "../../lib/api";
+import { describeGit } from "../../lib/repos";
 
 /** Vault git state: null while loading, "none" when the vault is not a repository. */
 type VaultGit = { branch: GitBranch; changed: number } | "none" | null;
@@ -64,14 +65,7 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
         ) : git === "none" ? (
           <p className="dashboard-empty">Il vault non è un repository git</p>
         ) : (
-          <p className="dashboard-git">
-            {git.branch.name}
-            {" · "}
-            {git.changed === 0 ? "nessuna modifica" : git.changed === 1 ? "1 file modificato" : `${git.changed} file modificati`}
-            {git.branch.ahead > 0 && ` · ${git.branch.ahead} da inviare`}
-            {git.branch.behind > 0 && ` · ${git.branch.behind} da ricevere`}
-            {!git.branch.upstream && " · nessun remoto"}
-          </p>
+          <p className="dashboard-git">{describeGit(git.branch, git.changed)}</p>
         )}
         <h3 className="dashboard-subtitle">Note con codice{code && code.length > TASKS_SHOWN ? ` (${code.length})` : ""}</h3>
         {code === null ? (

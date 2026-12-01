@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import Repos from "./Repos";
-import { gitClone, localRepos, remoteRepos, type RemoteRepo } from "../../lib/api";
+import { gitClone, localRepos, remoteRepos, repoFetch, repoPull, repoStates, type RemoteRepo, type RepoState } from "../../lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 
-vi.mock("../../lib/api", () => ({ remoteRepos: vi.fn(), localRepos: vi.fn(), gitClone: vi.fn() }));
+vi.mock("../../lib/api", () => ({
+  remoteRepos: vi.fn(), localRepos: vi.fn(), gitClone: vi.fn(), repoStates: vi.fn(), repoFetch: vi.fn(), repoPull: vi.fn(),
+}));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(), revealItemInDir: vi.fn() }));
 
@@ -22,6 +24,7 @@ beforeEach(() => {
     { provider: "github", repos: [repo({ id: "1", private: true, language: "Rust" }), repo({ id: "2", full_name: "me/wolf", key: "github.com/me/wolf" })], error: null },
     { provider: "gitlab", repos: [], error: "glab non è collegato o non risponde: prova `glab auth login`" },
   ]);
+  vi.mocked(repoStates).mockResolvedValue([]);
   vi.mocked(localRepos).mockResolvedValue([{ path: "/Users/me/Progetti/fox", key: "github.com/me/fox" }]);
 });
 
@@ -144,5 +147,47 @@ describe("Repos", () => {
     fail("Esiste già «/Users/me/Code/fox»");
     expect(await screen.findByText(/Esiste già/)).toBeTruthy();
     expect(screen.getByText("Clona sul Mac")).toBeTruthy();
+  });
+
+  const fox = "/Users/me/Progetti/fox";
+  const state = (over: Partial<RepoState>): RepoState => ({
+    path: fox, branch: { name: "main", ahead: 0, behind: 0, upstream: "origin/main" }, changed: 0, error: null, ...over,
+  });
+
+  it("shows the git state of each clone and filters the ones with changes", async () => {
+    vi.mocked(repoStates).mockResolvedValue([state({ changed: 2 })]);
+    render(<Repos repoFolders={[]} openTerminalAt={vi.fn()} />);
+    expect(await screen.findByText("main · 2 file modificati")).toBeTruthy();
+    expect(repoStates).toHaveBeenCalledWith([fox]);
+    fireEvent.change(screen.getByLabelText("Sul Mac"), { target: { value: "changed" } });
+    expect(screen.getByText("1 di 2")).toBeTruthy();
+    expect(screen.queryByText("me/wolf")).toBeNull();
+  });
+
+  it("fetches and pulls a clone, updating its line", async () => {
+    vi.mocked(repoStates).mockResolvedValue([state({})]);
+    vi.mocked(repoFetch).mockResolvedValue(state({ branch: { name: "main", ahead: 0, behind: 3, upstream: "origin/main" } }));
+    vi.mocked(repoPull).mockResolvedValue(state({}));
+    render(<Repos repoFolders={[]} openTerminalAt={vi.fn()} />);
+    fireEvent.click(await screen.findByText("Controlla aggiornamenti"));
+    expect(await screen.findByText("main · nessuna modifica · 3 da ricevere")).toBeTruthy();
+    expect(repoFetch).toHaveBeenCalledWith(fox);
+    fireEvent.click(screen.getByText("Aggiorna (pull)"));
+    expect(await screen.findByText("main · nessuna modifica")).toBeTruthy();
+  });
+
+  it("shows why a pull was refused and offers no sync without a remote", async () => {
+    vi.mocked(repoStates).mockResolvedValue([state({})]);
+    vi.mocked(repoPull).mockRejectedValue("fatal: Not possible to fast-forward, aborting.");
+    render(<Repos repoFolders={[]} openTerminalAt={vi.fn()} />);
+    fireEvent.click(await screen.findByText("Aggiorna (pull)"));
+    expect(await screen.findByText(/Not possible to fast-forward/)).toBeTruthy();
+  });
+
+  it("hides fetch and pull for a clone without upstream, and shows a state error", async () => {
+    vi.mocked(repoStates).mockResolvedValue([state({ branch: null, error: "not a git repository" })]);
+    render(<Repos repoFolders={[]} openTerminalAt={vi.fn()} />);
+    expect(await screen.findByText("not a git repository")).toBeTruthy();
+    expect(screen.queryByText("Aggiorna (pull)")).toBeNull();
   });
 });

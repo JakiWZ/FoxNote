@@ -46,6 +46,8 @@ pub(crate) fn run(root: &str, args: &[&str]) -> Result<String, String> {
     let out = Command::new(bin)
         .args(args)
         .current_dir(root)
+        // A GUI app has no terminal to answer a login prompt: fail instead of hanging.
+        .env("GIT_TERMINAL_PROMPT", "0")
         .output()
         .map_err(|e| format!("Impossibile eseguire git: {e}"))?;
     if out.status.success() {

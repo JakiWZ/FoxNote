@@ -263,9 +263,118 @@ pub fn git_clone(url: String, base: String, name: String) -> Result<String, Stri
     }
 }
 
+#[derive(Serialize)]
+pub struct RepoState {
+    pub path: String,
+    pub branch: Option<crate::git::GitBranch>,
+    /// Files changed, staged or untracked.
+    pub changed: usize,
+    pub error: Option<String>,
+}
+
+fn state_of(path: &str) -> RepoState {
+    let read = || -> Result<_, String> {
+        Ok((crate::git::git_branch(path.into())?, crate::git::git_status(path.into())?.len()))
+    };
+    match read() {
+        Ok((branch, changed)) => RepoState { path: path.into(), branch: Some(branch), changed, error: None },
+        Err(e) => RepoState { path: path.into(), branch: None, changed: 0, error: Some(e) },
+    }
+}
+
+/// Branch and changes of every clone, read side by side: one slow repository
+/// does not hold the others back.
+#[tauri::command(async)]
+pub fn repo_states(paths: Vec<String>) -> Vec<RepoState> {
+    std::thread::scope(|s| {
+        let jobs: Vec<_> = paths.iter().map(|p| s.spawn(move || state_of(p))).collect();
+        jobs.into_iter()
+            .zip(&paths)
+            .map(|(job, p)| {
+                job.join().unwrap_or_else(|_| RepoState {
+                    path: p.clone(),
+                    branch: None,
+                    changed: 0,
+                    error: Some("Lettura dello stato interrotta".into()),
+                })
+            })
+            .collect()
+    })
+}
+
+/// Downloads what is new on the remote without touching the working tree.
+#[tauri::command(async)]
+pub fn repo_fetch(path: String) -> Result<RepoState, String> {
+    crate::git::run(&path, &["fetch", "--quiet"])?;
+    Ok(state_of(&path))
+}
+
+/// Brings the branch up to date only when no merge is needed: never a hidden merge commit.
+#[tauri::command(async)]
+pub fn repo_pull(path: String) -> Result<RepoState, String> {
+    crate::git::run(&path, &["pull", "--ff-only", "--quiet"])?;
+    Ok(state_of(&path))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn states_fetch_and_pull_follow_the_remote() {
+        let root = std::env::temp_dir().join(format!("foxnote_repo_state_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (origin, work, other) = (root.join("origin.git"), root.join("work 🦊"), root.join("other"));
+        std::fs::create_dir_all(&root).unwrap();
+        let git = |dir: &std::path::Path, args: &[&str]| crate::git::run(dir.to_str().unwrap(), args).unwrap();
+        let id = ["-c", "user.name=t", "-c", "user.email=t@t"];
+        git(&root, &["init", "-q", "--bare", "-b", "main", origin.to_str().unwrap()]);
+        for dir in [&work, &other] {
+            git(&root, &["clone", "-q", origin.to_str().unwrap(), dir.to_str().unwrap()]);
+        }
+        std::fs::write(other.join("a.txt"), "1").unwrap();
+        git(&other, &["add", "."]);
+        git(&other, &[&id[..], &["commit", "-qm", "one"]].concat());
+        git(&other, &["push", "-q", "origin", "HEAD:main"]);
+        git(&work, &["pull", "-q", "origin", "main"]);
+        git(&work, &["branch", "-q", "--set-upstream-to=origin/main"]);
+
+        std::fs::write(other.join("b.txt"), "2").unwrap();
+        git(&other, &["add", "."]);
+        git(&other, &[&id[..], &["commit", "-qm", "two"]].concat());
+        git(&other, &["push", "-q", "origin", "HEAD:main"]);
+        std::fs::write(work.join("draft.md"), "x").unwrap();
+
+        let w = work.to_str().unwrap().to_string();
+        let missing = root.join("missing").to_string_lossy().to_string();
+        let states = repo_states(vec![w.clone(), missing.clone()]);
+        assert_eq!(states[0].changed, 1, "the untracked draft");
+        assert_eq!(states[0].branch.as_ref().unwrap().behind, 0, "not fetched yet");
+        assert!(states[1].error.is_some() && states[1].path == missing, "a broken path keeps its place");
+
+        let fetched = repo_fetch(w.clone()).unwrap();
+        assert_eq!(fetched.branch.as_ref().unwrap().behind, 1);
+        assert!(!work.join("b.txt").exists(), "fetch does not touch the files");
+
+        let pulled = repo_pull(w.clone()).unwrap();
+        assert_eq!(pulled.branch.as_ref().unwrap().behind, 0);
+        assert!(work.join("b.txt").exists());
+        assert_eq!(pulled.changed, 1, "the draft is kept");
+
+        // Diverged history: pull refuses instead of merging.
+        std::fs::write(work.join("c.txt"), "local").unwrap();
+        git(&work, &["add", "c.txt"]);
+        git(&work, &[&id[..], &["commit", "-qm", "local"]].concat());
+        std::fs::write(other.join("d.txt"), "remote").unwrap();
+        git(&other, &["pull", "-q", "origin", "main"]);
+        git(&other, &["add", "."]);
+        git(&other, &[&id[..], &["commit", "-qm", "remote"]].concat());
+        git(&other, &["push", "-q", "origin", "HEAD:main"]);
+        assert!(repo_pull(w.clone()).is_err());
+        assert_eq!(git(&work, &["rev-list", "--merges", "--count", "HEAD"]).trim(), "0", "no merge commit");
+        assert!(repo_states(vec![]).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_clone_goes_only_to_a_free_plain_folder_from_github_or_gitlab() {
