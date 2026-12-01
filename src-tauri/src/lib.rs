@@ -68,6 +68,7 @@ pub fn run() {
             vault::backlinks,
             vault::open_tasks,
             vault::projects,
+            vault::code_notes,
             vault::graph_links,
             vault::search_vault,
             vault::list_markdown_files,

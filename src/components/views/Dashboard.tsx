@@ -2,8 +2,8 @@
 const SECTIONS = ["Vita", "PC"];
 import { useEffect, useState } from "react";
 import {
-  gitBranch, gitIsRepo, gitStatus, openTasks, projects as loadProjects,
-  type GitBranch, type Project, type SearchHit,
+  codeNotes, gitBranch, gitIsRepo, gitStatus, openTasks, projects as loadProjects,
+  type CodeNote, type GitBranch, type Project, type SearchHit,
 } from "../../lib/api";
 
 /** Vault git state: null while loading, "none" when the vault is not a repository. */
@@ -34,6 +34,7 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
   const [tasks, setTasks] = useState<SearchHit[] | null>(null);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [git, setGit] = useState<VaultGit>(null);
+  const [code, setCode] = useState<CodeNote[] | null>(null);
   useEffect(() => {
     let cancelled = false;
     openTasks(vault)
@@ -45,6 +46,9 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
     loadGit(vault)
       .then((g) => { if (!cancelled) setGit(g); })
       .catch(() => { if (!cancelled) setGit("none"); });
+    codeNotes(vault)
+      .then((c) => { if (!cancelled) setCode(c); })
+      .catch(() => { if (!cancelled) setCode([]); });
     return () => { cancelled = true; };
   }, [vault]);
   const shown = recent.filter((p) => names.has(p)).slice(0, RECENT_SHOWN);
@@ -68,6 +72,23 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
             {git.branch.behind > 0 && ` · ${git.branch.behind} da ricevere`}
             {!git.branch.upstream && " · nessun remoto"}
           </p>
+        )}
+        <h3 className="dashboard-subtitle">Note con codice{code && code.length > TASKS_SHOWN ? ` (${code.length})` : ""}</h3>
+        {code === null ? (
+          <p className="dashboard-empty">Caricamento…</p>
+        ) : code.length === 0 ? (
+          <p className="dashboard-empty">Nessuna nota con <code>#dev</code> o blocchi di codice</p>
+        ) : (
+          <ul className="dashboard-list">
+            {code.slice(0, TASKS_SHOWN).map((n) => (
+              <li key={n.path}>
+                <button className="dashboard-link" onClick={() => void openFile(n.path)}>
+                  {n.name}
+                  <span className="dashboard-muted"> — {[n.tagged && "#dev", n.code && "codice"].filter(Boolean).join(", ")}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
       <section className="dashboard-tile" aria-label="Oggi e progetti">

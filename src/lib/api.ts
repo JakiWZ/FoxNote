@@ -113,6 +113,13 @@ export interface Project {
   status: string | null;
 }
 export const projects = (root: string) => invoke<Project[]>("projects", { root });
+export interface CodeNote {
+  path: string;
+  name: string;
+  tagged: boolean;
+  code: boolean;
+}
+export const codeNotes = (root: string) => invoke<CodeNote[]>("code_notes", { root });
 export const openTasks = (root: string) => invoke<SearchHit[]>("open_tasks", { root });
 export const unlinkedMentions = (root: string, name: string, exclude: string) =>
   invoke<SearchHit[]>("unlinked_mentions", { root, name, exclude });

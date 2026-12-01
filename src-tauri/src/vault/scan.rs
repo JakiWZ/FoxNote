@@ -359,6 +359,47 @@ pub fn projects(root: String) -> Result<Vec<Project>, String> {
         .collect())
 }
 
+#[derive(Serialize, Debug, PartialEq)]
+pub struct CodeNote {
+    pub path: String,
+    pub name: String,
+    /// Tagged `#dev` (inline or in the frontmatter `tags`).
+    pub tagged: bool,
+    /// Holds a fenced code block.
+    pub code: bool,
+}
+
+/// Notes tagged `#dev` or holding a ``` code block, for the dashboard.
+#[tauri::command(async)]
+pub fn code_notes(root: String) -> Result<Vec<CodeNote>, String> {
+    let notes = index::notes_with_props(&root).ok_or("Indice non disponibile")?;
+    let is_dev = |t: &str| t.trim().trim_start_matches('#').eq_ignore_ascii_case("dev");
+    let with_code: std::collections::HashSet<String> = index::candidates(&root, "```", false)
+        .into_iter()
+        .filter(|p| {
+            read_note(p, &KeySet::new())
+                .is_some_and(|(c, _)| c.lines().any(|l| l.trim_start().starts_with("```")))
+        })
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+    Ok(notes
+        .into_iter()
+        .filter_map(|n| {
+            let front = n.props.get("tags").and_then(|v| v.as_array()).is_some_and(|a| {
+                a.iter().any(|t| t.as_str().is_some_and(is_dev))
+            });
+            let tagged = front || n.tags.iter().any(|t| is_dev(t));
+            let code = with_code.contains(&n.path);
+            (tagged || code).then(|| CodeNote {
+                name: Path::new(&n.path).file_stem().unwrap_or_default().to_string_lossy().to_string(),
+                path: n.path,
+                tagged,
+                code,
+            })
+        })
+        .collect())
+}
+
 /// Open tasks (`- [ ] ...`, also `*`/`+` bullets) of every note, for the dashboard.
 #[tauri::command(async)]
 pub fn open_tasks(root: String, state: State<'_, CryptoState>) -> Result<Vec<SearchHit>, String> {

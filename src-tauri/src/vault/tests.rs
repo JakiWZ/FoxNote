@@ -1803,3 +1803,31 @@ fn projects_are_notes_typed_as_project_with_their_status() {
         ]
     );
 }
+
+#[test]
+fn code_notes_are_dev_tagged_or_hold_a_code_block() {
+    let root = tempdir("code_notes");
+    let r = root.to_str().unwrap();
+    assert!(code_notes(r.into()).unwrap().is_empty(), "empty vault");
+    fs::write(root.join("a tag.md"), "notes #dev here").unwrap();
+    fs::write(root.join("b front.md"), "---\ntags: [Dev, x]\n---\nbody").unwrap();
+    fs::write(root.join("c code 🦊.md"), "text\n  ```rust\nfn main() {}\n```\n").unwrap();
+    fs::write(root.join("d both.md"), "#dev\n```\nx\n```\n").unwrap();
+    fs::write(root.join("e inline.md"), "use ``` inside a sentence").unwrap();
+    fs::write(root.join("f longer.md"), "#development only").unwrap();
+    let got: Vec<_> = code_notes(r.into())
+        .unwrap()
+        .into_iter()
+        .map(|n| (n.name, n.tagged, n.code))
+        .collect();
+    let row = |n: &str, t, c| (n.to_string(), t, c);
+    assert_eq!(
+        got,
+        vec![
+            row("a tag", true, false),
+            row("b front", true, false),
+            row("c code 🦊", false, true),
+            row("d both", true, true),
+        ]
+    );
+}

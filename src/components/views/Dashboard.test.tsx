@@ -1,16 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import Dashboard from "./Dashboard";
-import { gitBranch, gitIsRepo, gitStatus, openTasks, projects, type GitFile, type SearchHit } from "../../lib/api";
+import { codeNotes, gitBranch, gitIsRepo, gitStatus, openTasks, projects, type GitFile, type SearchHit } from "../../lib/api";
 
 vi.mock("../../lib/api", () => ({
-  openTasks: vi.fn(), projects: vi.fn(), gitIsRepo: vi.fn(), gitBranch: vi.fn(), gitStatus: vi.fn(),
+  openTasks: vi.fn(), projects: vi.fn(), codeNotes: vi.fn(), gitIsRepo: vi.fn(), gitBranch: vi.fn(), gitStatus: vi.fn(),
 }));
 const tasksMock = vi.mocked(openTasks);
 const projectsMock = vi.mocked(projects);
 beforeEach(() => {
   tasksMock.mockResolvedValue([]);
   projectsMock.mockResolvedValue([]);
+  vi.mocked(codeNotes).mockResolvedValue([]);
   vi.mocked(gitIsRepo).mockResolvedValue(false);
 });
 
@@ -142,5 +143,35 @@ describe("Dashboard", () => {
     const { openTerminal } = setup([]);
     fireEvent.click(screen.getByText("Apri terminale"));
     expect(openTerminal).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists code notes with why they count and opens the clicked one", async () => {
+    vi.mocked(codeNotes).mockResolvedValue([
+      { path: "/v/a.md", name: "a", tagged: true, code: false },
+      { path: "/v/b 🦊.md", name: "b 🦊", tagged: true, code: true },
+      { path: "/v/c.md", name: "c", tagged: false, code: true },
+    ]);
+    const { openFile } = setup([]);
+    const b = await screen.findByText("b 🦊");
+    expect(b.closest("button")!.textContent).toBe("b 🦊 — #dev, codice");
+    expect(screen.getByText("a").closest("button")!.textContent).toBe("a — #dev");
+    expect(screen.getByText("c").closest("button")!.textContent).toBe("c — codice");
+    fireEvent.click(b);
+    expect(openFile).toHaveBeenCalledWith("/v/b 🦊.md");
+  });
+
+  it("shows 10 code notes and the total when there are more", async () => {
+    vi.mocked(codeNotes).mockResolvedValue(
+      Array.from({ length: 12 }, (_, i) => ({ path: `/v/n${i}.md`, name: `n${i}`, tagged: false, code: true })),
+    );
+    setup([]);
+    expect(await screen.findByText("Note con codice (12)")).toBeTruthy();
+    expect(screen.getAllByText(/— codice$/)).toHaveLength(10);
+  });
+
+  it("says there are no code notes, also when the index is missing", async () => {
+    vi.mocked(codeNotes).mockRejectedValue(new Error("Indice non disponibile"));
+    setup([]);
+    expect(await screen.findByText(/Nessuna nota con/)).toBeTruthy();
   });
 });
