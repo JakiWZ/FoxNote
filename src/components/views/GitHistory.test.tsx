@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import GitHistory from "./GitHistory";
 import { gitGraph, type GraphCommit } from "../../lib/api";
 
@@ -18,7 +18,7 @@ describe("GitHistory", () => {
     expect(screen.getByText("tag: v1").className).toBe("git-history-ref");
     expect(screen.getByText("4 commit")).toBeTruthy();
     expect(gitGraph).toHaveBeenCalledWith("/p/fox", 300);
-    expect(screen.getByText("msg m").title).toBe("msg m\nJaki · m");
+    expect(container.querySelector(".git-history-author")?.textContent).toBe("Jaki");
   });
 
   it("keeps the text aligned: every row is as wide as the widest one", async () => {
@@ -39,5 +39,31 @@ describe("GitHistory", () => {
     vi.mocked(gitGraph).mockRejectedValueOnce("not a repo");
     render(<GitHistory path="/p" title="t" onBack={vi.fn()} />);
     expect(await screen.findByText("Storia non disponibile")).toBeTruthy();
+  });
+
+  it("caps the graph at 6 lanes so busy rows do not push the text", async () => {
+    const tips = Array.from({ length: 9 }, (_, i) => c(`t${i}`, ["base"]));
+    vi.mocked(gitGraph).mockResolvedValue([...tips, c("base", [])]);
+    const { container } = render(<GitHistory path="/p" title="t" onBack={vi.fn()} />);
+    await screen.findByText("msg base");
+    expect(container.querySelector("svg")?.getAttribute("width")).toBe("60");
+  });
+
+  it("shows a commit's details on click and hides them on a second click or Chiudi", async () => {
+    vi.mocked(gitGraph).mockResolvedValue([
+      { ...c("m", ["b", "f"], ["main"]), message: "Merge branch 'feat 🦊' into 'main'" }, c("b", []),
+    ]);
+    render(<GitHistory path="/p" title="t" onBack={vi.fn()} />);
+    const row = (await screen.findByText("Merge feat 🦊")).closest("button")!;
+    fireEvent.click(row);
+    const details = screen.getByLabelText("Dettagli del commit");
+    expect(details.textContent).toContain("Merge branch 'feat 🦊' into 'main'");
+    expect(details.textContent).toContain("Jaki · 2026-12-01 · m · merge di b e f · main");
+    expect(row.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(row);
+    expect(screen.queryByLabelText("Dettagli del commit")).toBeNull();
+    fireEvent.click(row);
+    fireEvent.click(screen.getByText("Chiudi"));
+    expect(screen.queryByLabelText("Dettagli del commit")).toBeNull();
   });
 });

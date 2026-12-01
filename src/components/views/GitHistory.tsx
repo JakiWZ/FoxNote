@@ -6,6 +6,8 @@ import { layoutGraph, shortDate, shortMerge } from "../../lib/gitGraph";
 const LIMIT = 300;
 const ROW = 26;
 const LANE = 10;
+// Wider graphs are cut at the edge: a few busy rows must not push every message right.
+const MAX_LANES = 6;
 const x = (lane: number) => LANE / 2 + lane * LANE;
 const color = (lane: number) => `var(--series-${(lane % 6) + 1})`;
 
@@ -18,6 +20,7 @@ interface Props {
 export default function GitHistory({ path, title, onBack }: Props) {
   const [commits, setCommits] = useState<GraphCommit[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [picked, setPicked] = useState<GraphCommit | null>(null);
   useEffect(() => {
     let cancelled = false;
     gitGraph(path, LIMIT)
@@ -28,7 +31,7 @@ export default function GitHistory({ path, title, onBack }: Props) {
 
   const rows = useMemo(() => layoutGraph(commits ?? []), [commits]);
   // One width for every row, so the text column stays aligned.
-  const lanes = Math.max(1, ...rows.map((r) => Math.max(r.col, ...r.up, ...r.down, ...r.through) + 1));
+  const lanes = Math.min(MAX_LANES, Math.max(1, ...rows.map((r) => Math.max(r.col, ...r.up, ...r.down, ...r.through) + 1)));
   const mid = ROW / 2;
   const year = new Date().getFullYear();
 
@@ -50,7 +53,12 @@ export default function GitHistory({ path, title, onBack }: Props) {
           {commits.map((c, i) => {
             const r = rows[i];
             return (
-              <li key={c.hash} className="git-history-row">
+              <li key={c.hash}>
+                <button
+                  className={picked?.hash === c.hash ? "git-history-row git-history-picked" : "git-history-row"}
+                  aria-pressed={picked?.hash === c.hash}
+                  onClick={() => setPicked((p) => (p?.hash === c.hash ? null : c))}
+                >
                 <svg width={lanes * LANE} height={ROW} aria-hidden="true">
                   {r.through.map((l) => (
                     <line key={`t${l}`} x1={x(l)} y1={0} x2={x(l)} y2={ROW} stroke={color(l)} />
@@ -63,15 +71,28 @@ export default function GitHistory({ path, title, onBack }: Props) {
                   ))}
                   <circle cx={x(r.col)} cy={mid} r={3.5} fill={color(r.col)} />
                 </svg>
-                <span className="git-history-text" title={`${c.message}\n${c.author} · ${c.hash}`}>
+                <span className="git-history-text">
                   {c.refs.map((ref) => <span key={ref} className="git-history-ref">{ref}</span>)}
                   {shortMerge(c.message) || "(senza messaggio)"}
                 </span>
+                <span className="git-history-author">{c.author}</span>
                 <span className="git-history-date">{shortDate(c.date, year)}</span>
+                </button>
               </li>
             );
           })}
         </ol>
+      )}
+      {picked && (
+        <section className="git-history-details" aria-label="Dettagli del commit">
+          <p className="git-history-message">{picked.message || "(senza messaggio)"}</p>
+          <p className="dashboard-muted">
+            {picked.author} · {picked.date} · {picked.hash}
+            {picked.parents.length > 1 && ` · merge di ${picked.parents.join(" e ")}`}
+            {picked.refs.length > 0 && ` · ${picked.refs.join(", ")}`}
+          </p>
+          <button className="repos-primary" onClick={() => setPicked(null)}>Chiudi</button>
+        </section>
       )}
     </div>
   );
