@@ -1,13 +1,15 @@
 // Commit graph of one clone: every branch, newest first, one commit per row.
 import { useEffect, useMemo, useState } from "react";
-import { gitBranches, gitCommitFiles, gitGraph, type ChangedFile, type GraphCommit } from "../../lib/api";
-import { byFolder, layoutGraph, shortDate, shortMerge } from "../../lib/gitGraph";
+import { gitBranches, gitCommitDiff, gitCommitFiles, gitGraph, type ChangedFile, type GraphCommit } from "../../lib/api";
+import { byFolder, diffLineClass, layoutGraph, shortDate, shortMerge } from "../../lib/gitGraph";
 
 const LIMIT = 300;
 const ROW = 26;
 const LANE = 10;
 // Wider graphs are cut at the edge: a few busy rows must not push every message right.
 const MAX_LANES = 6;
+// A lockfile can change by tens of thousands of lines: past this the view would freeze.
+const MAX_DIFF_LINES = 3000;
 const x = (lane: number) => LANE / 2 + lane * LANE;
 const color = (lane: number) => `var(--series-${(lane % 6) + 1})`;
 
@@ -24,8 +26,10 @@ export default function GitHistory({ path, title, onBack }: Props) {
   const [branches, setBranches] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
   const [files, setFiles] = useState<ChangedFile[] | "error" | null>(null);
+  const [open, setOpen] = useState<{ file: ChangedFile; text: string | "error" | null } | null>(null);
   useEffect(() => {
     setFiles(null);
+    setOpen(null);
     if (!picked) return;
     let cancelled = false;
     gitCommitFiles(path, picked.hash, picked.parents[0] ?? null)
@@ -46,6 +50,16 @@ export default function GitHistory({ path, title, onBack }: Props) {
   useEffect(() => {
     gitBranches(path).then(setBranches).catch(() => setBranches([]));
   }, [path]);
+
+  const openFile = (f: ChangedFile) => {
+    if (!picked) return;
+    setOpen({ file: f, text: null });
+    gitCommitDiff(path, picked.hash, picked.parents[0] ?? null, f.path, f.from ?? null)
+      // Only the answer for the file still on screen counts: a quick second click wins.
+      .then((text) => setOpen((o) => (o?.file === f ? { file: f, text } : o)))
+      .catch(() => setOpen((o) => (o?.file === f ? { file: f, text: "error" } : o)));
+  };
+  const diffLines = typeof open?.text === "string" && open.text !== "error" ? open.text.split("\n") : [];
 
   const rows = useMemo(() => layoutGraph(commits ?? []), [commits]);
   // One width for every row, so the text column stays aligned.
@@ -74,6 +88,28 @@ export default function GitHistory({ path, title, onBack }: Props) {
         <p className="dashboard-empty">Nessun commit</p>
       ) : (
         <div className="git-history-body">
+        {open ? (
+          <div className="git-history-diff">
+            <div className="git-history-diff-head">
+              <button className="repos-primary" onClick={() => setOpen(null)}>← Commit</button>
+              <span title={open.file.path}>{open.file.from ? `${open.file.from} → ${open.file.path}` : open.file.path}</span>
+            </div>
+            {open.text === null ? (
+              <p className="dashboard-empty">Caricamento…</p>
+            ) : open.text === "error" ? (
+              <p className="dashboard-empty">Differenze non disponibili</p>
+            ) : open.text.trim() === "" ? (
+              <p className="dashboard-empty">Nessuna differenza di testo</p>
+            ) : (
+              <pre className="git-diff">
+                {diffLines.slice(0, MAX_DIFF_LINES).map((line, i) => (
+                  <div key={i} className={diffLineClass(line)}>{line || " "}</div>
+                ))}
+                {diffLines.length > MAX_DIFF_LINES && <div>… altre {diffLines.length - MAX_DIFF_LINES} righe</div>}
+              </pre>
+            )}
+          </div>
+        ) : (
         <ol className="git-history">
           {commits.map((c, i) => {
             const r = rows[i];
@@ -108,6 +144,7 @@ export default function GitHistory({ path, title, onBack }: Props) {
             );
           })}
         </ol>
+        )}
         {picked && (
           // Like IntelliJ's log: changed files on top, the commit's details below.
           <aside className="git-history-side" aria-label="Dettagli del commit">
@@ -125,10 +162,16 @@ export default function GitHistory({ path, title, onBack }: Props) {
                     <div key={folder}>
                       <div className="git-history-folder">{folder || "(radice)"}</div>
                       {list.map((f) => (
-                        <div key={f.path} className="git-history-file" title={f.from ? `${f.from} → ${f.path}` : f.path}>
+                        <button
+                          key={f.path}
+                          className="git-history-file"
+                          aria-pressed={open?.file === f}
+                          title={f.from ? `${f.from} → ${f.path}` : f.path}
+                          onClick={() => openFile(f)}
+                        >
                           <span className={`git-history-status git-history-status-${f.status}`}>{f.status}</span>
                           {f.name}
-                        </div>
+                        </button>
                       ))}
                     </div>
                   ))}

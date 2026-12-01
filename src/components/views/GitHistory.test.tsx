@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import GitHistory from "./GitHistory";
-import { gitBranches, gitCommitFiles, gitGraph, type GraphCommit } from "../../lib/api";
+import { gitBranches, gitCommitDiff, gitCommitFiles, gitGraph, type GraphCommit } from "../../lib/api";
 
-vi.mock("../../lib/api", () => ({ gitGraph: vi.fn(), gitCommitFiles: vi.fn(), gitBranches: vi.fn() }));
+vi.mock("../../lib/api", () => ({ gitGraph: vi.fn(), gitCommitFiles: vi.fn(), gitBranches: vi.fn(), gitCommitDiff: vi.fn() }));
 
 const c = (hash: string, parents: string[], refs: string[] = []): GraphCommit =>
   ({ hash, parents, refs, author: "Jaki", date: "2026-12-01", message: `msg ${hash}` });
@@ -114,5 +114,38 @@ describe("GitHistory", () => {
     await waitFor(() => expect(gitGraph).toHaveBeenLastCalledWith("/p", 300, "origin/feat 🦊"));
     fireEvent.change(select, { target: { value: "" } });
     await waitFor(() => expect(gitGraph).toHaveBeenLastCalledWith("/p", 300, null));
+  });
+
+  it("opens a file's diff in place of the list and goes back to it", async () => {
+    vi.mocked(gitGraph).mockResolvedValue([c("m", ["b", "f"]), c("b", [])]);
+    vi.mocked(gitCommitFiles).mockResolvedValue([{ status: "R", path: "src/new 🦊.rs", from: "src/old.rs" }]);
+    vi.mocked(gitCommitDiff).mockResolvedValue("@@ -1 +1 @@\n-old\n+new");
+    render(<GitHistory path="/p" title="t" onBack={vi.fn()} />);
+    fireEvent.click((await screen.findByText("msg m")).closest("button")!);
+    fireEvent.click(await screen.findByText("new 🦊.rs"));
+    expect(await screen.findByText("+new")).toBeTruthy();
+    expect(screen.getByText("+new").className).toBe("diff-add");
+    expect(screen.getByText("-old").className).toBe("diff-del");
+    expect(gitCommitDiff).toHaveBeenCalledWith("/p", "m", "b", "src/new 🦊.rs", "src/old.rs");
+    expect(screen.queryByText("msg b")).toBeNull();
+    fireEvent.click(screen.getByText("← Commit"));
+    expect(screen.getByText("msg b")).toBeTruthy();
+  });
+
+  it("says when a diff is empty, fails, or is too long to show whole", async () => {
+    vi.mocked(gitGraph).mockResolvedValue([c("b", [])]);
+    vi.mocked(gitCommitFiles).mockResolvedValue([{ status: "A", path: "x.png", from: null }]);
+    vi.mocked(gitCommitDiff).mockResolvedValueOnce("").mockRejectedValueOnce("bad")
+      .mockResolvedValueOnce(Array.from({ length: 3005 }, (_, i) => `+${i}`).join("\n"));
+    render(<GitHistory path="/p" title="t" onBack={vi.fn()} />);
+    fireEvent.click((await screen.findByText("msg b")).closest("button")!);
+    fireEvent.click(await screen.findByText("x.png"));
+    expect(await screen.findByText("Nessuna differenza di testo")).toBeTruthy();
+    expect(gitCommitDiff).toHaveBeenCalledWith("/p", "b", null, "x.png", null);
+    fireEvent.click(screen.getByRole("button", { name: "A x.png" }));
+    expect(await screen.findByText("Differenze non disponibili")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "A x.png" }));
+    expect(await screen.findByText("… altre 5 righe")).toBeTruthy();
+    expect(screen.queryByText("+3000")).toBeNull();
   });
 });

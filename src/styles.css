@@ -1672,3 +1672,8 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
 .git-history-body:has(.git-history-side) .git-history-author { display: none; }
 .git-history-text { min-width: 120px; }
 .git-history-branch { margin-left: auto; font: inherit; font-size: 12px; }
+.git-history-file { background: none; border: 0; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; border-radius: 4px; }
+.git-history-file:hover, .git-history-file[aria-pressed="true"] { background: var(--bg-hover); }
+.git-history-diff { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.git-history-diff-head { display: flex; gap: 8px; align-items: center; padding: 6px 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.git-history-diff .git-diff { flex: 1; max-height: none; margin: 0; }

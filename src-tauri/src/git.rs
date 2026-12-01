@@ -375,6 +375,30 @@ pub fn git_commit_files(root: String, hash: String, parent: Option<String>) -> R
     Ok(parse_name_status(&raw))
 }
 
+/// Diff of one file in a commit; `from` is the old path of a rename.
+#[tauri::command(async)]
+pub fn git_commit_diff(
+    root: String,
+    hash: String,
+    parent: Option<String>,
+    path: String,
+    from: Option<String>,
+) -> Result<String, String> {
+    if !is_hash(&hash) || parent.as_deref().is_some_and(|p| !is_hash(p)) {
+        return Err("Commit non valido".into());
+    }
+    // Paths go after `--`, so git never reads them as options.
+    let mut args = match &parent {
+        Some(p) => vec!["diff", "-M", p.as_str(), hash.as_str(), "--"],
+        None => vec!["show", "--format=", hash.as_str(), "--"],
+    };
+    if let Some(old) = &from {
+        args.push(old);
+    }
+    args.push(&path);
+    run(&root, &args)
+}
+
 #[tauri::command]
 pub fn git_diff(root: String, path: String, staged: bool) -> Result<String, String> {
     let mut args = vec!["diff"];
@@ -438,6 +462,30 @@ mod tests {
         let evil = format!("--output={}", out.display());
         assert!(git_graph(root.clone(), 10, Some(evil)).is_err());
         assert!(!out.exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn commit_diff_of_a_root_commit_and_a_rename() {
+        let dir = std::env::temp_dir().join(format!("foxnote_cdiff_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().to_string();
+        let git = |a: &[&str]| run(&root, a).unwrap();
+        git(&["init", "-q"]);
+        std::fs::write(dir.join("a 🦊.txt"), "uno\ndue\ntre\nquattro\n").unwrap();
+        git(&["add", "."]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first"]);
+        let first = git(&["rev-parse", "HEAD"]).trim().to_string();
+        let d = git_commit_diff(root.clone(), first.clone(), None, "a 🦊.txt".into(), None).unwrap();
+        assert!(d.contains("+uno"));
+        git(&["mv", "a 🦊.txt", "b.txt"]);
+        std::fs::write(dir.join("b.txt"), "uno\ndue\ntre\ncinque\n").unwrap();
+        git(&["add", "."]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "second"]);
+        let second = git(&["rev-parse", "HEAD"]).trim().to_string();
+        let d = git_commit_diff(root.clone(), second, Some(first), "b.txt".into(), Some("a 🦊.txt".into())).unwrap();
+        assert!(d.contains("-quattro") && d.contains("+cinque"), "{d}");
+        assert!(git_commit_diff(root, "--output=x".into(), None, "b.txt".into(), None).is_err());
         std::fs::remove_dir_all(&dir).ok();
     }
 

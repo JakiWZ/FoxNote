@@ -77,6 +77,8 @@ export const gitCommitFiles = (root: string, hash: string, parent: string | null
   invoke<ChangedFile[]>("git_commit_files", { root, hash, parent });
 export const gitGraph = (root: string, limit = 300, branch: string | null = null) =>
   invoke<GraphCommit[]>("git_graph", { root, limit, branch });
+export const gitCommitDiff = (root: string, hash: string, parent: string | null, path: string, from: string | null) =>
+  invoke<string>("git_commit_diff", { root, hash, parent, path, from });
 export const gitBranches = (root: string) => invoke<string[]>("git_branches", { root });
 export const gitDiff = (root: string, path: string, staged: boolean) =>
   invoke<string>("git_diff", { root, path, staged });

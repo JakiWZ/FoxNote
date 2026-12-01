@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byFolder, layoutGraph, shortDate, shortMerge } from "./gitGraph";
+import { byFolder, diffLineClass, layoutGraph, shortDate, shortMerge } from "./gitGraph";
 
 const c = (hash: string, ...parents: string[]) => ({ hash, parents });
 
@@ -63,5 +63,12 @@ describe("byFolder", () => {
       ["", ["README.md"]], ["crates/x", ["y.rs"]], ["src", ["a 🦊.rs", "b.rs"]],
     ]);
     expect(byFolder([])).toEqual([]);
+  });
+});
+
+describe("diffLineClass", () => {
+  it("colors added, removed and hunk lines, not the file headers", () => {
+    expect(["+a", "-b", "@@ -1 +1 @@", "+++ b/x", "--- a/x", " c", ""].map(diffLineClass))
+      .toEqual(["diff-add", "diff-del", "diff-hunk", "", "", "", ""]);
   });
 });

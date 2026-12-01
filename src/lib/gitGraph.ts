@@ -67,3 +67,10 @@ export function byFolder<T extends { path: string }>(files: T[]): [string, (T & 
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([folder, list]) => [folder, list.sort((a, b) => a.name.localeCompare(b.name))]);
 }
+
+/** CSS class of one line of a unified diff; the `+++`/`---` file headers stay plain. */
+export function diffLineClass(line: string): string {
+  if (line.startsWith("+") && !line.startsWith("+++")) return "diff-add";
+  if (line.startsWith("-") && !line.startsWith("---")) return "diff-del";
+  return line.startsWith("@@") ? "diff-hunk" : "";
+}

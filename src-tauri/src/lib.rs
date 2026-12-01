@@ -41,6 +41,7 @@ pub fn run() {
             git::git_graph,
             git::git_commit_files,
             git::git_branches,
+            git::git_commit_diff,
             git::git_diff,
             git::git_init,
             git::git_set_remote,

@@ -18,6 +18,7 @@ import {
   type GitCommit,
   type GitFile,
 } from "../../lib/api";
+import { diffLineClass } from "../../lib/gitGraph";
 import Icon from "../shell/Icon";
 
 interface Props {
@@ -253,15 +254,7 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
               {diff.text.split("\n").map((line, i) => (
                 <div
                   key={i}
-                  className={
-                    line.startsWith("+") && !line.startsWith("+++")
-                      ? "diff-add"
-                      : line.startsWith("-") && !line.startsWith("---")
-                        ? "diff-del"
-                        : line.startsWith("@@")
-                          ? "diff-hunk"
-                          : ""
-                  }
+                  className={diffLineClass(line)}
                 >
                   {line || " "}
                 </div>
