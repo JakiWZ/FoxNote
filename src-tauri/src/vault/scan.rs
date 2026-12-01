@@ -375,6 +375,91 @@ pub fn repo_notes(root: String) -> Result<std::collections::HashMap<String, Stri
 }
 
 #[derive(Serialize, Debug, PartialEq)]
+pub struct Deadline {
+    pub path: String,
+    pub name: String,
+    /// `AAAA-MM-GG`, so dates sort as text.
+    pub date: String,
+}
+
+#[derive(Serialize, Debug, PartialEq, Default)]
+pub struct LifeData {
+    /// Property → value → how many notes have it, among notes changed in the last `days`.
+    pub counts: std::collections::BTreeMap<String, std::collections::BTreeMap<String, usize>>,
+    /// Every note with a valid `scadenza:`, earliest first.
+    pub deadlines: Vec<Deadline>,
+}
+
+/// `umore: felice` → ["felice"]; `abitudini: [a, b, a]` → ["a", "b"]; numbers and
+/// booleans as text; blanks and nested objects are skipped.
+fn prop_values(v: &serde_json::Value) -> Vec<String> {
+    let one = |v: &serde_json::Value| match v {
+        serde_json::Value::String(s) => Some(s.trim().to_string()).filter(|s| !s.is_empty()),
+        serde_json::Value::Number(n) => Some(n.to_string()),
+        serde_json::Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    };
+    let mut out: Vec<String> = match v {
+        serde_json::Value::Array(a) => a.iter().filter_map(one).collect(),
+        v => one(v).into_iter().collect(),
+    };
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn is_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+}
+
+/// Data of the dashboard's «Vita» tile: value counts of the chosen properties
+/// (names compared ignoring case) and the deadlines.
+#[tauri::command(async)]
+pub fn life_data(root: String, props: Vec<String>, days: u32) -> Result<LifeData, String> {
+    let notes = index::notes_with_props(&root).ok_or("Indice non disponibile")?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as i64);
+    let since = now.saturating_sub(i64::from(days) * 86_400 * 1_000_000_000);
+    let wanted: Vec<(String, String)> = props
+        .iter()
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+        .map(|p| (p.to_lowercase(), p.to_string()))
+        .collect();
+    let mut data = LifeData::default();
+    for n in notes {
+        for (key, value) in &n.props {
+            let key = key.to_lowercase();
+            if key == "scadenza" {
+                if let Some(date) = value.as_str().map(str::trim).filter(|d| is_date(d)) {
+                    data.deadlines.push(Deadline {
+                        name: Path::new(&n.path).file_stem().unwrap_or_default().to_string_lossy().to_string(),
+                        path: n.path.clone(),
+                        date: date.to_string(),
+                    });
+                }
+            }
+            if n.mtime < since {
+                continue;
+            }
+            if let Some((_, label)) = wanted.iter().find(|(k, _)| *k == key) {
+                let counts = data.counts.entry(label.clone()).or_default();
+                for v in prop_values(value) {
+                    *counts.entry(v).or_default() += 1;
+                }
+            }
+        }
+    }
+    data.deadlines.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.path.cmp(&b.path)));
+    Ok(data)
+}
+
+#[derive(Serialize, Debug, PartialEq)]
 pub struct CodeNote {
     pub path: String,
     pub name: String,

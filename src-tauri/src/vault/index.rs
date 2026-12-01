@@ -381,6 +381,8 @@ pub(crate) struct IndexedNote {
     pub path: String,
     pub props: serde_json::Map<String, serde_json::Value>,
     pub tags: Vec<String>,
+    /// Last modification, nanoseconds since the Unix epoch.
+    pub mtime: i64,
 }
 
 /// Tutte le note in chiaro con proprietà e tag. `None` se l'indice non è
@@ -390,11 +392,13 @@ pub(crate) fn notes_with_props(root: &str) -> Option<Vec<IndexedNote>> {
     let mut by_id: HashMap<i64, IndexedNote> = HashMap::new();
     let mut order = Vec::new();
     {
-        let mut st = conn.prepare("SELECT id, path FROM notes WHERE encrypted=0 ORDER BY path").ok()?;
-        let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).ok()?;
-        for (id, path) in rows.filter_map(Result::ok) {
+        let mut st = conn.prepare("SELECT id, path, mtime FROM notes WHERE encrypted=0 ORDER BY path").ok()?;
+        let rows = st
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))
+            .ok()?;
+        for (id, path, mtime) in rows.filter_map(Result::ok) {
             order.push(id);
-            by_id.insert(id, IndexedNote { path, props: Default::default(), tags: vec![] });
+            by_id.insert(id, IndexedNote { path, props: Default::default(), tags: vec![], mtime });
         }
     }
     {

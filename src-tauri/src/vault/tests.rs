@@ -1822,6 +1822,36 @@ fn repo_notes_link_a_repository_by_any_url_form() {
 }
 
 #[test]
+fn life_data_counts_chosen_properties_and_lists_deadlines() {
+    let root = tempdir("life_data");
+    let r = root.to_str().unwrap();
+    let empty = life_data(r.into(), vec!["umore".into()], 30).unwrap();
+    assert!(empty.counts.is_empty() && empty.deadlines.is_empty(), "empty vault");
+    fs::write(root.join("a.md"), "---\numore: felice\nabitudini: [palestra, lettura, palestra]\n---\n").unwrap();
+    fs::write(root.join("b 🦊.md"), "---\nUmore: ' felice '\nabitudini: palestra\nscadenza: 2026-12-10\n---\n").unwrap();
+    fs::write(root.join("c.md"), "---\numore: triste\nabitudini: []\nscadenza: domani\n---\n").unwrap();
+    fs::write(root.join("d.md"), "---\numore: ''\nenergia: 7\nscadenza: 2026-11-01\n---\n").unwrap();
+    fs::write(root.join("e.md"), "umore: felice, but not in frontmatter").unwrap();
+
+    let got = life_data(r.into(), vec![" umore ".into(), "Abitudini".into(), "energia".into(), "".into(), "assente".into()], 30).unwrap();
+    let counts = |p: &str| got.counts.get(p).cloned().unwrap_or_default().into_iter().collect::<Vec<_>>();
+    assert_eq!(counts("umore"), vec![("felice".into(), 2), ("triste".into(), 1)]);
+    assert_eq!(counts("Abitudini"), vec![("lettura".into(), 1), ("palestra".into(), 2)], "a repeat counts once per note");
+    assert_eq!(counts("energia"), vec![("7".into(), 1)]);
+    assert!(!got.counts.contains_key("assente"));
+    let dates: Vec<_> = got.deadlines.iter().map(|d| (d.name.as_str(), d.date.as_str())).collect();
+    assert_eq!(dates, vec![("d", "2026-11-01"), ("b 🦊", "2026-12-10")], "invalid dates are skipped");
+
+    // An old note leaves the pies but keeps its deadline.
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 86_400);
+    fs::File::options().write(true).open(root.join("a.md")).unwrap().set_modified(old).unwrap();
+    let got = life_data(r.into(), vec!["umore".into()], 30).unwrap();
+    assert_eq!(got.counts["umore"].get("felice"), Some(&1));
+    assert_eq!(got.deadlines.len(), 2);
+    assert_eq!(life_data(r.into(), vec![], 30).unwrap().counts.len(), 0);
+}
+
+#[test]
 fn code_notes_are_dev_tagged_or_hold_a_code_block() {
     let root = tempdir("code_notes");
     let r = root.to_str().unwrap();
