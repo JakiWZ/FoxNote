@@ -6,7 +6,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 
 vi.mock("../../lib/api", () => ({
-  remoteRepos: vi.fn(), localRepos: vi.fn(), gitClone: vi.fn(), repoStates: vi.fn(), readFile: vi.fn(), writeFile: vi.fn(), repoNotes: vi.fn(), repoFetch: vi.fn(), repoPull: vi.fn(), gitGraph: vi.fn(),
+  remoteRepos: vi.fn(), localRepos: vi.fn(), gitClone: vi.fn(), repoStates: vi.fn(), readFile: vi.fn(), writeFile: vi.fn(), repoNotes: vi.fn(), repoFetch: vi.fn(), repoPull: vi.fn(), gitGraph: vi.fn(), gitCommitFiles: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/api/path", () => ({ homeDir: vi.fn().mockResolvedValue("/Users/me") }));

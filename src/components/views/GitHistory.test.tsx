@@ -1,14 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import GitHistory from "./GitHistory";
-import { gitGraph, type GraphCommit } from "../../lib/api";
+import { gitCommitFiles, gitGraph, type GraphCommit } from "../../lib/api";
 
-vi.mock("../../lib/api", () => ({ gitGraph: vi.fn() }));
+vi.mock("../../lib/api", () => ({ gitGraph: vi.fn(), gitCommitFiles: vi.fn() }));
 
 const c = (hash: string, parents: string[], refs: string[] = []): GraphCommit =>
   ({ hash, parents, refs, author: "Jaki", date: "2026-12-01", message: `msg ${hash}` });
 
 describe("GitHistory", () => {
+  beforeEach(() => { vi.mocked(gitCommitFiles).mockResolvedValue([]); });
+
   it("draws one row per commit with its dot, refs and details", async () => {
     vi.mocked(gitGraph).mockResolvedValue([c("m", ["b", "f"], ["main", "tag: v1"]), c("f", ["a"]), c("b", ["a"]), c("a", [])]);
     const { container } = render(<GitHistory path="/p/fox" title="me/fox" onBack={vi.fn()} />);
@@ -72,5 +74,30 @@ describe("GitHistory", () => {
     render(<GitHistory path="/p" title="t" onBack={vi.fn()} />);
     expect((await screen.findByText("msg m")).className).toContain("git-history-merge");
     expect(screen.getByText("msg f").className).not.toContain("git-history-merge");
+  });
+
+  it("lists the picked commit's files by folder, against its first parent", async () => {
+    vi.mocked(gitGraph).mockResolvedValue([c("m", ["b", "f"]), c("b", [])]);
+    vi.mocked(gitCommitFiles).mockResolvedValue([
+      { status: "M", path: "src/app.rs", from: null },
+      { status: "R", path: "src/new 🦊.rs", from: "src/old.rs" },
+      { status: "A", path: "README.md", from: null },
+    ]);
+    render(<GitHistory path="/p" title="t" onBack={vi.fn()} />);
+    fireEvent.click((await screen.findByText("msg m")).closest("button")!);
+    expect(await screen.findByText("3 file")).toBeTruthy();
+    expect(gitCommitFiles).toHaveBeenCalledWith("/p", "m", "b");
+    expect(screen.getByText("(radice)")).toBeTruthy();
+    expect(screen.getByText("new 🦊.rs").title).toBe("src/old.rs → src/new 🦊.rs");
+    fireEvent.click(screen.getByText("msg b").closest("button")!);
+    expect(gitCommitFiles).toHaveBeenLastCalledWith("/p", "b", null);
+  });
+
+  it("says when a commit's files cannot be read", async () => {
+    vi.mocked(gitGraph).mockResolvedValue([c("b", [])]);
+    vi.mocked(gitCommitFiles).mockRejectedValue("bad");
+    render(<GitHistory path="/p" title="t" onBack={vi.fn()} />);
+    fireEvent.click((await screen.findByText("msg b")).closest("button")!);
+    expect(await screen.findByText("File non disponibili")).toBeTruthy();
   });
 });

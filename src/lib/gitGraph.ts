@@ -52,3 +52,18 @@ export function shortDate(date: string, thisYear: number): string {
   if (d.getFullYear() !== thisYear) opts.year = "numeric";
   return d.toLocaleDateString("it-IT", opts);
 }
+
+/** Files grouped by folder, folders and names in alphabetical order; `""` is the repository root. */
+export function byFolder<T extends { path: string }>(files: T[]): [string, (T & { name: string })[]][] {
+  const groups = new Map<string, (T & { name: string })[]>();
+  for (const f of files) {
+    const cut = f.path.lastIndexOf("/");
+    const folder = cut === -1 ? "" : f.path.slice(0, cut);
+    const list = groups.get(folder) ?? [];
+    list.push({ ...f, name: f.path.slice(cut + 1) });
+    groups.set(folder, list);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([folder, list]) => [folder, list.sort((a, b) => a.name.localeCompare(b.name))]);
+}

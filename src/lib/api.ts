@@ -68,6 +68,13 @@ export interface GraphCommit {
   date: string;
   message: string;
 }
+export interface ChangedFile {
+  status: string;
+  path: string;
+  from: string | null;
+}
+export const gitCommitFiles = (root: string, hash: string, parent: string | null) =>
+  invoke<ChangedFile[]>("git_commit_files", { root, hash, parent });
 export const gitGraph = (root: string, limit = 300) => invoke<GraphCommit[]>("git_graph", { root, limit });
 export const gitDiff = (root: string, path: string, staged: boolean) =>
   invoke<string>("git_diff", { root, path, staged });

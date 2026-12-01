@@ -311,6 +311,50 @@ pub fn git_graph(root: String, limit: u32) -> Result<Vec<GraphCommit>, String> {
     Ok(parse_graph(&raw))
 }
 
+#[derive(Serialize, Debug, PartialEq)]
+pub struct ChangedFile {
+    /// `A`, `M`, `D`, `R` (renamed) or `C` (copied), as git prints it without the score.
+    pub status: String,
+    pub path: String,
+    /// Old path of a rename or copy.
+    pub from: Option<String>,
+}
+
+/// `git diff --name-status -z` output: `M\0path\0`, and `R100\0old\0new\0` for renames.
+pub(crate) fn parse_name_status(raw: &str) -> Vec<ChangedFile> {
+    let mut parts = raw.split('\0').filter(|p| !p.is_empty());
+    let mut out = Vec::new();
+    while let Some(code) = parts.next() {
+        let status: String = code.chars().take(1).collect();
+        let Some(first) = parts.next() else { break };
+        if status == "R" || status == "C" {
+            let Some(to) = parts.next() else { break };
+            out.push(ChangedFile { status, path: to.into(), from: Some(first.into()) });
+        } else {
+            out.push(ChangedFile { status, path: first.into(), from: None });
+        }
+    }
+    out
+}
+
+fn is_hash(s: &str) -> bool {
+    (4..=64).contains(&s.len()) && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Files a commit changed against its first parent, like IntelliJ's log; a root commit against nothing.
+#[tauri::command(async)]
+pub fn git_commit_files(root: String, hash: String, parent: Option<String>) -> Result<Vec<ChangedFile>, String> {
+    // Only hex hashes reach git: nothing that could be read as an option.
+    if !is_hash(&hash) || parent.as_deref().is_some_and(|p| !is_hash(p)) {
+        return Err("Commit non valido".into());
+    }
+    let raw = match &parent {
+        Some(p) => run(&root, &["diff", "--name-status", "-M", "-z", p, &hash])?,
+        None => run(&root, &["diff-tree", "--root", "-r", "--no-commit-id", "--name-status", "-M", "-z", &hash])?,
+    };
+    Ok(parse_name_status(&raw))
+}
+
 #[tauri::command]
 pub fn git_diff(root: String, path: String, staged: bool) -> Result<String, String> {
     let mut args = vec!["diff"];
@@ -343,6 +387,25 @@ pub fn git_set_remote(root: String, url: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_changed_files_with_renames() {
+        let raw = "M\0src/a b.rs\0R087\0old.rs\0new 🦊.rs\0A\0x\0D\0y\0";
+        let f = parse_name_status(raw);
+        assert_eq!(f.len(), 4);
+        assert_eq!(f[0], ChangedFile { status: "M".into(), path: "src/a b.rs".into(), from: None });
+        assert_eq!(f[1], ChangedFile { status: "R".into(), path: "new 🦊.rs".into(), from: Some("old.rs".into()) });
+        assert_eq!((f[2].status.as_str(), f[3].status.as_str()), ("A", "D"));
+        assert!(parse_name_status("").is_empty());
+        assert!(parse_name_status("R100\0only-old\0").is_empty());
+    }
+
+    #[test]
+    fn refuses_anything_but_a_hash() {
+        assert!(git_commit_files(".".into(), "--output=/tmp/x".into(), None).is_err());
+        assert!(git_commit_files(".".into(), "abc1234".into(), Some("HEAD~1".into())).is_err());
+        assert!(is_hash("2202522") && !is_hash("abc") && !is_hash("zzzzzzz"));
+    }
 
     #[test]
     fn parses_graph_records_with_parents_and_refs() {

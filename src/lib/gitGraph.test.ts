@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutGraph, shortDate, shortMerge } from "./gitGraph";
+import { byFolder, layoutGraph, shortDate, shortMerge } from "./gitGraph";
 
 const c = (hash: string, ...parents: string[]) => ({ hash, parents });
 
@@ -53,5 +53,15 @@ describe("shortDate", () => {
     expect(shortDate("2026-11-29", 2026)).toBe("29 nov");
     expect(shortDate("2025-01-03", 2026)).toBe("3 gen 2025");
     expect(shortDate("non è una data", 2026)).toBe("non è una data");
+  });
+});
+
+describe("byFolder", () => {
+  it("groups files under their folder, root first, both sorted", () => {
+    const g = byFolder([{ path: "src/b.rs" }, { path: "README.md" }, { path: "src/a 🦊.rs" }, { path: "crates/x/y.rs" }]);
+    expect(g.map(([f, l]) => [f, l.map((x) => x.name)])).toEqual([
+      ["", ["README.md"]], ["crates/x", ["y.rs"]], ["src", ["a 🦊.rs", "b.rs"]],
+    ]);
+    expect(byFolder([])).toEqual([]);
   });
 });

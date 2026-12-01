@@ -1,7 +1,7 @@
 // Commit graph of one clone: every branch, newest first, one commit per row.
 import { useEffect, useMemo, useState } from "react";
-import { gitGraph, type GraphCommit } from "../../lib/api";
-import { layoutGraph, shortDate, shortMerge } from "../../lib/gitGraph";
+import { gitCommitFiles, gitGraph, type ChangedFile, type GraphCommit } from "../../lib/api";
+import { byFolder, layoutGraph, shortDate, shortMerge } from "../../lib/gitGraph";
 
 const LIMIT = 300;
 const ROW = 26;
@@ -21,6 +21,16 @@ export default function GitHistory({ path, title, onBack }: Props) {
   const [commits, setCommits] = useState<GraphCommit[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [picked, setPicked] = useState<GraphCommit | null>(null);
+  const [files, setFiles] = useState<ChangedFile[] | "error" | null>(null);
+  useEffect(() => {
+    setFiles(null);
+    if (!picked) return;
+    let cancelled = false;
+    gitCommitFiles(path, picked.hash, picked.parents[0] ?? null)
+      .then((f) => { if (!cancelled) setFiles(f); })
+      .catch(() => { if (!cancelled) setFiles("error"); });
+    return () => { cancelled = true; };
+  }, [path, picked]);
   useEffect(() => {
     let cancelled = false;
     gitGraph(path, LIMIT)
@@ -49,6 +59,7 @@ export default function GitHistory({ path, title, onBack }: Props) {
       ) : commits.length === 0 ? (
         <p className="dashboard-empty">Nessun commit</p>
       ) : (
+        <div className="git-history-body">
         <ol className="git-history">
           {commits.map((c, i) => {
             const r = rows[i];
@@ -83,17 +94,45 @@ export default function GitHistory({ path, title, onBack }: Props) {
             );
           })}
         </ol>
-      )}
-      {picked && (
-        <section className="git-history-details" aria-label="Dettagli del commit">
-          <p className="git-history-message">{picked.message || "(senza messaggio)"}</p>
-          <p className="dashboard-muted">
-            {picked.author} · {picked.date} · {picked.hash}
-            {picked.parents.length > 1 && ` · merge di ${picked.parents.join(" e ")}`}
-            {picked.refs.length > 0 && ` · ${picked.refs.join(", ")}`}
-          </p>
-          <button className="repos-primary" onClick={() => setPicked(null)}>Chiudi</button>
-        </section>
+        {picked && (
+          // Like IntelliJ's log: changed files on top, the commit's details below.
+          <aside className="git-history-side" aria-label="Dettagli del commit">
+            <div className="git-history-files">
+              {files === null ? (
+                <p className="dashboard-empty">Caricamento…</p>
+              ) : files === "error" ? (
+                <p className="dashboard-empty">File non disponibili</p>
+              ) : files.length === 0 ? (
+                <p className="dashboard-empty">Nessun file cambiato</p>
+              ) : (
+                <>
+                  <p className="dashboard-muted">{files.length === 1 ? "1 file" : `${files.length} file`}</p>
+                  {byFolder(files).map(([folder, list]) => (
+                    <div key={folder}>
+                      <div className="git-history-folder">{folder || "(radice)"}</div>
+                      {list.map((f) => (
+                        <div key={f.path} className="git-history-file" title={f.from ? `${f.from} → ${f.path}` : f.path}>
+                          <span className={`git-history-status git-history-status-${f.status}`}>{f.status}</span>
+                          {f.name}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+            <div className="git-history-details">
+              <p className="git-history-message">{picked.message || "(senza messaggio)"}</p>
+              <p className="dashboard-muted">
+                {picked.author} · {picked.date} · {picked.hash}
+                {picked.parents.length > 1 && ` · merge di ${picked.parents.join(" e ")}`}
+                {picked.refs.length > 0 && ` · ${picked.refs.join(", ")}`}
+              </p>
+              <button className="repos-primary" onClick={() => setPicked(null)}>Chiudi</button>
+            </div>
+          </aside>
+        )}
+        </div>
       )}
     </div>
   );
