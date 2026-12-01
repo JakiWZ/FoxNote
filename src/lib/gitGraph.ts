@@ -37,3 +37,18 @@ export function layoutGraph(commits: { hash: string; parents: string[] }[]): Gra
     return { col, up, down, through };
   });
 }
+
+/** `Merge branch 'feat' into 'main'` → `Merge feat`: the target is almost always the line it sits on. */
+export function shortMerge(message: string): string {
+  const m = /^Merge (?:remote-tracking )?branch '([^']+)'(?: into .+)?$/.exec(message);
+  return m ? `Merge ${m[1]}` : message;
+}
+
+/** `2026-11-29` → `29 nov`, with the year only when it is not the current one. */
+export function shortDate(date: string, thisYear: number): string {
+  const d = new Date(`${date}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return date;
+  const opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
+  if (d.getFullYear() !== thisYear) opts.year = "numeric";
+  return d.toLocaleDateString("it-IT", opts);
+}

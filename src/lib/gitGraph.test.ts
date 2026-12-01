@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutGraph } from "./gitGraph";
+import { layoutGraph, shortDate, shortMerge } from "./gitGraph";
 
 const c = (hash: string, ...parents: string[]) => ({ hash, parents });
 
@@ -34,5 +34,24 @@ describe("layoutGraph", () => {
   it("keeps lines to parents that are not loaded", () => {
     expect(layoutGraph([c("b", "a")])).toEqual([{ col: 0, up: [], down: [0], through: [] }]);
     expect(layoutGraph([])).toEqual([]);
+  });
+});
+
+describe("shortMerge", () => {
+  it("keeps only the merged branch name", () => {
+    expect(shortMerge("Merge branch 'debug-ia-86' into 'main'")).toBe("Merge debug-ia-86");
+    expect(shortMerge("Merge branch 'feat 🦊'")).toBe("Merge feat 🦊");
+    expect(shortMerge("Merge remote-tracking branch 'origin/main' into debug-appunti-86b")).toBe("Merge origin/main");
+    expect(shortMerge("Merge pull request #12 from me/fox")).toBe("Merge pull request #12 from me/fox");
+    expect(shortMerge("fix: merge branch names")).toBe("fix: merge branch names");
+    expect(shortMerge("")).toBe("");
+  });
+});
+
+describe("shortDate", () => {
+  it("writes day and month, and the year only when it differs", () => {
+    expect(shortDate("2026-11-29", 2026)).toBe("29 nov");
+    expect(shortDate("2025-01-03", 2026)).toBe("3 gen 2025");
+    expect(shortDate("non è una data", 2026)).toBe("non è una data");
   });
 });

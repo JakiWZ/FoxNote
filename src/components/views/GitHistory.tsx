@@ -1,11 +1,11 @@
 // Commit graph of one clone: every branch, newest first, one commit per row.
 import { useEffect, useMemo, useState } from "react";
 import { gitGraph, type GraphCommit } from "../../lib/api";
-import { layoutGraph } from "../../lib/gitGraph";
+import { layoutGraph, shortDate, shortMerge } from "../../lib/gitGraph";
 
 const LIMIT = 300;
-const ROW = 28;
-const LANE = 14;
+const ROW = 26;
+const LANE = 10;
 const x = (lane: number) => LANE / 2 + lane * LANE;
 const color = (lane: number) => `var(--series-${(lane % 6) + 1})`;
 
@@ -27,7 +27,10 @@ export default function GitHistory({ path, title, onBack }: Props) {
   }, [path]);
 
   const rows = useMemo(() => layoutGraph(commits ?? []), [commits]);
+  // One width for every row, so the text column stays aligned.
+  const lanes = Math.max(1, ...rows.map((r) => Math.max(r.col, ...r.up, ...r.down, ...r.through) + 1));
   const mid = ROW / 2;
+  const year = new Date().getFullYear();
 
   return (
     <div className="repos">
@@ -46,8 +49,6 @@ export default function GitHistory({ path, title, onBack }: Props) {
         <ol className="git-history">
           {commits.map((c, i) => {
             const r = rows[i];
-            // Each row is as wide as its own lines, like `git log --graph`: no empty gap before the text.
-            const lanes = Math.max(r.col, ...r.up, ...r.down, ...r.through) + 1;
             return (
               <li key={c.hash} className="git-history-row">
                 <svg width={lanes * LANE} height={ROW} aria-hidden="true">
@@ -60,13 +61,13 @@ export default function GitHistory({ path, title, onBack }: Props) {
                   {r.down.map((l) => (
                     <path key={`d${l}`} d={`M${x(r.col)} ${mid} C${x(r.col)} ${ROW} ${x(l)} ${mid} ${x(l)} ${ROW}`} stroke={color(l)} />
                   ))}
-                  <circle cx={x(r.col)} cy={mid} r={4} fill={color(r.col)} />
+                  <circle cx={x(r.col)} cy={mid} r={3.5} fill={color(r.col)} />
                 </svg>
-                <span className="git-history-text">
+                <span className="git-history-text" title={`${c.message}\n${c.author} · ${c.hash}`}>
                   {c.refs.map((ref) => <span key={ref} className="git-history-ref">{ref}</span>)}
-                  <span title={c.message}>{c.message || "(senza messaggio)"}</span>
-                  <span className="dashboard-muted"> {c.author} · {c.date} · {c.hash}</span>
+                  {shortMerge(c.message) || "(senza messaggio)"}
                 </span>
+                <span className="git-history-date">{shortDate(c.date, year)}</span>
               </li>
             );
           })}
