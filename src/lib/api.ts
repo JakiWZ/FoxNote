@@ -113,6 +113,8 @@ export interface Project {
   status: string | null;
 }
 export const projects = (root: string) => invoke<Project[]>("projects", { root });
+/** Repository key → path of the note whose frontmatter `repo:` points to it. */
+export const repoNotes = (root: string) => invoke<Record<string, string>>("repo_notes", { root });
 export interface CodeNote {
   path: string;
   name: string;

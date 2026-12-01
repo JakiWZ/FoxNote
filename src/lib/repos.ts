@@ -81,3 +81,16 @@ export function setGroup(groups: RepoGroups, key: string, name: string): RepoGro
   const { [key]: _, ...rest } = groups;
   return name.trim() ? { ...rest, [key]: name.trim() } : rest;
 }
+
+/** Where a new repository note goes: `Repos/<name>.md`, without path characters. */
+export function repoNotePath(vault: string, r: RemoteRepo): string {
+  const name = [...r.name].map((c) => (c < " " || "/\\:".includes(c) ? "-" : c)).join("").replace(/^\.+/, "").trim() || "repo";
+  return `${vault}/Repos/${name}.md`;
+}
+
+/** A new note linked to the repository by `repo:`. JSON strings are valid YAML, so any text is safe. */
+export function repoNoteText(r: RemoteRepo): string {
+  const lines = ["---", "type: repo", `repo: ${JSON.stringify(r.url_web)}`];
+  if (r.description) lines.push(`description: ${JSON.stringify(r.description)}`);
+  return `${lines.join("\n")}\n---\n\n# ${r.full_name}\n`;
+}

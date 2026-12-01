@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RemoteRepo } from "./api";
-import { choices, describeGit, filterRepos, mergeRepos, NO_FILTER, parseGroups, setGroup } from "./repos";
+import { choices, describeGit, filterRepos, mergeRepos, NO_FILTER, parseGroups, repoNotePath, repoNoteText, setGroup } from "./repos";
 
 const remote = (over: Partial<RemoteRepo>): RemoteRepo => ({
   provider: "github",
@@ -106,5 +106,20 @@ describe("groups", () => {
     expect(setGroup(g, "a", "Casa")).toEqual({ a: "Casa" });
     expect(setGroup(g, "a", "   ")).toEqual({});
     expect(setGroup({}, "missing", "")).toEqual({});
+  });
+});
+
+describe("repo notes", () => {
+  it("puts the note in Repos/ with a safe name", () => {
+    expect(repoNotePath("/v", remote({}))).toBe("/v/Repos/fox.md");
+    expect(repoNotePath("/v", remote({ name: "../a/b:c" }))).toBe("/v/Repos/-a-b-c.md");
+    expect(repoNotePath("/v", remote({ name: "..." }))).toBe("/v/Repos/repo.md");
+    expect(repoNotePath("/v", remote({ name: "Fox 🦊" }))).toBe("/v/Repos/Fox 🦊.md");
+  });
+
+  it("writes frontmatter that survives quotes, colons and new lines", () => {
+    const text = repoNoteText(remote({ description: 'Note: "fast"\nsecond' }));
+    expect(text).toBe('---\ntype: repo\nrepo: "https://github.com/me/fox"\ndescription: "Note: \\"fast\\"\\nsecond"\n---\n\n# me/fox\n');
+    expect(repoNoteText(remote({}))).not.toContain("description");
   });
 });

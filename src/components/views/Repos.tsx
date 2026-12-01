@@ -4,11 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
-  gitClone, localRepos, readFile, writeFile, remoteRepos, repoFetch, repoPull, repoStates,
+  gitClone, localRepos, readFile, repoNotes, writeFile, remoteRepos, repoFetch, repoPull, repoStates,
   type ProviderRepos, type RepoState,
 } from "../../lib/api";
 import {
-  choices, describeGit, filterRepos, mergeRepos, NO_FILTER, parseGroups, setGroup,
+  choices, describeGit, filterRepos, mergeRepos, NO_FILTER, parseGroups, repoNotePath, repoNoteText, setGroup,
   type Repo, type RepoFilter, type RepoGroups,
 } from "../../lib/repos";
 
@@ -17,6 +17,7 @@ interface Props {
   /** Extra folders to look for clones in (settings). */
   repoFolders: string[];
   openTerminalAt: (dir: string) => void;
+  openFile: (path: string) => void | Promise<void>;
 }
 
 type Loaded = { repos: Repo[]; errors: string[] } | null;
@@ -45,7 +46,7 @@ function writeCache(providers: ProviderRepos[]) {
   }
 }
 
-export default function Repos({ vault, repoFolders, openTerminalAt }: Props) {
+export default function Repos({ vault, repoFolders, openTerminalAt, openFile }: Props) {
   // Groups live in the vault, so they travel with it (and with its git history).
   const groupsFile = `${vault}/.foxnote/repo-groups.json`;
   const [groups, setGroups] = useState<RepoGroups>({});
@@ -58,6 +59,21 @@ export default function Repos({ vault, repoFolders, openTerminalAt }: Props) {
       .catch(() => { if (!cancelled) setGroups({}); }); // no file yet: no groups
     return () => { cancelled = true; };
   }, [vault, groupsFile]);
+
+  /** Opens the repository's note, creating `Repos/<name>.md` the first time. */
+  const openNote = async (r: Repo) => {
+    try {
+      const linked = (await repoNotes(vault))[r.key];
+      if (linked) return void (await openFile(linked));
+      const path = repoNotePath(vault, r);
+      // A note with that name but no `repo:` (or not indexed yet) is opened, never overwritten.
+      const exists = await readFile(vault, path).then(() => true, () => false);
+      if (!exists) await writeFile(vault, path, repoNoteText(r));
+      await openFile(path);
+    } catch {
+      setWork((w) => ({ ...w, [keyOf(r)]: "Impossibile aprire o creare la nota" }));
+    }
+  };
 
   const assign = (r: Repo, name: string) => {
     if ((groups[r.key] ?? "") === name.trim()) return;
@@ -226,6 +242,7 @@ export default function Repos({ vault, repoFolders, openTerminalAt }: Props) {
                   onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
                 />
                 {/* The URL comes from the provider's API: open only web pages. */}
+                <button onClick={() => void openNote(r)}>Nota</button>
                 {r.url_web.startsWith("https://") && (
                   <button onClick={() => void openUrl(r.url_web)}>Apri sul web</button>
                 )}

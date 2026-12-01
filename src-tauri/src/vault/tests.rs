@@ -1805,6 +1805,23 @@ fn projects_are_notes_typed_as_project_with_their_status() {
 }
 
 #[test]
+fn repo_notes_link_a_repository_by_any_url_form() {
+    let root = tempdir("repo_notes");
+    let r = root.to_str().unwrap();
+    assert!(repo_notes(r.into()).unwrap().is_empty(), "empty vault");
+    fs::write(root.join("Fox 🦊.md"), "---\nrepo: https://github.com/Me/Fox\n---\n").unwrap();
+    fs::write(root.join("Ossido.md"), "---\nrepo: git@gitlab.com:g/ossido.git\n---\n").unwrap();
+    fs::write(root.join("Bad.md"), "---\nrepo: not a url\n---\n").unwrap();
+    fs::write(root.join("Num.md"), "---\nrepo: 42\n---\n").unwrap();
+    fs::write(root.join("Body.md"), "repo: https://github.com/me/body").unwrap();
+    let got = repo_notes(r.into()).unwrap();
+    let path = |n: &str| root.join(n).to_string_lossy().to_string();
+    assert!(!got.contains_key("github.com/me/body"), "only the frontmatter counts");
+    assert_eq!(got["github.com/me/fox"], path("Fox 🦊.md"));
+    assert_eq!(got["gitlab.com/g/ossido"], path("Ossido.md"));
+}
+
+#[test]
 fn code_notes_are_dev_tagged_or_hold_a_code_block() {
     let root = tempdir("code_notes");
     let r = root.to_str().unwrap();

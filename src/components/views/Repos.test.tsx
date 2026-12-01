@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import Repos from "./Repos";
-import { gitClone, localRepos, readFile, writeFile, remoteRepos, repoFetch, repoPull, repoStates, type RemoteRepo, type RepoState } from "../../lib/api";
+import { gitClone, localRepos, readFile, repoNotes, writeFile, remoteRepos, repoFetch, repoPull, repoStates, type RemoteRepo, type RepoState } from "../../lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 
 vi.mock("../../lib/api", () => ({
-  remoteRepos: vi.fn(), localRepos: vi.fn(), gitClone: vi.fn(), repoStates: vi.fn(), readFile: vi.fn(), writeFile: vi.fn(), repoFetch: vi.fn(), repoPull: vi.fn(),
+  remoteRepos: vi.fn(), localRepos: vi.fn(), gitClone: vi.fn(), repoStates: vi.fn(), readFile: vi.fn(), writeFile: vi.fn(), repoNotes: vi.fn(), repoFetch: vi.fn(), repoPull: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(), revealItemInDir: vi.fn() }));
@@ -27,12 +27,13 @@ beforeEach(() => {
   vi.mocked(repoStates).mockResolvedValue([]);
   vi.mocked(readFile).mockRejectedValue("not found");
   vi.mocked(writeFile).mockResolvedValue();
+  vi.mocked(repoNotes).mockResolvedValue({});
   vi.mocked(localRepos).mockResolvedValue([{ path: "/Users/me/Progetti/fox", key: "github.com/me/fox" }]);
 });
 
 describe("Repos", () => {
   it("lists every repository with where it is cloned, and shows a provider error without hiding the other", async () => {
-    render(<Repos vault="/v" repoFolders={["~/Lavoro"]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={["~/Lavoro"]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     expect(await screen.findByText("me/fox")).toBeTruthy();
     expect(screen.getByText(/Sul Mac: \/Users\/me\/Progetti\/fox/)).toBeTruthy();
     expect(screen.getByText(/Non clonato/)).toBeTruthy();
@@ -42,7 +43,7 @@ describe("Repos", () => {
   });
 
   it("filters as you type and by clone", async () => {
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     await screen.findByText("me/fox");
     fireEvent.change(screen.getByLabelText("Cerca repository"), { target: { value: " WOLF " } });
     expect(screen.queryByText("me/fox")).toBeNull();
@@ -53,18 +54,18 @@ describe("Repos", () => {
 
   it("shows the error when the backend cannot be reached", async () => {
     vi.mocked(remoteRepos).mockRejectedValue(new Error("boom"));
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     expect(await screen.findByText(/boom/)).toBeTruthy();
     expect(screen.getByText("0 di 0")).toBeTruthy();
   });
 
   it("shows the last list at once and keeps it when the refresh fails", async () => {
-    const first = render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    const first = render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     await screen.findByText("2 di 2");
     first.unmount();
     let fail!: (e: Error) => void;
     vi.mocked(remoteRepos).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     expect(await screen.findByText("Aggiornamento… · 2 di 2")).toBeTruthy();
     fail(new Error("offline"));
     expect(await screen.findByText(/offline/)).toBeTruthy();
@@ -77,23 +78,23 @@ describe("Repos", () => {
       { provider: "github", repos: [repo({})], error: null },
       { provider: "gitlab", repos: [repo({ id: "9", provider: "gitlab", full_name: "g/ossido", key: "gitlab.com/g/ossido" })], error: null },
     ]);
-    const first = render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    const first = render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     await screen.findByText("g/ossido");
     first.unmount();
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     expect(await screen.findByText(/glab auth login/)).toBeTruthy();
     expect(screen.getByText("g/ossido")).toBeTruthy();
   });
 
   it("ignores a broken cache", async () => {
     localStorage.setItem("foxnote.repos.cache", "{not json");
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     expect(await screen.findByText("2 di 2")).toBeTruthy();
   });
 
   it("opens a repository on the web, in Finder and in a terminal tab", async () => {
     const openTerminalAt = vi.fn();
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={openTerminalAt} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={openTerminalAt} openFile={vi.fn()} />);
     await screen.findByText("me/fox");
     const web = screen.getAllByText("Apri sul web");
     expect(web).toHaveLength(2);
@@ -110,7 +111,7 @@ describe("Repos", () => {
     vi.mocked(remoteRepos).mockResolvedValue([
       { provider: "github", repos: [repo({ url_web: "file:///etc/passwd" })], error: null },
     ]);
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     await screen.findByText("me/fox");
     expect(screen.queryByText("Apri sul web")).toBeNull();
   });
@@ -118,7 +119,7 @@ describe("Repos", () => {
   it("clones into the chosen folder, remembers it, and then offers the local actions", async () => {
     vi.mocked(open).mockResolvedValue("/Users/me/Code");
     vi.mocked(gitClone).mockResolvedValue("/Users/me/Code/fox");
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     await screen.findByText("me/wolf");
     const button = screen.getByText("Clona sul Mac");
     fireEvent.click(button);
@@ -130,7 +131,7 @@ describe("Repos", () => {
 
   it("does nothing when the folder choice is cancelled", async () => {
     vi.mocked(open).mockResolvedValue(null);
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     await screen.findByText("me/wolf");
     fireEvent.click(screen.getByText("Clona sul Mac"));
     await waitFor(() => expect(open).toHaveBeenCalled());
@@ -141,7 +142,7 @@ describe("Repos", () => {
     vi.mocked(open).mockResolvedValue("/Users/me/Code");
     let fail!: (e: string) => void;
     vi.mocked(gitClone).mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     await screen.findByText("me/wolf");
     fireEvent.click(screen.getByText("Clona sul Mac"));
     const busy = await screen.findByText("Clonazione…");
@@ -158,7 +159,7 @@ describe("Repos", () => {
 
   it("shows the git state of each clone and filters the ones with changes", async () => {
     vi.mocked(repoStates).mockResolvedValue([state({ changed: 2 })]);
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     expect(await screen.findByText("main · 2 file modificati")).toBeTruthy();
     expect(repoStates).toHaveBeenCalledWith([fox]);
     fireEvent.change(screen.getByLabelText("Sul Mac"), { target: { value: "changed" } });
@@ -170,7 +171,7 @@ describe("Repos", () => {
     vi.mocked(repoStates).mockResolvedValue([state({})]);
     vi.mocked(repoFetch).mockResolvedValue(state({ branch: { name: "main", ahead: 0, behind: 3, upstream: "origin/main" } }));
     vi.mocked(repoPull).mockResolvedValue(state({}));
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     fireEvent.click(await screen.findByText("Controlla aggiornamenti"));
     expect(await screen.findByText("main · nessuna modifica · 3 da ricevere")).toBeTruthy();
     expect(repoFetch).toHaveBeenCalledWith(fox);
@@ -181,21 +182,21 @@ describe("Repos", () => {
   it("shows why a pull was refused and offers no sync without a remote", async () => {
     vi.mocked(repoStates).mockResolvedValue([state({})]);
     vi.mocked(repoPull).mockRejectedValue("fatal: Not possible to fast-forward, aborting.");
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     fireEvent.click(await screen.findByText("Aggiorna (pull)"));
     expect(await screen.findByText(/Not possible to fast-forward/)).toBeTruthy();
   });
 
   it("hides fetch and pull for a clone without upstream, and shows a state error", async () => {
     vi.mocked(repoStates).mockResolvedValue([state({ branch: null, error: "not a git repository" })]);
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     expect(await screen.findByText("not a git repository")).toBeTruthy();
     expect(screen.queryByText("Aggiorna (pull)")).toBeNull();
   });
 
   it("loads groups from the vault, filters by them and saves a new one", async () => {
     vi.mocked(readFile).mockResolvedValue('{"github.com/me/fox":"Lavoro"}');
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     const fox = await screen.findByLabelText("Gruppo di me/fox");
     await waitFor(() => expect((fox as HTMLInputElement).value).toBe("Lavoro"));
     expect(readFile).toHaveBeenCalledWith("/v", "/v/.foxnote/repo-groups.json");
@@ -211,12 +212,45 @@ describe("Repos", () => {
 
   it("does not rewrite the file when the group did not change, and reports a failed save", async () => {
     vi.mocked(writeFile).mockRejectedValue("denied");
-    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} />);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     const wolf = await screen.findByLabelText("Gruppo di me/wolf");
     fireEvent.blur(wolf);
     expect(writeFile).not.toHaveBeenCalled();
     fireEvent.change(wolf, { target: { value: "Casa" } });
     fireEvent.blur(wolf);
     expect(await screen.findByText("Impossibile salvare i gruppi nel vault")).toBeTruthy();
+  });
+
+  it("opens the note linked to a repository", async () => {
+    vi.mocked(repoNotes).mockResolvedValue({ "github.com/me/fox": "/v/Progetti/Fox.md" });
+    const openFile = vi.fn();
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={openFile} />);
+    await screen.findByText("me/fox");
+    fireEvent.click(screen.getAllByText("Nota")[0]);
+    await waitFor(() => expect(openFile).toHaveBeenCalledWith("/v/Progetti/Fox.md"));
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("creates the note the first time, but never overwrites one with the same name", async () => {
+    const openFile = vi.fn();
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={openFile} />);
+    await screen.findByText("me/fox");
+    fireEvent.click(screen.getAllByText("Nota")[0]);
+    await waitFor(() => expect(openFile).toHaveBeenCalledWith("/v/Repos/fox.md"));
+    expect(writeFile).toHaveBeenCalledWith("/v", "/v/Repos/fox.md", expect.stringContaining('repo: "https://github.com/me/fox"'));
+
+    vi.mocked(writeFile).mockClear();
+    vi.mocked(readFile).mockResolvedValue("my own text");
+    fireEvent.click(screen.getAllByText("Nota")[0]);
+    await waitFor(() => expect(openFile).toHaveBeenCalledTimes(2));
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it("says so when the note cannot be created", async () => {
+    vi.mocked(writeFile).mockRejectedValue("denied");
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
+    await screen.findByText("me/fox");
+    fireEvent.click(screen.getAllByText("Nota")[0]);
+    expect(await screen.findByText("Impossibile aprire o creare la nota")).toBeTruthy();
   });
 });

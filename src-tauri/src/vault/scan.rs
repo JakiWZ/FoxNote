@@ -359,6 +359,21 @@ pub fn projects(root: String) -> Result<Vec<Project>, String> {
         .collect())
 }
 
+/// Notes linked to a repository by a frontmatter `repo:` URL, as repository key
+/// (`host/owner/name`, like `RemoteRepo.key`) → note path. Any URL form matches.
+#[tauri::command(async)]
+pub fn repo_notes(root: String) -> Result<std::collections::HashMap<String, String>, String> {
+    let notes = index::notes_with_props(&root).ok_or("Indice non disponibile")?;
+    let mut out = std::collections::HashMap::new();
+    for n in notes {
+        if let Some(key) = n.props.get("repo").and_then(|v| v.as_str()).map(crate::repos::repo_key) {
+            // Paths come sorted: the first note wins, the same one every time.
+            out.entry(key).or_insert(n.path);
+        }
+    }
+    Ok(out)
+}
+
 #[derive(Serialize, Debug, PartialEq)]
 pub struct CodeNote {
     pub path: String,
