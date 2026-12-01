@@ -9,6 +9,7 @@ vi.mock("../../lib/api", () => ({
   remoteRepos: vi.fn(), localRepos: vi.fn(), gitClone: vi.fn(), repoStates: vi.fn(), readFile: vi.fn(), writeFile: vi.fn(), repoNotes: vi.fn(), repoFetch: vi.fn(), repoPull: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+vi.mock("@tauri-apps/api/path", () => ({ homeDir: vi.fn().mockResolvedValue("/Users/me") }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(), revealItemInDir: vi.fn() }));
 
 const repo = (over: Partial<RemoteRepo>): RemoteRepo => ({
@@ -35,7 +36,7 @@ describe("Repos", () => {
   it("lists every repository with where it is cloned, and shows a provider error without hiding the other", async () => {
     render(<Repos vault="/v" repoFolders={["~/Lavoro"]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     expect(await screen.findByText("me/fox")).toBeTruthy();
-    expect(screen.getByText(/Sul Mac: \/Users\/me\/Progetti\/fox/)).toBeTruthy();
+    expect(await screen.findByText(/Sul Mac: ~\/Progetti\/fox/)).toBeTruthy();
     expect(screen.getByText(/Non clonato/)).toBeTruthy();
     expect(screen.getByText(/glab auth login/)).toBeTruthy();
     expect(screen.getByText("2 di 2")).toBeTruthy();
@@ -123,7 +124,7 @@ describe("Repos", () => {
     await screen.findByText("me/wolf");
     const button = screen.getByText("Clona sul Mac");
     fireEvent.click(button);
-    expect(await screen.findByText(/Sul Mac: \/Users\/me\/Code\/fox/)).toBeTruthy();
+    expect(await screen.findByText(/Sul Mac: ~\/Code\/fox/)).toBeTruthy();
     expect(gitClone).toHaveBeenCalledWith("https://github.com/me/fox.git", "/Users/me/Code", "fox");
     expect(localStorage.getItem("foxnote.repos.cloneDir")).toBe("/Users/me/Code");
     expect(screen.queryByText("Clona sul Mac")).toBeNull();
@@ -176,7 +177,8 @@ describe("Repos", () => {
     expect(await screen.findByText("main · nessuna modifica · 3 da ricevere")).toBeTruthy();
     expect(repoFetch).toHaveBeenCalledWith(fox);
     fireEvent.click(screen.getByText("Aggiorna (pull)"));
-    expect(await screen.findByText("main · nessuna modifica")).toBeTruthy();
+    // A clean clone shows only its branch, without a highlight.
+    expect((await screen.findByText("main")).className).toContain("repos-git-quiet");
   });
 
   it("shows why a pull was refused and offers no sync without a remote", async () => {
@@ -252,5 +254,31 @@ describe("Repos", () => {
     await screen.findByText("me/fox");
     fireEvent.click(screen.getAllByText("Nota")[0]);
     expect(await screen.findByText("Impossibile aprire o creare la nota")).toBeTruthy();
+  });
+
+  it("shows one primary action per row and the others in a labelled menu, without repeats", async () => {
+    vi.mocked(repoStates).mockResolvedValue([
+      { path: "/Users/me/Progetti/fox", changed: 0, error: null, branch: { name: "main", ahead: 0, behind: 2, upstream: "origin/main" } },
+    ]);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
+    const menu = await screen.findByLabelText("Altre azioni per me/fox");
+    const row = menu.closest("li")!;
+    await waitFor(() => expect(row.querySelector(".repos-primary")?.textContent).toBe("Aggiorna (pull)"));
+    const inMenu = [...row.querySelectorAll(".repos-menu button")].map((b) => b.textContent);
+    expect(inMenu).toEqual(["Terminale qui", "Controlla aggiornamenti", "Nota", "Apri sul web", "Mostra nel Finder"]);
+    expect(row.querySelector(".repos-git-alert")?.textContent).toBe("main · nessuna modifica · 2 da ricevere");
+    expect(row.textContent).toContain("Sul Mac: ~/Progetti/fox");
+    const wolf = screen.getByLabelText("Altre azioni per me/wolf").closest("li")!;
+    expect(wolf.querySelector(".repos-primary")?.textContent).toBe("Clona sul Mac");
+    expect([...wolf.querySelectorAll(".repos-menu button")].map((b) => b.textContent)).toEqual(["Nota", "Apri sul web"]);
+  });
+
+  it("closes the menu after choosing an action", async () => {
+    const openFile = vi.fn();
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={openFile} />);
+    const details = (await screen.findByLabelText("Altre azioni per me/fox")).closest("details")!;
+    details.open = true;
+    fireEvent.click(details.querySelector("button")!);
+    expect(details.open).toBe(false);
   });
 });

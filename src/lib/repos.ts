@@ -105,3 +105,18 @@ export function summarizeRepos(states: RepoState[]): string {
     behind > 0 && `${behind} da aggiornare`,
   ].filter(Boolean).join(" · ");
 }
+
+export type RepoAction = "clone" | "pull" | "terminal";
+
+/** The one action shown on the row: what the repository most likely needs now. */
+export function primaryAction(r: Repo, state: RepoState | undefined): RepoAction {
+  if (!r.local) return "clone";
+  return (state?.branch?.behind ?? 0) > 0 ? "pull" : "terminal";
+}
+
+/** `/Users/me/Code/fox` → `~/Code/fox`; other paths stay as they are. */
+export function shortPath(path: string, home: string): string {
+  const h = home.replace(/\/+$/, "");
+  if (!h) return path;
+  return path === h ? "~" : path.startsWith(`${h}/`) ? `~${path.slice(h.length)}` : path;
+}

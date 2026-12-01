@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RemoteRepo } from "./api";
-import { choices, describeGit, filterRepos, mergeRepos, NO_FILTER, parseGroups, repoNotePath, repoNoteText, setGroup, summarizeRepos } from "./repos";
+import { choices, describeGit, filterRepos, mergeRepos, NO_FILTER, parseGroups, primaryAction, repoNotePath, repoNoteText, setGroup, shortPath, summarizeRepos } from "./repos";
 
 const remote = (over: Partial<RemoteRepo>): RemoteRepo => ({
   provider: "github",
@@ -132,5 +132,30 @@ describe("summarizeRepos", () => {
   it("counts clones, changes and pending updates", () => {
     expect(summarizeRepos([])).toBe("0 repo sul Mac");
     expect(summarizeRepos([st(0, 0), st(2, 0), st(1, 3), st(0, null)])).toBe("4 repo sul Mac · 2 con modifiche · 1 da aggiornare");
+  });
+});
+
+describe("primaryAction", () => {
+  const clone = { ...remote({}), local: "/p/fox" };
+  const state = (behind: number) => ({
+    path: "/p/fox", changed: 0, error: null, branch: { name: "main", ahead: 0, behind, upstream: "origin/main" },
+  });
+  it("offers what the repository needs now", () => {
+    expect(primaryAction({ ...clone, local: null }, undefined)).toBe("clone");
+    expect(primaryAction(clone, state(2))).toBe("pull");
+    expect(primaryAction(clone, state(0))).toBe("terminal");
+    expect(primaryAction(clone, undefined)).toBe("terminal");
+    expect(primaryAction(clone, { ...state(0), branch: null, error: "x" })).toBe("terminal");
+  });
+});
+
+describe("shortPath", () => {
+  it("writes the home as ~ and leaves other paths alone", () => {
+    expect(shortPath("/Users/me/Code/fox 🦊", "/Users/me")).toBe("~/Code/fox 🦊");
+    expect(shortPath("/Users/me/Code", "/Users/me/")).toBe("~/Code");
+    expect(shortPath("/Users/me", "/Users/me")).toBe("~");
+    expect(shortPath("/Users/meow/x", "/Users/me")).toBe("/Users/meow/x");
+    expect(shortPath("/Volumes/Disk/x", "/Users/me")).toBe("/Volumes/Disk/x");
+    expect(shortPath("/Users/me/x", "")).toBe("/Users/me/x");
   });
 });

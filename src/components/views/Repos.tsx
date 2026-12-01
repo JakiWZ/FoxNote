@@ -1,6 +1,7 @@
 // Repository view: every GitHub/GitLab repository of the user, with its clone
 // on this Mac when there is one. Not an IDE: it lists, filters and points.
 import { useEffect, useMemo, useState } from "react";
+import { homeDir } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
@@ -8,7 +9,7 @@ import {
   type ProviderRepos, type RepoState,
 } from "../../lib/api";
 import {
-  choices, describeGit, filterRepos, mergeRepos, NO_FILTER, parseGroups, repoNotePath, repoNoteText, setGroup,
+  choices, describeGit, filterRepos, mergeRepos, NO_FILTER, parseGroups, primaryAction, repoNotePath, repoNoteText, setGroup, shortPath,
   type Repo, type RepoFilter, type RepoGroups,
 } from "../../lib/repos";
 
@@ -50,6 +51,10 @@ export default function Repos({ vault, repoFolders, openTerminalAt, openFile }: 
   // Groups live in the vault, so they travel with it (and with its git history).
   const groupsFile = `${vault}/.foxnote/repo-groups.json`;
   const [groups, setGroups] = useState<RepoGroups>({});
+  const [home, setHome] = useState("");
+  useEffect(() => {
+    homeDir().then(setHome).catch(() => { /* full paths are shown */ });
+  }, []);
   const [groupError, setGroupError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -206,66 +211,86 @@ export default function Repos({ vault, repoFolders, openTerminalAt, openFile }: 
         <p className="dashboard-empty">Nessun repository con questi filtri</p>
       ) : (
         <ul className="repos-list">
-          {shown.map((r) => (
-            <li key={keyOf(r)} className="repos-row">
-              <div className="repos-name">
-                {r.full_name}
-                <span className="repos-tags">
-                  {r.provider === "gitlab" ? "GitLab" : "GitHub"}
-                  {r.private && " · privato"}
-                  {r.fork && " · fork"}
-                  {r.archived && " · archiviato"}
-                  {r.language && ` · ${r.language}`}
-                </span>
-              </div>
-              {r.description && <div className="repos-desc">{r.description}</div>}
-              <div className="repos-meta">
-                {r.local ? `Sul Mac: ${r.local}` : "Non clonato"} · aggiornato {r.updated_at.slice(0, 10)}
-              </div>
-              {r.local && states[r.local] && (
-                <div className="repos-git">
-                  {states[r.local].branch ? describeGit(states[r.local].branch!, states[r.local].changed) : states[r.local].error}
+          {shown.map((r) => {
+            const id = keyOf(r);
+            const state = r.local ? states[r.local] : undefined;
+            const busy = work[id] === "…";
+            const local = r.local;
+            const actions: { id: string; label: string; disabled?: boolean; run: () => void }[] = [
+              ...(local ? [] : [{ id: "clone", label: busy ? "Clonazione…" : "Clona sul Mac", disabled: busy, run: () => void clone(r) }]),
+              ...(local ? [{ id: "terminal", label: "Terminale qui", run: () => openTerminalAt(local) }] : []),
+              ...(state?.branch?.upstream
+                ? [
+                    { id: "pull", label: "Aggiorna (pull)", disabled: busy, run: () => void sync(r, repoPull) },
+                    { id: "fetch", label: "Controlla aggiornamenti", disabled: busy, run: () => void sync(r, repoFetch) },
+                  ]
+                : []),
+              { id: "note", label: "Nota", run: () => void openNote(r) },
+              // The URL comes from the provider's API: open only web pages.
+              ...(r.url_web.startsWith("https://") ? [{ id: "web", label: "Apri sul web", run: () => void openUrl(r.url_web) }] : []),
+              ...(local ? [{ id: "finder", label: "Mostra nel Finder", run: () => void revealItemInDir(local) }] : []),
+            ];
+            const primary = actions.find((a) => a.id === primaryAction(r, state));
+            const more = actions.filter((a) => a !== primary);
+            const b = state?.branch;
+            const pending = !!b && (state!.changed > 0 || b.ahead > 0 || b.behind > 0);
+            return (
+              <li key={id} className="repos-row">
+                <div className="repos-head">
+                  <div className="repos-name">
+                    {r.full_name}
+                    <span className="repos-tags">
+                      {r.provider === "gitlab" ? "GitLab" : "GitHub"}
+                      {r.private && " · privato"}
+                      {r.fork && " · fork"}
+                      {r.archived && " · archiviato"}
+                      {r.language && ` · ${r.language}`}
+                    </span>
+                  </div>
+                  {primary && (
+                    <button className="repos-primary" disabled={primary.disabled} onClick={primary.run}>{primary.label}</button>
+                  )}
+                  <details className="repos-more">
+                    <summary aria-label={`Altre azioni per ${r.full_name}`}>⋯</summary>
+                    <div className="repos-menu">
+                      {more.map((a) => (
+                        <button
+                          key={a.id}
+                          disabled={a.disabled}
+                          onClick={(e) => { e.currentTarget.closest("details")?.removeAttribute("open"); a.run(); }}
+                        >
+                          {a.label}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
                 </div>
-              )}
-              {work[keyOf(r)] && work[keyOf(r)] !== "…" && (
-                <p className="repos-error">{work[keyOf(r)]}</p>
-              )}
-              <div className="repos-actions">
-                <input
-                  key={groups[r.key] ?? ""}
-                  className="repos-group"
-                  list="repo-groups"
-                  placeholder="Gruppo"
-                  aria-label={`Gruppo di ${r.full_name}`}
-                  defaultValue={groups[r.key] ?? ""}
-                  onBlur={(e) => assign(r, e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                />
-                {/* The URL comes from the provider's API: open only web pages. */}
-                <button onClick={() => void openNote(r)}>Nota</button>
-                {r.url_web.startsWith("https://") && (
-                  <button onClick={() => void openUrl(r.url_web)}>Apri sul web</button>
+                {r.description && <div className="repos-desc" title={r.description}>{r.description}</div>}
+                <div className="repos-meta">
+                  <span>
+                    {local ? `Sul Mac: ${shortPath(local, home)}` : "Non clonato"} · aggiornato {r.updated_at.slice(0, 10)}
+                  </span>
+                  <input
+                    key={groups[r.key] ?? ""}
+                    className="repos-group"
+                    list="repo-groups"
+                    placeholder="+ gruppo"
+                    aria-label={`Gruppo di ${r.full_name}`}
+                    defaultValue={groups[r.key] ?? ""}
+                    onBlur={(e) => assign(r, e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                  />
+                </div>
+                {state && (
+                  // Highlighted only when something needs doing; a clean clone shows just its branch.
+                  <div className={pending ? "repos-git repos-git-alert" : "repos-git repos-git-quiet"}>
+                    {!b ? state.error : pending ? describeGit(b, state.changed) : [b.name, !b.upstream && "nessun remoto"].filter(Boolean).join(" · ")}
+                  </div>
                 )}
-                {r.local && states[r.local]?.branch?.upstream && (
-                  <>
-                    <button disabled={work[keyOf(r)] === "…"} onClick={() => void sync(r, repoFetch)}>Controlla aggiornamenti</button>
-                    <button disabled={work[keyOf(r)] === "…"} onClick={() => void sync(r, repoPull)}>Aggiorna (pull)</button>
-                  </>
-                )}
-                {!r.local && (
-                  <button disabled={work[keyOf(r)] === "…"} onClick={() => void clone(r)}>
-                    {work[keyOf(r)] === "…" ? "Clonazione…" : "Clona sul Mac"}
-                  </button>
-                )}
-                {r.local && (
-                  <>
-                    <button onClick={() => void revealItemInDir(r.local!)}>Mostra nel Finder</button>
-                    <button onClick={() => openTerminalAt(r.local!)}>Terminale qui</button>
-                  </>
-                )}
-              </div>
-            </li>
-          ))}
+                {work[id] && !busy && <p className="repos-error">{work[id]}</p>}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
