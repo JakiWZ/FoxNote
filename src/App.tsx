@@ -46,7 +46,7 @@ import { useMenuActions } from "./hooks/useMenuActions";
 import { useVaultTabs } from "./hooks/useVaultTabs";
 import "./styles.css";
 
-type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban";
+type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard";
 type EditorMode = "live" | "source" | "preview" | "split";
 
 const LS_VAULT = "foxnote.vault";
@@ -805,6 +805,8 @@ export default function App() {
         onNavBack={navBackClick}
         onNavForward={navForwardClick}
         openFile={openFile}
+        recent={recent}
+        openDailyNote={openDailyNote}
         mode={mode}
         setMode={setMode}
         editorRef={editorRef}

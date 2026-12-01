@@ -1586,3 +1586,16 @@ body {
 .board-title { font-size: 13px; font-weight: 500; margin-bottom: 4px; }
 .board-props { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .board-prop { font-size: 12px; color: var(--text-muted); }
+
+.dashboard {
+  flex: 1; overflow-y: auto; background: var(--bg); padding: 16px;
+  display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-content: start;
+  grid-auto-rows: max-content; /* rows grow with their content instead of sharing the view height */
+}
+.dashboard-tile { border: 1px solid var(--border); border-radius: 8px; padding: 12px; min-height: 160px; }
+.dashboard-title { margin: 0 0 8px; font-size: 13px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.dashboard-subtitle { margin: 12px 0 4px; font-size: 12px; color: var(--text-muted); font-weight: 500; }
+.dashboard-list { list-style: none; margin: 0; padding: 0; }
+.dashboard-link { background: none; border: 0; padding: 2px 0; color: var(--text); cursor: pointer; text-align: left; font: inherit; }
+.dashboard-link:hover { color: var(--accent); }
+.dashboard-empty { margin: 0; font-size: 12px; color: var(--text-muted); }

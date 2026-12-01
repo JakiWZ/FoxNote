@@ -33,7 +33,7 @@ function Lazy({ children }: { children: React.ReactNode }) {
 }
 
 type EditorMode = "live" | "source" | "preview" | "split";
-type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban";
+type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard";
 type GraphMode = "global" | "local";
 
 export interface MainShellProps {
@@ -87,6 +87,8 @@ export interface MainShellProps {
   onNavBack: () => void;
   onNavForward: () => void;
   openFile: (path: string) => void | Promise<void>;
+  recent: string[];
+  openDailyNote: () => void;
   mode: EditorMode;
   setMode: (m: EditorMode) => void;
   editorRef: React.RefObject<EditorHandle | null>;
@@ -135,6 +137,7 @@ export default function MainShell(props: MainShellProps) {
     mdFiles, vault,
     tabs, activePath, activeTab, pinned, canGoBack, canGoForward,
     setActivePath, setPinned, closeTab, onNavBack, onNavForward, openFile,
+    recent, openDailyNote,
     mode, setMode, editorRef, toolbarMenu, setToolbarMenu, setCenter,
     openInRightPane, exportNote, saveTab, settings, updateContent, notify,
     knownNotes, resolveNote, openWiki, openPanel, setSearch, toggleTask,
@@ -214,6 +217,8 @@ export default function MainShell(props: MainShellProps) {
               vault={vault}
               activeTab={activeTab}
               openFile={openFile}
+              recent={recent}
+              openDailyNote={openDailyNote}
               setCenter={setCenter}
               updateContent={updateContent}
               writeFile={async (p, c) => {

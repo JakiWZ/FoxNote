@@ -7,10 +7,11 @@ const GraphView = lazy(() => import("./GraphView"));
 const Canvas = lazy(() => import("./Canvas"));
 const Bases = lazy(() => import("./Bases"));
 const Kanban = lazy(() => import("./Kanban"));
+const Dashboard = lazy(() => import("./Dashboard"));
 import type { GraphNode, GraphLink } from "./GraphView";
 import type { CanvasData } from "./Canvas";
 
-type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban";
+type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard";
 type GraphMode = "global" | "local";
 
 interface Props {
@@ -34,6 +35,8 @@ interface Props {
   vault: string;
   activeTab: { path: string; name: string; content: string } | null;
   openFile: (path: string) => void | Promise<void>;
+  recent: string[];
+  openDailyNote: () => void;
   setCenter: (v: CenterViewKind) => void;
   updateContent: (path: string, content: string) => void;
   writeFile: (path: string, content: string) => Promise<void>;
@@ -53,7 +56,7 @@ export default function CenterView(props: Props) {
   const {
     center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas, mdFiles, vault,
-    activeTab, openFile, setCenter, updateContent, writeFile, notify,
+    activeTab, openFile, recent, openDailyNote, setCenter, updateContent, writeFile, notify,
     dark,
   } = props;
 
@@ -187,6 +190,23 @@ export default function CenterView(props: Props) {
                   .catch((e) => notify(`Errore nel salvataggio: ${String(e)}`));
               }}
             />
+          </div>
+        </>
+      </Lazy>
+    );
+  }
+
+  if (center === "dashboard") {
+    return (
+      <Lazy>
+        <>
+          <div className="tabbar">
+            <div className="tab active">
+              <Icon name="list" size={14} /> Dashboard
+            </div>
+          </div>
+          <div className="editor-host">
+            <Dashboard mdFiles={mdFiles} recent={recent} openFile={openFile} openDailyNote={openDailyNote} />
           </div>
         </>
       </Lazy>
