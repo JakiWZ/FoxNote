@@ -60,7 +60,7 @@ describe("FoxNote — cifratura, giro completo sull'app vera", () => {
 
     const riga = await $("//div[contains(@class,'tree-row')]//span[text()='segreta']");
     await riga.click({ button: "right" });
-    await $("//div[contains(text(),'Cifra / decifra')]").click();
+    await $("//div[contains(@class,'tree-row')][contains(., 'Cifra / decifra')]").click();
     await $("//button[text()='Conferma']").click();
     await browser.pause(1000);
 
