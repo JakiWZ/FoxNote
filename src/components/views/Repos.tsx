@@ -1,8 +1,9 @@
 // Repository view: every GitHub/GitLab repository of the user, with its clone
 // on this Mac when there is one. Not an IDE: it lists, filters and points.
 import { useEffect, useMemo, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { localRepos, remoteRepos, type ProviderRepos } from "../../lib/api";
+import { gitClone, localRepos, remoteRepos, type ProviderRepos } from "../../lib/api";
 import { choices, filterRepos, mergeRepos, NO_FILTER, type Repo, type RepoFilter } from "../../lib/repos";
 
 interface Props {
@@ -15,6 +16,9 @@ type Loaded = { repos: Repo[]; errors: string[] } | null;
 
 // The last answer of gh/glab, shown at once next time while a fresh one loads.
 const CACHE_KEY = "foxnote.repos.cache";
+const CLONE_DIR_KEY = "foxnote.repos.cloneDir";
+
+const keyOf = (r: Repo) => `${r.provider}:${r.id}`;
 
 function readCache(): ProviderRepos[] | null {
   try {
@@ -37,6 +41,25 @@ function writeCache(providers: ProviderRepos[]) {
 export default function Repos({ repoFolders, openTerminalAt }: Props) {
   const [loaded, setLoaded] = useState<Loaded>(null);
   const [refreshing, setRefreshing] = useState(true);
+  /** Per repository: "…" while cloning, or the last error. */
+  const [work, setWork] = useState<Record<string, string>>({});
+
+  const clone = async (r: Repo) => {
+    let last: string | undefined;
+    try { last = localStorage.getItem(CLONE_DIR_KEY) ?? undefined; } catch { /* no storage: no default */ }
+    const base = await open({ directory: true, defaultPath: last, title: `Dove clonare ${r.full_name}?` });
+    if (typeof base !== "string") return;
+    try { localStorage.setItem(CLONE_DIR_KEY, base); } catch { /* only the default is lost */ }
+    const id = keyOf(r);
+    setWork((w) => ({ ...w, [id]: "…" }));
+    try {
+      const dir = await gitClone(r.url_clone, base, r.name);
+      setLoaded((l) => l && { ...l, repos: l.repos.map((x) => (x === r ? { ...x, local: dir } : x)) });
+      setWork(({ [id]: _, ...rest }) => rest);
+    } catch (e) {
+      setWork((w) => ({ ...w, [id]: String(e) }));
+    }
+  };
   const [filter, setFilter] = useState<RepoFilter>(NO_FILTER);
   const folders = repoFolders.join("\n");
 
@@ -102,7 +125,7 @@ export default function Repos({ repoFolders, openTerminalAt }: Props) {
       ) : (
         <ul className="repos-list">
           {shown.map((r) => (
-            <li key={`${r.provider}:${r.id}`} className="repos-row">
+            <li key={keyOf(r)} className="repos-row">
               <div className="repos-name">
                 {r.full_name}
                 <span className="repos-tags">
@@ -117,10 +140,18 @@ export default function Repos({ repoFolders, openTerminalAt }: Props) {
               <div className="repos-meta">
                 {r.local ? `Sul Mac: ${r.local}` : "Non clonato"} · aggiornato {r.updated_at.slice(0, 10)}
               </div>
+              {work[keyOf(r)] && work[keyOf(r)] !== "…" && (
+                <p className="repos-error">{work[keyOf(r)]}</p>
+              )}
               <div className="repos-actions">
                 {/* The URL comes from the provider's API: open only web pages. */}
                 {r.url_web.startsWith("https://") && (
                   <button onClick={() => void openUrl(r.url_web)}>Apri sul web</button>
+                )}
+                {!r.local && (
+                  <button disabled={work[keyOf(r)] === "…"} onClick={() => void clone(r)}>
+                    {work[keyOf(r)] === "…" ? "Clonazione…" : "Clona sul Mac"}
+                  </button>
                 )}
                 {r.local && (
                   <>

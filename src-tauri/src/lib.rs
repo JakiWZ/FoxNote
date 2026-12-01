@@ -43,6 +43,7 @@ pub fn run() {
             git::git_set_remote,
             repos::remote_repos,
             repos::local_repos,
+            repos::git_clone,
             // vault
             vault::allow_vault_assets,
             vault::dir_exists,

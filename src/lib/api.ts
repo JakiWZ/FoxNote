@@ -314,3 +314,6 @@ export interface LocalRepo {
 }
 export const remoteRepos = () => invoke<ProviderRepos[]>("remote_repos");
 export const localRepos = (extra: string[]) => invoke<LocalRepo[]>("local_repos", { extra });
+/** Clones into `base/name` and returns the new folder. */
+export const gitClone = (url: string, base: string, name: string) =>
+  invoke<string>("git_clone", { url, base, name });

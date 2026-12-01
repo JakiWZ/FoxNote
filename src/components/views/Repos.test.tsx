@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import Repos from "./Repos";
-import { localRepos, remoteRepos, type RemoteRepo } from "../../lib/api";
+import { gitClone, localRepos, remoteRepos, type RemoteRepo } from "../../lib/api";
+import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 
-vi.mock("../../lib/api", () => ({ remoteRepos: vi.fn(), localRepos: vi.fn() }));
+vi.mock("../../lib/api", () => ({ remoteRepos: vi.fn(), localRepos: vi.fn(), gitClone: vi.fn() }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(), revealItemInDir: vi.fn() }));
 
 const repo = (over: Partial<RemoteRepo>): RemoteRepo => ({
@@ -14,6 +16,7 @@ const repo = (over: Partial<RemoteRepo>): RemoteRepo => ({
 });
 
 beforeEach(() => {
+  vi.clearAllMocks();
   localStorage.clear();
   vi.mocked(remoteRepos).mockResolvedValue([
     { provider: "github", repos: [repo({ id: "1", private: true, language: "Rust" }), repo({ id: "2", full_name: "me/wolf", key: "github.com/me/wolf" })], error: null },
@@ -105,5 +108,41 @@ describe("Repos", () => {
     render(<Repos repoFolders={[]} openTerminalAt={vi.fn()} />);
     await screen.findByText("me/fox");
     expect(screen.queryByText("Apri sul web")).toBeNull();
+  });
+
+  it("clones into the chosen folder, remembers it, and then offers the local actions", async () => {
+    vi.mocked(open).mockResolvedValue("/Users/me/Code");
+    vi.mocked(gitClone).mockResolvedValue("/Users/me/Code/fox");
+    render(<Repos repoFolders={[]} openTerminalAt={vi.fn()} />);
+    await screen.findByText("me/wolf");
+    const button = screen.getByText("Clona sul Mac");
+    fireEvent.click(button);
+    expect(await screen.findByText(/Sul Mac: \/Users\/me\/Code\/fox/)).toBeTruthy();
+    expect(gitClone).toHaveBeenCalledWith("https://github.com/me/fox.git", "/Users/me/Code", "fox");
+    expect(localStorage.getItem("foxnote.repos.cloneDir")).toBe("/Users/me/Code");
+    expect(screen.queryByText("Clona sul Mac")).toBeNull();
+  });
+
+  it("does nothing when the folder choice is cancelled", async () => {
+    vi.mocked(open).mockResolvedValue(null);
+    render(<Repos repoFolders={[]} openTerminalAt={vi.fn()} />);
+    await screen.findByText("me/wolf");
+    fireEvent.click(screen.getByText("Clona sul Mac"));
+    await waitFor(() => expect(open).toHaveBeenCalled());
+    expect(gitClone).not.toHaveBeenCalled();
+  });
+
+  it("shows why a clone failed and lets you retry, without a double clone meanwhile", async () => {
+    vi.mocked(open).mockResolvedValue("/Users/me/Code");
+    let fail!: (e: string) => void;
+    vi.mocked(gitClone).mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    render(<Repos repoFolders={[]} openTerminalAt={vi.fn()} />);
+    await screen.findByText("me/wolf");
+    fireEvent.click(screen.getByText("Clona sul Mac"));
+    const busy = await screen.findByText("Clonazione…");
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    fail("Esiste già «/Users/me/Code/fox»");
+    expect(await screen.findByText(/Esiste già/)).toBeTruthy();
+    expect(screen.getByText("Clona sul Mac")).toBeTruthy();
   });
 });

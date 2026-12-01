@@ -216,9 +216,75 @@ pub fn local_repos(extra: Vec<String>) -> Vec<LocalRepo> {
     find_repos(&roots, 6)
 }
 
+/// Checks a clone request before anything touches the disk: only https
+/// GitHub/GitLab URLs, a plain folder name, an existing parent, a free target.
+pub(crate) fn clone_target(url: &str, base: &str, name: &str) -> Result<std::path::PathBuf, String> {
+    let host_ok = ["https://github.com/", "https://gitlab.com/"].iter().any(|h| url.starts_with(h));
+    if !host_ok || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Si possono clonare solo indirizzi https di GitHub o GitLab".into());
+    }
+    let bad_name = name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.starts_with('-')
+        || name.contains(['/', '\\'])
+        || name.chars().any(char::is_control);
+    if bad_name {
+        return Err(format!("Nome di cartella non valido: «{name}»"));
+    }
+    let base = std::path::Path::new(base);
+    if !base.is_dir() {
+        return Err("La cartella scelta non esiste".into());
+    }
+    let target = base.join(name);
+    if target.exists() {
+        return Err(format!("Esiste già «{}»", target.display()));
+    }
+    Ok(target)
+}
+
+/// Clones `url` into `base/name` and returns the new folder.
+#[tauri::command(async)]
+pub fn git_clone(url: String, base: String, name: String) -> Result<String, String> {
+    let target = clone_target(&url, &base, &name)?;
+    let bin = tool_binary("git").ok_or("git non trovato: installalo con `brew install git`")?;
+    let out = Command::new(bin)
+        .args(["clone", "--", &url])
+        .arg(&target)
+        // A login prompt would hang with no terminal to answer it: fail instead.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .map_err(|e| format!("Impossibile eseguire git: {e}"))?;
+    if out.status.success() {
+        Ok(target.to_string_lossy().into_owned())
+    } else {
+        eprintln!("git clone failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+        Err("Clonazione non riuscita: controlla l'accesso con `gh auth status` o `glab auth status`".into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clone_goes_only_to_a_free_plain_folder_from_github_or_gitlab() {
+        let base = std::env::temp_dir().join(format!("foxnote_clone_{}", std::process::id()));
+        std::fs::create_dir_all(base.join("taken")).unwrap();
+        let b = base.to_str().unwrap();
+        let gh = "https://github.com/me/fox.git";
+        assert_eq!(clone_target(gh, b, "fox 🦊").unwrap(), base.join("fox 🦊"));
+        assert!(clone_target("https://gitlab.com/g/sub/x.git", b, "x").is_ok());
+        for url in ["http://github.com/me/fox", "https://evil.com/github.com/", "git@github.com:me/fox.git", "file:///etc", "https://github.com/me/fox\n--upload-pack=x", ""] {
+            assert!(clone_target(url, b, "fox").is_err(), "{url:?}");
+        }
+        for name in ["", ".", "..", "-x", "--upload-pack=sh", "a/b", "../up", "a\\b", "a\u{0}b"] {
+            assert!(clone_target(gh, b, name).is_err(), "{name:?}");
+        }
+        assert!(clone_target(gh, b, "taken").unwrap_err().contains("Esiste già"));
+        assert!(clone_target(gh, base.join("missing").to_str().unwrap(), "fox").is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn remote_urls_of_the_same_repo_share_a_key() {
