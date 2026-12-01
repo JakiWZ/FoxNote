@@ -333,6 +333,32 @@ pub(crate) fn backlinks_keyed(
     Ok(found)
 }
 
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Project {
+    pub path: String,
+    pub name: String,
+    pub status: Option<String>,
+}
+
+/// Notes whose frontmatter says `type: progetto` (or `project`), with their `status`.
+/// Encrypted notes are not in the index, so they never show up here.
+#[tauri::command(async)]
+pub fn projects(root: String) -> Result<Vec<Project>, String> {
+    let notes = index::notes_with_props(&root).ok_or("Indice non disponibile")?;
+    let text = |v: Option<&serde_json::Value>| v.and_then(|v| v.as_str()).map(|s| s.trim().to_string());
+    Ok(notes
+        .into_iter()
+        .filter(|n| {
+            text(n.props.get("type")).is_some_and(|t| t.eq_ignore_ascii_case("progetto") || t.eq_ignore_ascii_case("project"))
+        })
+        .map(|n| Project {
+            name: Path::new(&n.path).file_stem().unwrap_or_default().to_string_lossy().to_string(),
+            status: text(n.props.get("status")).filter(|s| !s.is_empty()),
+            path: n.path,
+        })
+        .collect())
+}
+
 /// Open tasks (`- [ ] ...`, also `*`/`+` bullets) of every note, for the dashboard.
 #[tauri::command(async)]
 pub fn open_tasks(root: String, state: State<'_, CryptoState>) -> Result<Vec<SearchHit>, String> {

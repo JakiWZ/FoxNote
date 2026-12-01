@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import Dashboard from "./Dashboard";
-import { openTasks, type SearchHit } from "../../lib/api";
+import { openTasks, projects, type SearchHit } from "../../lib/api";
 
-vi.mock("../../lib/api", () => ({ openTasks: vi.fn() }));
+vi.mock("../../lib/api", () => ({ openTasks: vi.fn(), projects: vi.fn() }));
 const tasksMock = vi.mocked(openTasks);
+const projectsMock = vi.mocked(projects);
 beforeEach(() => {
   tasksMock.mockResolvedValue([]);
+  projectsMock.mockResolvedValue([]);
 });
 
 const files: [string, string][] = [
@@ -83,5 +85,24 @@ describe("Dashboard", () => {
     tasksMock.mockRejectedValue(new Error("no index"));
     setup([]);
     await waitFor(() => expect(screen.getByText("Nessun task aperto")).toBeTruthy());
+  });
+
+  it("lists projects with their status and opens the clicked one", async () => {
+    projectsMock.mockResolvedValue([
+      { path: "/v/App.md", name: "App", status: null },
+      { path: "/v/Casa 🏠.md", name: "Casa 🏠", status: "attivo" },
+    ]);
+    const { openFile } = setup([]);
+    const casa = await screen.findByText(/Casa 🏠/);
+    expect(casa.textContent).toBe("Casa 🏠 — attivo");
+    expect(screen.getByText("App").textContent).toBe("App");
+    fireEvent.click(casa);
+    expect(openFile).toHaveBeenCalledWith("/v/Casa 🏠.md");
+  });
+
+  it("explains how to add a project when there is none or the index is missing", async () => {
+    projectsMock.mockRejectedValue(new Error("Indice non disponibile"));
+    setup([]);
+    expect(await screen.findByText(/Nessun progetto/)).toBeTruthy();
   });
 });

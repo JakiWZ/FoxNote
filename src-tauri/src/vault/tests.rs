@@ -1783,3 +1783,23 @@ fn open_tasks_lists_only_unchecked_tasks_with_their_line() {
     assert_eq!(got, vec![("Spesa 🦊", 2, "latte"), ("Spesa 🦊", 4, "uova")]);
     assert_eq!(hits[0].path, a.to_string_lossy());
 }
+
+#[test]
+fn projects_are_notes_typed_as_project_with_their_status() {
+    let root = tempdir("projects");
+    let r = root.to_str().unwrap();
+    assert!(projects(r.into()).unwrap().is_empty(), "empty vault");
+    fs::write(root.join("Casa 🏠.md"), "---\ntype: progetto\nstatus: attivo\n---\nbody").unwrap();
+    fs::write(root.join("App.md"), "---\ntype: Project\n---\n").unwrap();
+    fs::write(root.join("Idea.md"), "---\ntype: idea\nstatus: attivo\n---\n").unwrap();
+    fs::write(root.join("Plain.md"), "type: progetto, but not in frontmatter").unwrap();
+    let got = projects(r.into()).unwrap();
+    let path = |n: &str| root.join(n).to_string_lossy().to_string();
+    assert_eq!(
+        got,
+        vec![
+            Project { path: path("App.md"), name: "App".into(), status: None },
+            Project { path: path("Casa 🏠.md"), name: "Casa 🏠".into(), status: Some("attivo".into()) },
+        ]
+    );
+}
