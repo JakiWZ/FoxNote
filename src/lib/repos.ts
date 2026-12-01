@@ -22,12 +22,16 @@ export interface RepoFilter {
   /** "changed": on this Mac with uncommitted changes. */
   cloned: "" | "yes" | "no" | "changed";
   archived: boolean;
+  /** A personal group name; "" for all. */
+  group: string;
 }
 
-export const NO_FILTER: RepoFilter = { text: "", provider: "", owner: "", language: "", cloned: "", archived: false };
+export const NO_FILTER: RepoFilter = { text: "", provider: "", owner: "", language: "", cloned: "", archived: false, group: "" };
 
 /** `changed`: folders of clones with uncommitted changes. */
-export function filterRepos(repos: Repo[], f: RepoFilter, changed: Set<string> = new Set()): Repo[] {
+export function filterRepos(
+  repos: Repo[], f: RepoFilter, changed: Set<string> = new Set(), groups: RepoGroups = {},
+): Repo[] {
   const text = f.text.trim().toLowerCase();
   return repos.filter(
     (r) =>
@@ -36,7 +40,8 @@ export function filterRepos(repos: Repo[], f: RepoFilter, changed: Set<string> =
       (!f.owner || r.owner === f.owner) &&
       (!f.language || r.language === f.language) &&
       (!f.cloned || (f.cloned === "changed" ? r.local !== null && changed.has(r.local) : (f.cloned === "yes") === (r.local !== null))) &&
-      (f.archived || !r.archived),
+      (f.archived || !r.archived) &&
+      (!f.group || groups[r.key] === f.group),
   );
 }
 
@@ -54,4 +59,25 @@ export function describeGit(branch: GitBranch, changed: number): string {
     branch.behind > 0 && `${branch.behind} da ricevere`,
     !branch.upstream && "nessun remoto",
   ].filter(Boolean).join(" · ");
+}
+
+/** Personal group of each repository, by `key`. */
+export type RepoGroups = Record<string, string>;
+
+/** Reads `repo-groups.json`; a broken or foreign file gives no groups instead of an error. */
+export function parseGroups(raw: string): RepoGroups {
+  let data: unknown;
+  try { data = JSON.parse(raw); } catch { return {}; }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
+  const out: RepoGroups = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (typeof value === "string" && value.trim()) out[key] = value.trim();
+  }
+  return out;
+}
+
+/** Sets or, with a blank name, removes a repository's group. */
+export function setGroup(groups: RepoGroups, key: string, name: string): RepoGroups {
+  const { [key]: _, ...rest } = groups;
+  return name.trim() ? { ...rest, [key]: name.trim() } : rest;
 }

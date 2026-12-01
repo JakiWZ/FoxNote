@@ -227,7 +227,7 @@ export default function CenterView(props: Props) {
             </div>
           </div>
           <div className="editor-host">
-            <Repos repoFolders={repoFolders} openTerminalAt={openTerminalAt} />
+            <Repos vault={vault} repoFolders={repoFolders} openTerminalAt={openTerminalAt} />
           </div>
         </>
       </Lazy>

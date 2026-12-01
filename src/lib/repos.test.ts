@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RemoteRepo } from "./api";
-import { choices, describeGit, filterRepos, mergeRepos, NO_FILTER } from "./repos";
+import { choices, describeGit, filterRepos, mergeRepos, NO_FILTER, parseGroups, setGroup } from "./repos";
 
 const remote = (over: Partial<RemoteRepo>): RemoteRepo => ({
   provider: "github",
@@ -71,6 +71,12 @@ describe("filterRepos", () => {
     expect(filterRepos(repos, { ...NO_FILTER, cloned: "changed" }, new Set(["/p/ossido"])).map((r) => r.full_name)).toEqual(["group/ossido"]);
   });
 
+  it("filters by personal group", () => {
+    const groups = { "gitlab.com/group/ossido": "Lavoro" };
+    expect(filterRepos(repos, { ...NO_FILTER, group: "Lavoro" }, new Set(), groups).map((r) => r.full_name)).toEqual(["group/ossido"]);
+    expect(names({ group: "Lavoro" })).toEqual([]);
+  });
+
   it("offers each choice once, without blanks", () => {
     expect(choices(repos, (r) => r.owner)).toEqual(["group", "me"]);
     expect(choices(repos, (r) => r.language)).toEqual(["Rust"]);
@@ -84,5 +90,21 @@ describe("describeGit", () => {
     expect(describeGit(branch, 1)).toBe("main · 1 file modificato");
     expect(describeGit({ ...branch, ahead: 2, behind: 1 }, 3)).toBe("main · 3 file modificati · 2 da inviare · 1 da ricevere");
     expect(describeGit({ ...branch, upstream: null }, 0)).toBe("main · nessuna modifica · nessun remoto");
+  });
+});
+
+describe("groups", () => {
+  it("reads a valid file and ignores everything broken", () => {
+    expect(parseGroups('{"a":" Lavoro ","b":"🦊 Giochi"}')).toEqual({ a: "Lavoro", b: "🦊 Giochi" });
+    for (const raw of ["", "not json", "null", "[]", '"x"', "42"]) expect(parseGroups(raw)).toEqual({});
+    expect(parseGroups('{"a":"","b":"  ","c":3,"d":null,"e":"ok"}')).toEqual({ e: "ok" });
+  });
+
+  it("sets, renames and removes a group", () => {
+    const g = setGroup({}, "a", "  Lavoro ");
+    expect(g).toEqual({ a: "Lavoro" });
+    expect(setGroup(g, "a", "Casa")).toEqual({ a: "Casa" });
+    expect(setGroup(g, "a", "   ")).toEqual({});
+    expect(setGroup({}, "missing", "")).toEqual({});
   });
 });
