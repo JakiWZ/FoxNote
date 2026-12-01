@@ -18,6 +18,16 @@ describe("GitHistory", () => {
     expect(screen.getByText("tag: v1").className).toBe("git-history-ref");
     expect(screen.getByText("4 commit")).toBeTruthy();
     expect(gitGraph).toHaveBeenCalledWith("/p/fox", 300);
+    // The branch is two lanes wide only while it is open.
+    const widths = [...container.querySelectorAll("svg")].map((svg) => svg.getAttribute("width"));
+    expect(widths).toEqual(["28", "28", "28", "28"]);
+  });
+
+  it("narrows the graph where fewer lines are open", async () => {
+    vi.mocked(gitGraph).mockResolvedValue([c("x", ["a"]), c("y", ["a"]), c("a", []), c("z", [])]);
+    const { container } = render(<GitHistory path="/p" title="t" onBack={vi.fn()} />);
+    await screen.findByText("msg z");
+    expect([...container.querySelectorAll("svg")].map((svg) => svg.getAttribute("width"))).toEqual(["14", "28", "28", "14"]);
   });
 
   it("says when there are no commits or git fails", async () => {

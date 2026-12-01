@@ -27,7 +27,6 @@ export default function GitHistory({ path, title, onBack }: Props) {
   }, [path]);
 
   const rows = useMemo(() => layoutGraph(commits ?? []), [commits]);
-  const lanes = Math.max(1, ...rows.flatMap((r) => [r.col, ...r.down, ...r.through].map((l) => l + 1)));
   const mid = ROW / 2;
 
   return (
@@ -47,6 +46,8 @@ export default function GitHistory({ path, title, onBack }: Props) {
         <ol className="git-history">
           {commits.map((c, i) => {
             const r = rows[i];
+            // Each row is as wide as its own lines, like `git log --graph`: no empty gap before the text.
+            const lanes = Math.max(r.col, ...r.up, ...r.down, ...r.through) + 1;
             return (
               <li key={c.hash} className="git-history-row">
                 <svg width={lanes * LANE} height={ROW} aria-hidden="true">
