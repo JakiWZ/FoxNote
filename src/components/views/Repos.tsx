@@ -1,12 +1,14 @@
 // Repository view: every GitHub/GitLab repository of the user, with its clone
 // on this Mac when there is one. Not an IDE: it lists, filters and points.
 import { useEffect, useMemo, useState } from "react";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { localRepos, remoteRepos, type ProviderRepos } from "../../lib/api";
 import { choices, filterRepos, mergeRepos, NO_FILTER, type Repo, type RepoFilter } from "../../lib/repos";
 
 interface Props {
   /** Extra folders to look for clones in (settings). */
   repoFolders: string[];
+  openTerminalAt: (dir: string) => void;
 }
 
 type Loaded = { repos: Repo[]; errors: string[] } | null;
@@ -32,7 +34,7 @@ function writeCache(providers: ProviderRepos[]) {
   }
 }
 
-export default function Repos({ repoFolders }: Props) {
+export default function Repos({ repoFolders, openTerminalAt }: Props) {
   const [loaded, setLoaded] = useState<Loaded>(null);
   const [refreshing, setRefreshing] = useState(true);
   const [filter, setFilter] = useState<RepoFilter>(NO_FILTER);
@@ -114,6 +116,18 @@ export default function Repos({ repoFolders }: Props) {
               {r.description && <div className="repos-desc">{r.description}</div>}
               <div className="repos-meta">
                 {r.local ? `Sul Mac: ${r.local}` : "Non clonato"} · aggiornato {r.updated_at.slice(0, 10)}
+              </div>
+              <div className="repos-actions">
+                {/* The URL comes from the provider's API: open only web pages. */}
+                {r.url_web.startsWith("https://") && (
+                  <button onClick={() => void openUrl(r.url_web)}>Apri sul web</button>
+                )}
+                {r.local && (
+                  <>
+                    <button onClick={() => void revealItemInDir(r.local!)}>Mostra nel Finder</button>
+                    <button onClick={() => openTerminalAt(r.local!)}>Terminale qui</button>
+                  </>
+                )}
               </div>
             </li>
           ))}

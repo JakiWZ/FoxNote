@@ -15,6 +15,14 @@ import {
 interface TermTab {
   id: string;
   title: string;
+  /** Folder this tab's shell starts in; the vault when unset. */
+  cwd?: string;
+}
+
+/** Asks the panel for a new tab in `dir`; `seq` changes on every request. */
+export interface TerminalRequest {
+  dir: string;
+  seq: number;
 }
 
 // One xterm instance mounted per tab; hidden tabs stay alive in the background.
@@ -120,9 +128,11 @@ let termCounter = 0;
 
 export default function TerminalPanel({
   cwd,
+  openAt,
   onHide,
 }: {
   cwd?: string;
+  openAt?: TerminalRequest | null;
   onHide: () => void;
 }) {
   const [tabs, setTabs] = useState<TermTab[]>(() => {
@@ -130,6 +140,15 @@ export default function TerminalPanel({
     return [{ id: `term-${termCounter}`, title: `Terminale ${termCounter}` }];
   });
   const [activeId, setActiveId] = useState(tabs[0].id);
+
+  useEffect(() => {
+    if (!openAt) return;
+    termCounter += 1;
+    const t = { id: `term-${termCounter}`, title: openAt.dir.split("/").filter(Boolean).pop() ?? openAt.dir, cwd: openAt.dir };
+    setTabs((ts) => [...ts, t]);
+    setActiveId(t.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openAt?.seq]);
 
   const addTab = () => {
     termCounter += 1;
@@ -188,7 +207,7 @@ export default function TerminalPanel({
       </div>
       <div className="terminal-instances">
         {tabs.map((t) => (
-          <TermInstance key={t.id} id={t.id} active={t.id === activeId} cwd={cwd} />
+          <TermInstance key={t.id} id={t.id} active={t.id === activeId} cwd={t.cwd ?? cwd} />
         ))}
       </div>
     </div>

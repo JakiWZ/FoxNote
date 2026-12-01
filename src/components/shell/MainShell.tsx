@@ -3,7 +3,8 @@
 // area centrale (CenterView o editor + tabbar), terminale opzionale,
 // sidepanel destro, ActivityBar di deistra. App.tsx passa le props già
 // preparate; MainShell non possiede stato.
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useState } from "react";
+import type { TerminalRequest } from "../terminal/TerminalPanel";
 import ActivityBar from "../panels/ActivityBar";
 import PanelHost, { type PanelHostProps } from "../panels/PanelHost";
 import VaultSwitcher from "../panels/VaultSwitcher";
@@ -144,6 +145,11 @@ export default function MainShell(props: MainShellProps) {
     backlinks, unlinked, rightTab, setRightTab, saveRight, updateRight,
     showTerminal, termH, setTermH, startDrag,
   } = props;
+  const [terminalAt, setTerminalAt] = useState<TerminalRequest | null>(null);
+  const openTerminalAt = (dir: string) => {
+    setTerminalAt((prev) => ({ dir, seq: (prev?.seq ?? 0) + 1 }));
+    setShowTerminal(() => true);
+  };
 
   return (
     <div className="app">
@@ -221,6 +227,7 @@ export default function MainShell(props: MainShellProps) {
               openDailyNote={openDailyNote}
               openTerminal={() => setShowTerminal(() => true)}
               repoFolders={settings.repoFolders}
+              openTerminalAt={openTerminalAt}
               setCenter={setCenter}
               updateContent={updateContent}
               writeFile={async (p, c) => {
@@ -301,7 +308,7 @@ export default function MainShell(props: MainShellProps) {
                 }
               />
               <div style={{ height: termH, flexShrink: 0 }}>
-                <TerminalPanel cwd={vault} onHide={() => setShowTerminal(() => false)} />
+                <TerminalPanel cwd={vault} openAt={terminalAt} onHide={() => setShowTerminal(() => false)} />
               </div>
             </Lazy>
           )}
