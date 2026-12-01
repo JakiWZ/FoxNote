@@ -1,11 +1,12 @@
 // Daily dashboard: today, life, PC and dev at a glance. Sections are filled in later steps.
-const SECTIONS = ["Vita", "PC"];
+const SECTIONS = ["PC"];
 import { useEffect, useState } from "react";
 import {
   codeNotes, gitBranch, gitIsRepo, gitStatus, localRepos, openTasks, repoStates, projects as loadProjects,
   type CodeNote, type GitBranch, type Project, type SearchHit,
 } from "../../lib/api";
 import { describeGit, summarizeRepos } from "../../lib/repos";
+import LifeTile from "./LifeTile";
 
 /** Vault git state: null while loading, "none" when the vault is not a repository. */
 type VaultGit = { branch: GitBranch; changed: number } | "none" | null;
@@ -30,9 +31,11 @@ interface Props {
   /** Extra clone folders (settings), as in the Repository view. */
   repoFolders: string[];
   openRepos: () => void;
+  lifeProps: string[];
+  lifeDays: number;
 }
 
-export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyNote, openTerminal, repoFolders, openRepos }: Props) {
+export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyNote, openTerminal, repoFolders, openRepos, lifeProps, lifeDays }: Props) {
   // Recent paths can point to deleted notes or another vault: keep only notes of this vault.
   const names = new Map(mdFiles.map(([name, path]) => [path, name]));
   const [tasks, setTasks] = useState<SearchHit[] | null>(null);
@@ -151,6 +154,7 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
           </ul>
         )}
       </section>
+      <LifeTile vault={vault} props={lifeProps} days={lifeDays} openFile={openFile} />
       {SECTIONS.map((title) => (
         <section key={title} className="dashboard-tile" aria-label={title}>
           <h2 className="dashboard-title">{title}</h2>

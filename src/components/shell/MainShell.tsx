@@ -227,6 +227,8 @@ export default function MainShell(props: MainShellProps) {
               openDailyNote={openDailyNote}
               openTerminal={() => setShowTerminal(() => true)}
               repoFolders={settings.repoFolders}
+              lifeProps={settings.lifeProps}
+              lifeDays={settings.lifeDays}
               openTerminalAt={openTerminalAt}
               setCenter={setCenter}
               updateContent={updateContent}

@@ -1617,3 +1617,19 @@ body {
 .repos-actions button:hover { border-color: var(--accent); color: var(--accent); }
 .repos-git { font-size: 12px; color: var(--text); margin-top: 2px; }
 .repos-group { font: inherit; font-size: 12px; width: 110px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 4px; background: none; color: var(--text); }
+/* Categorical slots (dataviz reference palette), validated against each surface. */
+:root { --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23; }
+:root[data-theme="light"] { --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600; --series-5: #ee7fac; --series-6: #008a17; }
+.life-pies { display: flex; flex-wrap: wrap; gap: 16px; }
+.life-pie { display: flex; gap: 10px; align-items: flex-start; margin: 0; }
+.life-pie svg { width: 88px; height: 88px; flex: none; }
+.life-slice { fill: none; stroke-width: 6; }
+circle.life-slice-1 { stroke: var(--series-1); } circle.life-slice-2 { stroke: var(--series-2); }
+circle.life-slice-3 { stroke: var(--series-3); } circle.life-slice-4 { stroke: var(--series-4); }
+circle.life-slice-5 { stroke: var(--series-5); } circle.life-slice-6 { stroke: var(--series-6); }
+.life-legend { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; }
+.life-legend li { display: flex; align-items: center; gap: 6px; }
+.life-swatch { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+span.life-slice-1 { background: var(--series-1); } span.life-slice-2 { background: var(--series-2); }
+span.life-slice-3 { background: var(--series-3); } span.life-slice-4 { background: var(--series-4); }
+span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { background: var(--series-6); }

@@ -40,6 +40,8 @@ interface Props {
   openDailyNote: () => void;
   openTerminal: () => void;
   repoFolders: string[];
+  lifeProps: string[];
+  lifeDays: number;
   openTerminalAt: (dir: string) => void;
   setCenter: (v: CenterViewKind) => void;
   updateContent: (path: string, content: string) => void;
@@ -60,7 +62,7 @@ export default function CenterView(props: Props) {
   const {
     center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas, mdFiles, vault,
-    activeTab, openFile, recent, openDailyNote, openTerminal, repoFolders, openTerminalAt, setCenter, updateContent, writeFile, notify,
+    activeTab, openFile, recent, openDailyNote, openTerminal, repoFolders, lifeProps, lifeDays, openTerminalAt, setCenter, updateContent, writeFile, notify,
     dark,
   } = props;
 
@@ -210,7 +212,7 @@ export default function CenterView(props: Props) {
             </div>
           </div>
           <div className="editor-host">
-            <Dashboard vault={vault} mdFiles={mdFiles} recent={recent} openFile={openFile} openDailyNote={openDailyNote} openTerminal={openTerminal} repoFolders={repoFolders} openRepos={() => setCenter("repos")} />
+            <Dashboard vault={vault} mdFiles={mdFiles} recent={recent} openFile={openFile} openDailyNote={openDailyNote} openTerminal={openTerminal} repoFolders={repoFolders} openRepos={() => setCenter("repos")} lifeProps={lifeProps} lifeDays={lifeDays} />
           </div>
         </>
       </Lazy>

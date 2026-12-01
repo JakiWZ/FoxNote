@@ -113,6 +113,19 @@ export interface Project {
   status: string | null;
 }
 export const projects = (root: string) => invoke<Project[]>("projects", { root });
+export interface Deadline {
+  path: string;
+  name: string;
+  /** AAAA-MM-GG */
+  date: string;
+}
+export interface LifeData {
+  /** Property → value → number of notes. */
+  counts: Record<string, Record<string, number>>;
+  deadlines: Deadline[];
+}
+export const lifeData = (root: string, props: string[], days: number) =>
+  invoke<LifeData>("life_data", { root, props, days });
 /** Repository key → path of the note whose frontmatter `repo:` points to it. */
 export const repoNotes = (root: string) => invoke<Record<string, string>>("repo_notes", { root });
 export interface CodeNote {
