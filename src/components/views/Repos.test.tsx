@@ -281,4 +281,21 @@ describe("Repos", () => {
     fireEvent.click(details.querySelector("button")!);
     expect(details.open).toBe(false);
   });
+
+  it("closes an open menu on a click elsewhere or on Esc, but not on a click inside", async () => {
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
+    const summary = await screen.findByLabelText("Altre azioni per me/fox");
+    const details = summary.closest("details")!;
+    details.open = true;
+    fireEvent.pointerDown(details.querySelector(".repos-menu")!);
+    expect(details.open).toBe(true);
+    fireEvent.pointerDown(document.body);
+    expect(details.open).toBe(false);
+    details.open = true;
+    fireEvent.keyDown(document, { key: "a" });
+    expect(details.open).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(details.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+  });
 });

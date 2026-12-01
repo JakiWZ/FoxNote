@@ -52,6 +52,26 @@ export default function Repos({ vault, repoFolders, openTerminalAt, openFile }: 
   const groupsFile = `${vault}/.foxnote/repo-groups.json`;
   const [groups, setGroups] = useState<RepoGroups>({});
   const [home, setHome] = useState("");
+  // A <details> menu stays open on its own: close it on a click elsewhere or on Esc.
+  useEffect(() => {
+    const openMenus = () => [...document.querySelectorAll<HTMLDetailsElement>("details.repos-more[open]")];
+    const onDown = (e: PointerEvent) => {
+      for (const d of openMenus()) if (!d.contains(e.target as Node)) d.open = false;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      for (const d of openMenus()) {
+        d.open = false;
+        d.querySelector("summary")?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
   useEffect(() => {
     homeDir().then(setHome).catch(() => { /* full paths are shown */ });
   }, []);
