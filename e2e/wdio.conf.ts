@@ -29,6 +29,8 @@ export const config: WebdriverIO.Config = {
     {
       "tauri:options": { application: binary },
       browserName: "wry",
+      // WebKitWebDriver speaks classic WebDriver only, not BiDi (`webSocketUrl`).
+      "wdio:enforceWebDriverClassic": true,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any,
   ],
