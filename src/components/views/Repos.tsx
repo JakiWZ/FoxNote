@@ -1,7 +1,7 @@
 // Repository view: every GitHub/GitLab repository of the user, with its clone
 // on this Mac when there is one. Not an IDE: it lists, filters and points.
 import { useEffect, useMemo, useState } from "react";
-import { localRepos, remoteRepos } from "../../lib/api";
+import { localRepos, remoteRepos, type ProviderRepos } from "../../lib/api";
 import { choices, filterRepos, mergeRepos, NO_FILTER, type Repo, type RepoFilter } from "../../lib/repos";
 
 interface Props {
@@ -11,20 +11,54 @@ interface Props {
 
 type Loaded = { repos: Repo[]; errors: string[] } | null;
 
+// The last answer of gh/glab, shown at once next time while a fresh one loads.
+const CACHE_KEY = "foxnote.repos.cache";
+
+function readCache(): ProviderRepos[] | null {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    return Array.isArray(parsed) ? (parsed as ProviderRepos[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCache(providers: ProviderRepos[]) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(providers));
+  } catch {
+    /* a full or blocked storage only costs the next fast start */
+  }
+}
+
 export default function Repos({ repoFolders }: Props) {
   const [loaded, setLoaded] = useState<Loaded>(null);
+  const [refreshing, setRefreshing] = useState(true);
   const [filter, setFilter] = useState<RepoFilter>(NO_FILTER);
   const folders = repoFolders.join("\n");
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([remoteRepos(), localRepos(folders ? folders.split("\n") : [])])
-      .then(([providers, local]) => {
-        if (cancelled) return;
-        const errors = providers.filter((p) => p.error).map((p) => p.error!);
-        setLoaded({ repos: mergeRepos(providers.flatMap((p) => p.repos), local), errors });
+    setRefreshing(true);
+    const local = localRepos(folders ? folders.split("\n") : []);
+    const cached = readCache();
+    const show = (providers: ProviderRepos[], errors: string[]) =>
+      local.then((l) => {
+        if (!cancelled) setLoaded({ repos: mergeRepos(providers.flatMap((p) => p.repos), l), errors });
+      });
+    if (cached) void show(cached, []).catch(() => {});
+    remoteRepos()
+      .then((providers) => {
+        // A provider that failed now keeps its cached repositories.
+        const kept = providers.map((p) => (p.error ? cached?.find((c) => c.provider === p.provider) ?? p : p));
+        if (providers.some((p) => !p.error)) writeCache(kept.map((p) => ({ ...p, error: null })));
+        return show(kept, providers.filter((p) => p.error).map((p) => p.error!));
       })
-      .catch((e) => { if (!cancelled) setLoaded({ repos: [], errors: [String(e)] }); });
+      .catch((e) => {
+        if (!cancelled) setLoaded((prev) => ({ repos: prev?.repos ?? [], errors: [String(e)] }));
+      })
+      .finally(() => { if (!cancelled) setRefreshing(false); });
     return () => { cancelled = true; };
   }, [folders]);
 
@@ -59,7 +93,7 @@ export default function Repos({ repoFolders }: Props) {
         <label className="repos-check">
           <input type="checkbox" checked={filter.archived} onChange={(e) => set("archived", e.target.checked)} /> Archiviati
         </label>
-        <span className="repos-count">{shown.length} di {all.length}</span>
+        <span className="repos-count">{refreshing ? "Aggiornamento… · " : ""}{shown.length} di {all.length}</span>
       </div>
       {shown.length === 0 ? (
         <p className="dashboard-empty">Nessun repository con questi filtri</p>

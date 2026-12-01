@@ -12,6 +12,7 @@ const repo = (over: Partial<RemoteRepo>): RemoteRepo => ({
 });
 
 beforeEach(() => {
+  localStorage.clear();
   vi.mocked(remoteRepos).mockResolvedValue([
     { provider: "github", repos: [repo({ id: "1", private: true, language: "Rust" }), repo({ id: "2", full_name: "me/wolf", key: "github.com/me/wolf" })], error: null },
     { provider: "gitlab", repos: [], error: "glab non è collegato o non risponde: prova `glab auth login`" },
@@ -45,5 +46,38 @@ describe("Repos", () => {
     render(<Repos repoFolders={[]} />);
     expect(await screen.findByText(/boom/)).toBeTruthy();
     expect(screen.getByText("0 di 0")).toBeTruthy();
+  });
+
+  it("shows the last list at once and keeps it when the refresh fails", async () => {
+    const first = render(<Repos repoFolders={[]} />);
+    await screen.findByText("2 di 2");
+    first.unmount();
+    let fail!: (e: Error) => void;
+    vi.mocked(remoteRepos).mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+    render(<Repos repoFolders={[]} />);
+    expect(await screen.findByText("Aggiornamento… · 2 di 2")).toBeTruthy();
+    fail(new Error("offline"));
+    expect(await screen.findByText(/offline/)).toBeTruthy();
+    expect(screen.getByText("2 di 2")).toBeTruthy();
+    expect(screen.getByText("me/fox")).toBeTruthy();
+  });
+
+  it("keeps a provider's cached repos when only that provider fails", async () => {
+    vi.mocked(remoteRepos).mockResolvedValueOnce([
+      { provider: "github", repos: [repo({})], error: null },
+      { provider: "gitlab", repos: [repo({ id: "9", provider: "gitlab", full_name: "g/ossido", key: "gitlab.com/g/ossido" })], error: null },
+    ]);
+    const first = render(<Repos repoFolders={[]} />);
+    await screen.findByText("g/ossido");
+    first.unmount();
+    render(<Repos repoFolders={[]} />);
+    expect(await screen.findByText(/glab auth login/)).toBeTruthy();
+    expect(screen.getByText("g/ossido")).toBeTruthy();
+  });
+
+  it("ignores a broken cache", async () => {
+    localStorage.setItem("foxnote.repos.cache", "{not json");
+    render(<Repos repoFolders={[]} />);
+    expect(await screen.findByText("2 di 2")).toBeTruthy();
   });
 });
