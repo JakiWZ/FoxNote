@@ -1,7 +1,19 @@
 // Daily dashboard: today, life, PC and dev at a glance. Sections are filled in later steps.
-const SECTIONS = ["Vita", "PC", "Developer"];
+const SECTIONS = ["Vita", "PC"];
 import { useEffect, useState } from "react";
-import { openTasks, projects as loadProjects, type Project, type SearchHit } from "../../lib/api";
+import {
+  gitBranch, gitIsRepo, gitStatus, openTasks, projects as loadProjects,
+  type GitBranch, type Project, type SearchHit,
+} from "../../lib/api";
+
+/** Vault git state: null while loading, "none" when the vault is not a repository. */
+type VaultGit = { branch: GitBranch; changed: number } | "none" | null;
+
+async function loadGit(vault: string): Promise<VaultGit> {
+  if (!(await gitIsRepo(vault))) return "none";
+  const [branch, files] = await Promise.all([gitBranch(vault), gitStatus(vault)]);
+  return { branch, changed: files.length };
+}
 
 const RECENT_SHOWN = 8;
 const TASKS_SHOWN = 10;
@@ -20,6 +32,7 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
   const names = new Map(mdFiles.map(([name, path]) => [path, name]));
   const [tasks, setTasks] = useState<SearchHit[] | null>(null);
   const [projects, setProjects] = useState<Project[] | null>(null);
+  const [git, setGit] = useState<VaultGit>(null);
   useEffect(() => {
     let cancelled = false;
     openTasks(vault)
@@ -28,6 +41,9 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
     loadProjects(vault)
       .then((p) => { if (!cancelled) setProjects(p); })
       .catch(() => { if (!cancelled) setProjects([]); });
+    loadGit(vault)
+      .then((g) => { if (!cancelled) setGit(g); })
+      .catch(() => { if (!cancelled) setGit("none"); });
     return () => { cancelled = true; };
   }, [vault]);
   const shown = recent.filter((p) => names.has(p)).slice(0, RECENT_SHOWN);
@@ -79,6 +95,24 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
               </li>
             ))}
           </ul>
+        )}
+      </section>
+      <section className="dashboard-tile" aria-label="Developer">
+        <h2 className="dashboard-title">Developer</h2>
+        <h3 className="dashboard-subtitle">Git del vault</h3>
+        {git === null ? (
+          <p className="dashboard-empty">Caricamento…</p>
+        ) : git === "none" ? (
+          <p className="dashboard-empty">Il vault non è un repository git</p>
+        ) : (
+          <p className="dashboard-git">
+            {git.branch.name}
+            {" · "}
+            {git.changed === 0 ? "nessuna modifica" : git.changed === 1 ? "1 file modificato" : `${git.changed} file modificati`}
+            {git.branch.ahead > 0 && ` · ${git.branch.ahead} da inviare`}
+            {git.branch.behind > 0 && ` · ${git.branch.behind} da ricevere`}
+            {!git.branch.upstream && " · nessun remoto"}
+          </p>
         )}
       </section>
       {SECTIONS.map((title) => (

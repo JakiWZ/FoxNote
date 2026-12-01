@@ -1,14 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import Dashboard from "./Dashboard";
-import { openTasks, projects, type SearchHit } from "../../lib/api";
+import { gitBranch, gitIsRepo, gitStatus, openTasks, projects, type GitFile, type SearchHit } from "../../lib/api";
 
-vi.mock("../../lib/api", () => ({ openTasks: vi.fn(), projects: vi.fn() }));
+vi.mock("../../lib/api", () => ({
+  openTasks: vi.fn(), projects: vi.fn(), gitIsRepo: vi.fn(), gitBranch: vi.fn(), gitStatus: vi.fn(),
+}));
 const tasksMock = vi.mocked(openTasks);
 const projectsMock = vi.mocked(projects);
 beforeEach(() => {
   tasksMock.mockResolvedValue([]);
   projectsMock.mockResolvedValue([]);
+  vi.mocked(gitIsRepo).mockResolvedValue(false);
 });
 
 const files: [string, string][] = [
@@ -104,5 +107,33 @@ describe("Dashboard", () => {
     projectsMock.mockRejectedValue(new Error("Indice non disponibile"));
     setup([]);
     expect(await screen.findByText(/Nessun progetto/)).toBeTruthy();
+  });
+
+  it("tells when the vault is not a git repository", async () => {
+    setup([]);
+    expect(await screen.findByText("Il vault non è un repository git")).toBeTruthy();
+    expect(gitStatus).not.toHaveBeenCalled();
+  });
+
+  it("shows branch, changed files and commits to push or pull", async () => {
+    vi.mocked(gitIsRepo).mockResolvedValue(true);
+    vi.mocked(gitBranch).mockResolvedValue({ name: "main", ahead: 2, behind: 1, upstream: "origin/main" });
+    vi.mocked(gitStatus).mockResolvedValue([{}, {}, {}] as GitFile[]);
+    setup([]);
+    expect(await screen.findByText("main · 3 file modificati · 2 da inviare · 1 da ricevere")).toBeTruthy();
+  });
+
+  it("says a clean repo without remote plainly", async () => {
+    vi.mocked(gitIsRepo).mockResolvedValue(true);
+    vi.mocked(gitBranch).mockResolvedValue({ name: "main", ahead: 0, behind: 0, upstream: null });
+    vi.mocked(gitStatus).mockResolvedValue([]);
+    setup([]);
+    expect(await screen.findByText("main · nessuna modifica · nessun remoto")).toBeTruthy();
+  });
+
+  it("does not break when git fails", async () => {
+    vi.mocked(gitIsRepo).mockRejectedValue(new Error("git missing"));
+    setup([]);
+    expect(await screen.findByText("Il vault non è un repository git")).toBeTruthy();
   });
 });
