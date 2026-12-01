@@ -1,5 +1,4 @@
-// Daily dashboard: today, life, PC and dev at a glance. Sections are filled in later steps.
-const SECTIONS = ["PC"];
+// Daily dashboard: developer, today and projects, and life at a glance.
 import { useEffect, useState } from "react";
 import {
   codeNotes, gitBranch, gitIsRepo, gitStatus, localRepos, openTasks, repoStates, projects as loadProjects,
@@ -155,11 +154,6 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
         )}
       </section>
       <LifeTile vault={vault} props={lifeProps} days={lifeDays} openFile={openFile} />
-      {SECTIONS.map((title) => (
-        <section key={title} className="dashboard-tile" aria-label={title}>
-          <h2 className="dashboard-title">{title}</h2>
-        </section>
-      ))}
     </div>
   );
 }
