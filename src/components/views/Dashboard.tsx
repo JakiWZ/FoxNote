@@ -25,9 +25,10 @@ interface Props {
   recent: string[];
   openFile: (path: string) => void | Promise<void>;
   openDailyNote: () => void;
+  openTerminal: () => void;
 }
 
-export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyNote }: Props) {
+export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyNote, openTerminal }: Props) {
   // Recent paths can point to deleted notes or another vault: keep only notes of this vault.
   const names = new Map(mdFiles.map(([name, path]) => [path, name]));
   const [tasks, setTasks] = useState<SearchHit[] | null>(null);
@@ -99,6 +100,7 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
       </section>
       <section className="dashboard-tile" aria-label="Developer">
         <h2 className="dashboard-title">Developer</h2>
+        <button className="dashboard-link" onClick={openTerminal}>Apri terminale</button>
         <h3 className="dashboard-subtitle">Git del vault</h3>
         {git === null ? (
           <p className="dashboard-empty">Caricamento…</p>

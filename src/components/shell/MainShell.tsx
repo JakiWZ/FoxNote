@@ -219,6 +219,7 @@ export default function MainShell(props: MainShellProps) {
               openFile={openFile}
               recent={recent}
               openDailyNote={openDailyNote}
+              openTerminal={() => setShowTerminal(() => true)}
               setCenter={setCenter}
               updateContent={updateContent}
               writeFile={async (p, c) => {

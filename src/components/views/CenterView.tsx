@@ -37,6 +37,7 @@ interface Props {
   openFile: (path: string) => void | Promise<void>;
   recent: string[];
   openDailyNote: () => void;
+  openTerminal: () => void;
   setCenter: (v: CenterViewKind) => void;
   updateContent: (path: string, content: string) => void;
   writeFile: (path: string, content: string) => Promise<void>;
@@ -56,7 +57,7 @@ export default function CenterView(props: Props) {
   const {
     center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas, mdFiles, vault,
-    activeTab, openFile, recent, openDailyNote, setCenter, updateContent, writeFile, notify,
+    activeTab, openFile, recent, openDailyNote, openTerminal, setCenter, updateContent, writeFile, notify,
     dark,
   } = props;
 
@@ -206,7 +207,7 @@ export default function CenterView(props: Props) {
             </div>
           </div>
           <div className="editor-host">
-            <Dashboard vault={vault} mdFiles={mdFiles} recent={recent} openFile={openFile} openDailyNote={openDailyNote} />
+            <Dashboard vault={vault} mdFiles={mdFiles} recent={recent} openFile={openFile} openDailyNote={openDailyNote} openTerminal={openTerminal} />
           </div>
         </>
       </Lazy>

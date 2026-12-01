@@ -22,8 +22,9 @@ const files: [string, string][] = [
 function setup(recent: string[]) {
   const openFile = vi.fn();
   const openDailyNote = vi.fn();
-  render(<Dashboard vault="/v" mdFiles={files} recent={recent} openFile={openFile} openDailyNote={openDailyNote} />);
-  return { openFile, openDailyNote };
+  const openTerminal = vi.fn();
+  render(<Dashboard vault="/v" mdFiles={files} recent={recent} openFile={openFile} openDailyNote={openDailyNote} openTerminal={openTerminal} />);
+  return { openFile, openDailyNote, openTerminal };
 }
 
 describe("Dashboard", () => {
@@ -47,7 +48,7 @@ describe("Dashboard", () => {
 
   it("shows at most 8 recent notes", () => {
     const many: [string, string][] = Array.from({ length: 12 }, (_, i) => [`N${i}`, `/v/N${i}.md`]);
-    render(<Dashboard vault="/v" mdFiles={many} recent={many.map(([, p]) => p)} openFile={vi.fn()} openDailyNote={vi.fn()} />);
+    render(<Dashboard vault="/v" mdFiles={many} recent={many.map(([, p]) => p)} openFile={vi.fn()} openDailyNote={vi.fn()} openTerminal={vi.fn()} />);
     expect(screen.getAllByRole("listitem")).toHaveLength(8);
   });
 
@@ -135,5 +136,11 @@ describe("Dashboard", () => {
     vi.mocked(gitIsRepo).mockRejectedValue(new Error("git missing"));
     setup([]);
     expect(await screen.findByText("Il vault non è un repository git")).toBeTruthy();
+  });
+
+  it("opens the terminal from the developer tile", () => {
+    const { openTerminal } = setup([]);
+    fireEvent.click(screen.getByText("Apri terminale"));
+    expect(openTerminal).toHaveBeenCalledTimes(1);
   });
 });
