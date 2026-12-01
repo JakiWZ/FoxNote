@@ -66,4 +66,11 @@ describe("GitHistory", () => {
     fireEvent.click(screen.getByText("Chiudi"));
     expect(screen.queryByLabelText("Dettagli del commit")).toBeNull();
   });
+
+  it("dims merge commits and keeps normal ones in evidence", async () => {
+    vi.mocked(gitGraph).mockResolvedValue([c("m", ["b", "f"]), c("f", ["b"]), c("b", [])]);
+    render(<GitHistory path="/p" title="t" onBack={vi.fn()} />);
+    expect((await screen.findByText("msg m")).className).toContain("git-history-merge");
+    expect(screen.getByText("msg f").className).not.toContain("git-history-merge");
+  });
 });

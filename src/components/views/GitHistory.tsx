@@ -71,7 +71,8 @@ export default function GitHistory({ path, title, onBack }: Props) {
                   ))}
                   <circle cx={x(r.col)} cy={mid} r={3.5} fill={color(r.col)} />
                 </svg>
-                <span className="git-history-text">
+                {/* Merges are dimmed, like IntelliJ: the work itself stands out. */}
+                <span className={c.parents.length > 1 ? "git-history-text git-history-merge" : "git-history-text"}>
                   {c.refs.map((ref) => <span key={ref} className="git-history-ref">{ref}</span>)}
                   {shortMerge(c.message) || "(senza messaggio)"}
                 </span>
