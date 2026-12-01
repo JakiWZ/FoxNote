@@ -1599,3 +1599,4 @@ body {
 .dashboard-link { background: none; border: 0; padding: 2px 0; color: var(--text); cursor: pointer; text-align: left; font: inherit; }
 .dashboard-link:hover { color: var(--accent); }
 .dashboard-empty { margin: 0; font-size: 12px; color: var(--text-muted); }
+.dashboard-muted { color: var(--text-muted); }

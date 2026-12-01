@@ -1769,3 +1769,17 @@ fn one_scan_gives_the_same_notes_and_locks_as_the_separate_walks() {
     assert_eq!(scan.encrypted.len(), 1);
     assert!(scan_vault(dir.join("a.md").to_string_lossy().into()).is_err());
 }
+
+#[test]
+fn open_tasks_lists_only_unchecked_tasks_with_their_line() {
+    let root = tempdir("open_tasks");
+    let keys = crate::crypto::KeySet::new();
+    assert!(open_tasks_keyed(root.to_str().unwrap(), &keys).unwrap().is_empty(), "empty vault");
+    let a = root.join("Spesa 🦊.md");
+    fs::write(&a, "# Lista\n- [ ] latte\n- [x] pane\n  * [ ]   uova  \n+ [ ] \n- [ ]\ntext - [ ] not a task\n").unwrap();
+    fs::write(root.join("b.md"), "nothing to do").unwrap();
+    let hits = open_tasks_keyed(root.to_str().unwrap(), &keys).unwrap();
+    let got: Vec<_> = hits.iter().map(|h| (h.name.as_str(), h.line, h.text.as_str())).collect();
+    assert_eq!(got, vec![("Spesa 🦊", 2, "latte"), ("Spesa 🦊", 4, "uova")]);
+    assert_eq!(hits[0].path, a.to_string_lossy());
+}

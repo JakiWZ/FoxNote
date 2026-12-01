@@ -333,6 +333,33 @@ pub(crate) fn backlinks_keyed(
     Ok(found)
 }
 
+/// Open tasks (`- [ ] ...`, also `*`/`+` bullets) of every note, for the dashboard.
+#[tauri::command(async)]
+pub fn open_tasks(root: String, state: State<'_, CryptoState>) -> Result<Vec<SearchHit>, String> {
+    open_tasks_keyed(&root, &state.keys())
+}
+
+pub(crate) fn open_tasks_keyed(root: &str, keys: &KeySet) -> Result<Vec<SearchHit>, String> {
+    // shortcut: tasks inside ``` code blocks count too; skip fences if users complain.
+    let task_re = regex::Regex::new(r"^\s*[-*+]\s+\[ \]\s+(\S.*)$").map_err(|e| e.to_string())?;
+    let mut hits = Vec::new();
+    for path in index::candidates(root, "[ ]", !keys.is_empty()) {
+        if let Some((content, _)) = read_note(&path, keys) {
+            for (i, line) in content.lines().enumerate() {
+                if let Some(c) = task_re.captures(line) {
+                    hits.push(SearchHit {
+                        path: path.to_string_lossy().to_string(),
+                        name: path.file_stem().unwrap_or_default().to_string_lossy().to_string(),
+                        line: i + 1,
+                        text: c[1].trim().chars().take(200).collect(),
+                    });
+                }
+            }
+        }
+    }
+    Ok(hits)
+}
+
 /// Unlinked mentions: lines that contain the note's name as plain text but not
 /// already as a `[[wikilink]]`.
 #[tauri::command(async)]

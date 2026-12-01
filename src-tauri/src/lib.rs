@@ -66,6 +66,7 @@ pub fn run() {
             vault::empty_trash,
             vault::unlinked_mentions,
             vault::backlinks,
+            vault::open_tasks,
             vault::graph_links,
             vault::search_vault,
             vault::list_markdown_files,

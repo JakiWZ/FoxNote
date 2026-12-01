@@ -206,7 +206,7 @@ export default function CenterView(props: Props) {
             </div>
           </div>
           <div className="editor-host">
-            <Dashboard mdFiles={mdFiles} recent={recent} openFile={openFile} openDailyNote={openDailyNote} />
+            <Dashboard vault={vault} mdFiles={mdFiles} recent={recent} openFile={openFile} openDailyNote={openDailyNote} />
           </div>
         </>
       </Lazy>

@@ -107,6 +107,7 @@ export const graphLinks = (root: string) =>
   invoke<[string, string][]>("graph_links", { root });
 export const backlinkPaths = (root: string, name: string, exclude: string) =>
   invoke<string[]>("backlinks", { root, name, exclude });
+export const openTasks = (root: string) => invoke<SearchHit[]>("open_tasks", { root });
 export const unlinkedMentions = (root: string, name: string, exclude: string) =>
   invoke<SearchHit[]>("unlinked_mentions", { root, name, exclude });
 export const deletePath = (root: string, path: string) =>
