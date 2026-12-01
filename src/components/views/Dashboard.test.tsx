@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import Dashboard from "./Dashboard";
-import { codeNotes, gitBranch, gitIsRepo, gitStatus, openTasks, projects, type GitFile, type SearchHit } from "../../lib/api";
+import { codeNotes, gitBranch, gitIsRepo, gitStatus, localRepos, openTasks, repoStates, projects, type GitFile, type SearchHit } from "../../lib/api";
 
 vi.mock("../../lib/api", () => ({
   openTasks: vi.fn(), projects: vi.fn(), codeNotes: vi.fn(), gitIsRepo: vi.fn(), gitBranch: vi.fn(), gitStatus: vi.fn(),
+  localRepos: vi.fn(), repoStates: vi.fn(),
 }));
 const tasksMock = vi.mocked(openTasks);
 const projectsMock = vi.mocked(projects);
@@ -13,6 +14,8 @@ beforeEach(() => {
   projectsMock.mockResolvedValue([]);
   vi.mocked(codeNotes).mockResolvedValue([]);
   vi.mocked(gitIsRepo).mockResolvedValue(false);
+  vi.mocked(localRepos).mockResolvedValue([]);
+  vi.mocked(repoStates).mockResolvedValue([]);
 });
 
 const files: [string, string][] = [
@@ -24,7 +27,7 @@ function setup(recent: string[]) {
   const openFile = vi.fn();
   const openDailyNote = vi.fn();
   const openTerminal = vi.fn();
-  render(<Dashboard vault="/v" mdFiles={files} recent={recent} openFile={openFile} openDailyNote={openDailyNote} openTerminal={openTerminal} />);
+  render(<Dashboard vault="/v" mdFiles={files} recent={recent} openFile={openFile} openDailyNote={openDailyNote} openTerminal={openTerminal} repoFolders={[]} openRepos={vi.fn()} />);
   return { openFile, openDailyNote, openTerminal };
 }
 
@@ -49,7 +52,7 @@ describe("Dashboard", () => {
 
   it("shows at most 8 recent notes", () => {
     const many: [string, string][] = Array.from({ length: 12 }, (_, i) => [`N${i}`, `/v/N${i}.md`]);
-    render(<Dashboard vault="/v" mdFiles={many} recent={many.map(([, p]) => p)} openFile={vi.fn()} openDailyNote={vi.fn()} openTerminal={vi.fn()} />);
+    render(<Dashboard vault="/v" mdFiles={many} recent={many.map(([, p]) => p)} openFile={vi.fn()} openDailyNote={vi.fn()} openTerminal={vi.fn()} repoFolders={[]} openRepos={vi.fn()} />);
     expect(screen.getAllByRole("listitem")).toHaveLength(8);
   });
 
@@ -173,5 +176,26 @@ describe("Dashboard", () => {
     vi.mocked(codeNotes).mockRejectedValue(new Error("Indice non disponibile"));
     setup([]);
     expect(await screen.findByText(/Nessuna nota con/)).toBeTruthy();
+  });
+
+  it("summarizes the clones and opens the Repository view", async () => {
+    vi.mocked(localRepos).mockResolvedValue([{ path: "/p/a", key: "k" }, { path: "/p/b", key: null }]);
+    vi.mocked(repoStates).mockResolvedValue([
+      { path: "/p/a", changed: 2, error: null, branch: { name: "main", ahead: 0, behind: 1, upstream: "origin/main" } },
+      { path: "/p/b", changed: 0, error: null, branch: { name: "main", ahead: 0, behind: 0, upstream: null } },
+    ]);
+    const openRepos = vi.fn();
+    render(<Dashboard vault="/v" mdFiles={files} recent={[]} openFile={vi.fn()} openDailyNote={vi.fn()} openTerminal={vi.fn()} repoFolders={["~/Lavoro"]} openRepos={openRepos} />);
+    expect(await screen.findByText(/2 repo sul Mac · 1 con modifiche · 1 da aggiornare/)).toBeTruthy();
+    expect(localRepos).toHaveBeenCalledWith(["~/Lavoro"]);
+    expect(repoStates).toHaveBeenCalledWith(["/p/a", "/p/b"]);
+    fireEvent.click(screen.getByText("Repository"));
+    expect(openRepos).toHaveBeenCalled();
+  });
+
+  it("says so when the repository state cannot be read", async () => {
+    vi.mocked(localRepos).mockRejectedValue("boom");
+    setup([]);
+    expect(await screen.findByText(/Stato dei repo non disponibile/)).toBeTruthy();
   });
 });

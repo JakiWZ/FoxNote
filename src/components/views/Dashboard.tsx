@@ -2,10 +2,10 @@
 const SECTIONS = ["Vita", "PC"];
 import { useEffect, useState } from "react";
 import {
-  codeNotes, gitBranch, gitIsRepo, gitStatus, openTasks, projects as loadProjects,
+  codeNotes, gitBranch, gitIsRepo, gitStatus, localRepos, openTasks, repoStates, projects as loadProjects,
   type CodeNote, type GitBranch, type Project, type SearchHit,
 } from "../../lib/api";
-import { describeGit } from "../../lib/repos";
+import { describeGit, summarizeRepos } from "../../lib/repos";
 
 /** Vault git state: null while loading, "none" when the vault is not a repository. */
 type VaultGit = { branch: GitBranch; changed: number } | "none" | null;
@@ -27,15 +27,28 @@ interface Props {
   openFile: (path: string) => void | Promise<void>;
   openDailyNote: () => void;
   openTerminal: () => void;
+  /** Extra clone folders (settings), as in the Repository view. */
+  repoFolders: string[];
+  openRepos: () => void;
 }
 
-export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyNote, openTerminal }: Props) {
+export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyNote, openTerminal, repoFolders, openRepos }: Props) {
   // Recent paths can point to deleted notes or another vault: keep only notes of this vault.
   const names = new Map(mdFiles.map(([name, path]) => [path, name]));
   const [tasks, setTasks] = useState<SearchHit[] | null>(null);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [git, setGit] = useState<VaultGit>(null);
   const [code, setCode] = useState<CodeNote[] | null>(null);
+  const [repos, setRepos] = useState<string | null>(null);
+  const folders = repoFolders.join("\n");
+  useEffect(() => {
+    let cancelled = false;
+    localRepos(folders ? folders.split("\n") : [])
+      .then((l) => repoStates(l.map((r) => r.path)))
+      .then((s) => { if (!cancelled) setRepos(summarizeRepos(s)); })
+      .catch(() => { if (!cancelled) setRepos("Stato dei repo non disponibile"); });
+    return () => { cancelled = true; };
+  }, [folders]);
   useEffect(() => {
     let cancelled = false;
     openTasks(vault)
@@ -59,6 +72,11 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
       <section className="dashboard-tile" aria-label="Developer">
         <h2 className="dashboard-title">Developer</h2>
         <button className="dashboard-link" onClick={openTerminal}>Apri terminale</button>
+        <div>
+          <button className="dashboard-link" onClick={openRepos}>
+            Repository<span className="dashboard-muted"> — {repos ?? "Caricamento…"}</span>
+          </button>
+        </div>
         <h3 className="dashboard-subtitle">Git del vault</h3>
         {git === null ? (
           <p className="dashboard-empty">Caricamento…</p>

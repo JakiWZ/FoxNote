@@ -210,7 +210,7 @@ export default function CenterView(props: Props) {
             </div>
           </div>
           <div className="editor-host">
-            <Dashboard vault={vault} mdFiles={mdFiles} recent={recent} openFile={openFile} openDailyNote={openDailyNote} openTerminal={openTerminal} />
+            <Dashboard vault={vault} mdFiles={mdFiles} recent={recent} openFile={openFile} openDailyNote={openDailyNote} openTerminal={openTerminal} repoFolders={repoFolders} openRepos={() => setCenter("repos")} />
           </div>
         </>
       </Lazy>

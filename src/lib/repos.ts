@@ -1,6 +1,6 @@
 // Remote repositories paired with their clone on this Mac, and the filters of
 // the Repository view.
-import type { GitBranch, LocalRepo, RemoteRepo } from "./api";
+import type { GitBranch, LocalRepo, RemoteRepo, RepoState } from "./api";
 
 export interface Repo extends RemoteRepo {
   /** Folder of the clone on this Mac, if any. */
@@ -93,4 +93,15 @@ export function repoNoteText(r: RemoteRepo): string {
   const lines = ["---", "type: repo", `repo: ${JSON.stringify(r.url_web)}`];
   if (r.description) lines.push(`description: ${JSON.stringify(r.description)}`);
   return `${lines.join("\n")}\n---\n\n# ${r.full_name}\n`;
+}
+
+/** "3 repo sul Mac · 1 con modifiche · 2 da aggiornare", for the dashboard. */
+export function summarizeRepos(states: RepoState[]): string {
+  const changed = states.filter((s) => s.changed > 0).length;
+  const behind = states.filter((s) => (s.branch?.behind ?? 0) > 0).length;
+  return [
+    `${states.length} repo sul Mac`,
+    changed > 0 && `${changed} con modifiche`,
+    behind > 0 && `${behind} da aggiornare`,
+  ].filter(Boolean).join(" · ");
 }

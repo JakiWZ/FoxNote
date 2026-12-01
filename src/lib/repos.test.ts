@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RemoteRepo } from "./api";
-import { choices, describeGit, filterRepos, mergeRepos, NO_FILTER, parseGroups, repoNotePath, repoNoteText, setGroup } from "./repos";
+import { choices, describeGit, filterRepos, mergeRepos, NO_FILTER, parseGroups, repoNotePath, repoNoteText, setGroup, summarizeRepos } from "./repos";
 
 const remote = (over: Partial<RemoteRepo>): RemoteRepo => ({
   provider: "github",
@@ -121,5 +121,16 @@ describe("repo notes", () => {
     const text = repoNoteText(remote({ description: 'Note: "fast"\nsecond' }));
     expect(text).toBe('---\ntype: repo\nrepo: "https://github.com/me/fox"\ndescription: "Note: \\"fast\\"\\nsecond"\n---\n\n# me/fox\n');
     expect(repoNoteText(remote({}))).not.toContain("description");
+  });
+});
+
+describe("summarizeRepos", () => {
+  const st = (changed: number, behind: number | null) => ({
+    path: "/p", changed, error: behind === null ? "x" : null,
+    branch: behind === null ? null : { name: "main", ahead: 0, behind, upstream: "origin/main" },
+  });
+  it("counts clones, changes and pending updates", () => {
+    expect(summarizeRepos([])).toBe("0 repo sul Mac");
+    expect(summarizeRepos([st(0, 0), st(2, 0), st(1, 3), st(0, null)])).toBe("4 repo sul Mac · 2 con modifiche · 1 da aggiornare");
   });
 });
