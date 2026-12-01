@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import Repos from "./Repos";
-import { gitClone, localRepos, readFile, repoNotes, writeFile, remoteRepos, repoFetch, repoPull, repoStates, type RemoteRepo, type RepoState } from "../../lib/api";
+import { gitClone, gitGraph, localRepos, readFile, repoNotes, writeFile, remoteRepos, repoFetch, repoPull, repoStates, type RemoteRepo, type RepoState } from "../../lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 
 vi.mock("../../lib/api", () => ({
-  remoteRepos: vi.fn(), localRepos: vi.fn(), gitClone: vi.fn(), repoStates: vi.fn(), readFile: vi.fn(), writeFile: vi.fn(), repoNotes: vi.fn(), repoFetch: vi.fn(), repoPull: vi.fn(),
+  remoteRepos: vi.fn(), localRepos: vi.fn(), gitClone: vi.fn(), repoStates: vi.fn(), readFile: vi.fn(), writeFile: vi.fn(), repoNotes: vi.fn(), repoFetch: vi.fn(), repoPull: vi.fn(), gitGraph: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/api/path", () => ({ homeDir: vi.fn().mockResolvedValue("/Users/me") }));
@@ -265,7 +265,7 @@ describe("Repos", () => {
     const row = menu.closest("li")!;
     await waitFor(() => expect(row.querySelector(".repos-primary")?.textContent).toBe("Aggiorna (pull)"));
     const inMenu = [...row.querySelectorAll(".repos-menu button")].map((b) => b.textContent);
-    expect(inMenu).toEqual(["Terminale qui", "Controlla aggiornamenti", "Nota", "Apri sul web", "Mostra nel Finder"]);
+    expect(inMenu).toEqual(["Terminale qui", "Controlla aggiornamenti", "Nota", "Apri sul web", "Mostra nel Finder", "Storia git"]);
     expect(row.querySelector(".repos-git-alert")?.textContent).toBe("main · nessuna modifica · 2 da ricevere");
     expect(row.textContent).toContain("Sul Mac: ~/Progetti/fox");
     const wolf = screen.getByLabelText("Altre azioni per me/wolf").closest("li")!;
@@ -297,5 +297,19 @@ describe("Repos", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(details.open).toBe(false);
     expect(document.activeElement).toBe(summary);
+  });
+
+  it("opens a clone's git history from the menu and comes back", async () => {
+    vi.mocked(gitGraph).mockResolvedValue([
+      { hash: "b2", parents: ["a1"], refs: ["main"], author: "Jaki", date: "2026-12-01", message: "Second 🦊" },
+      { hash: "a1", parents: [], refs: [], author: "Jaki", date: "2026-11-30", message: "First" },
+    ]);
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
+    const row = (await screen.findByLabelText("Altre azioni per me/fox")).closest("li")!;
+    fireEvent.click([...row.querySelectorAll("button")].find((b) => b.textContent === "Storia git")!);
+    expect(await screen.findByText("Second 🦊")).toBeTruthy();
+    expect(gitGraph).toHaveBeenCalledWith("/Users/me/Progetti/fox", 300);
+    fireEvent.click(screen.getByText("← Repository"));
+    expect(await screen.findByLabelText("Altre azioni per me/fox")).toBeTruthy();
   });
 });

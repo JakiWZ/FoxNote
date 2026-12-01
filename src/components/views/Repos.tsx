@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { homeDir } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import GitHistory from "./GitHistory";
 import {
   gitClone, localRepos, readFile, repoNotes, writeFile, remoteRepos, repoFetch, repoPull, repoStates,
   type ProviderRepos, type RepoState,
@@ -52,6 +53,7 @@ export default function Repos({ vault, repoFolders, openTerminalAt, openFile }: 
   const groupsFile = `${vault}/.foxnote/repo-groups.json`;
   const [groups, setGroups] = useState<RepoGroups>({});
   const [home, setHome] = useState("");
+  const [history, setHistory] = useState<Repo | null>(null);
   // A <details> menu stays open on its own: close it on a click elsewhere or on Esc.
   useEffect(() => {
     const openMenus = () => [...document.querySelectorAll<HTMLDetailsElement>("details.repos-more[open]")];
@@ -189,6 +191,7 @@ export default function Repos({ vault, repoFolders, openTerminalAt, openFile }: 
   const shown = useMemo(() => (loaded ? filterRepos(loaded.repos, filter, changed, groups) : []), [loaded, filter, changed, groups]);
   const set = <K extends keyof RepoFilter>(key: K, value: RepoFilter[K]) => setFilter((f) => ({ ...f, [key]: value }));
 
+  if (history?.local) return <GitHistory path={history.local} title={history.full_name} onBack={() => setHistory(null)} />;
   if (!loaded) return <div className="repos"><p className="dashboard-empty">Caricamento dei repository…</p></div>;
   const all = loaded.repos;
   const groupNames = [...new Set(Object.values(groups))].sort((a, b) => a.localeCompare(b));
@@ -249,6 +252,7 @@ export default function Repos({ vault, repoFolders, openTerminalAt, openFile }: 
               // The URL comes from the provider's API: open only web pages.
               ...(r.url_web.startsWith("https://") ? [{ id: "web", label: "Apri sul web", run: () => void openUrl(r.url_web) }] : []),
               ...(local ? [{ id: "finder", label: "Mostra nel Finder", run: () => void revealItemInDir(local) }] : []),
+              ...(local ? [{ id: "history", label: "Storia git", run: () => setHistory(r) }] : []),
             ];
             const primary = actions.find((a) => a.id === primaryAction(r, state));
             const more = actions.filter((a) => a !== primary);
