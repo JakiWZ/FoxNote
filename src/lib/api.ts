@@ -60,6 +60,15 @@ export const gitPull = (root: string) => invoke<string>("git_pull", { root });
 export const gitPush = (root: string) => invoke<string>("git_push", { root });
 export const gitLog = (root: string, limit = 30) =>
   invoke<GitCommit[]>("git_log", { root, limit });
+export interface GraphCommit {
+  hash: string;
+  parents: string[];
+  refs: string[];
+  author: string;
+  date: string;
+  message: string;
+}
+export const gitGraph = (root: string, limit = 300) => invoke<GraphCommit[]>("git_graph", { root, limit });
 export const gitDiff = (root: string, path: string, staged: boolean) =>
   invoke<string>("git_diff", { root, path, staged });
 export const gitInit = (root: string) => invoke<string>("git_init", { root });

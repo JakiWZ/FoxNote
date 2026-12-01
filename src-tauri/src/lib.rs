@@ -38,6 +38,7 @@ pub fn run() {
             git::git_pull,
             git::git_push,
             git::git_log,
+            git::git_graph,
             git::git_diff,
             git::git_init,
             git::git_set_remote,

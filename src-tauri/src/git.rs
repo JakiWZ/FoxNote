@@ -269,6 +269,48 @@ pub fn git_log(root: String, limit: u32) -> Result<Vec<GitCommit>, String> {
     Ok(parse_log(&raw))
 }
 
+#[derive(Serialize, Debug, PartialEq)]
+pub struct GraphCommit {
+    pub hash: String,
+    pub parents: Vec<String>,
+    /// Branch and tag names pointing here (`HEAD -> main` becomes `main`).
+    pub refs: Vec<String>,
+    pub author: String,
+    pub date: String,
+    pub message: String,
+}
+
+pub(crate) fn parse_graph(raw: &str) -> Vec<GraphCommit> {
+    raw.split('\u{1e}')
+        .filter_map(|record| {
+            let f: Vec<&str> = record.trim_start_matches('\n').split('\u{1f}').collect();
+            let [hash, parents, refs, author, date, message] = f[..] else { return None };
+            Some(GraphCommit {
+                hash: hash.to_string(),
+                parents: parents.split_whitespace().map(str::to_string).collect(),
+                refs: refs
+                    .split(", ")
+                    .map(|r| r.trim_start_matches("HEAD -> "))
+                    .filter(|r| !r.is_empty() && *r != "HEAD")
+                    .map(str::to_string)
+                    .collect(),
+                author: author.to_string(),
+                date: date.to_string(),
+                message: message.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// Commits of every branch, children before parents, as `git log --graph` orders them.
+#[tauri::command(async)]
+pub fn git_graph(root: String, limit: u32) -> Result<Vec<GraphCommit>, String> {
+    let n = format!("-{limit}");
+    let fmt = "--pretty=format:%h\u{1f}%p\u{1f}%D\u{1f}%an\u{1f}%as\u{1f}%s\u{1e}";
+    let raw = run(&root, &["log", "--all", "--exclude=refs/stash", "--topo-order", &n, fmt])?;
+    Ok(parse_graph(&raw))
+}
+
 #[tauri::command]
 pub fn git_diff(root: String, path: String, staged: bool) -> Result<String, String> {
     let mut args = vec!["diff"];
@@ -301,6 +343,20 @@ pub fn git_set_remote(root: String, url: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_graph_records_with_parents_and_refs() {
+        let raw = "a1\u{1f}b2 c3\u{1f}HEAD -> main, origin/main, tag: v1\u{1f}Jaki 🦊\u{1f}2026-12-01\u{1f}Merge | feat\u{1e}\n\
+                   c3\u{1f}\u{1f}\u{1f}Jaki\u{1f}2026-11-30\u{1f}\u{1e}\nbroken\u{1e}";
+        let g = parse_graph(raw);
+        assert_eq!(g.len(), 2);
+        assert_eq!(g[0].parents, ["b2", "c3"]);
+        assert_eq!(g[0].refs, ["main", "origin/main", "tag: v1"]);
+        assert_eq!(g[0].message, "Merge | feat");
+        assert!(g[1].parents.is_empty() && g[1].refs.is_empty() && g[1].message.is_empty());
+        assert!(parse_graph("").is_empty());
+        assert!(parse_graph("x\u{1f}\u{1f}HEAD\u{1f}a\u{1f}d\u{1f}m\u{1e}")[0].refs.is_empty());
+    }
 
     #[test]
     fn parses_paths_containing_spaces() {
