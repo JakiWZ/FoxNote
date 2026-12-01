@@ -72,6 +72,10 @@ export interface Settings {
   autoLockOnBlur: boolean;
   /** Folders searched for git repositories besides the usual ones (`~/` allowed). */
   repoFolders: string[];
+  /** Frontmatter properties drawn as pies in the dashboard's «Vita» tile. */
+  lifeProps: string[];
+  /** The pies count notes changed in the last `lifeDays` days. */
+  lifeDays: number;
   hotkeys: Hotkeys;
 }
 
@@ -99,6 +103,8 @@ export const DEFAULT_SETTINGS: Settings = {
   autoLockMinutes: 15,
   autoLockOnBlur: false,
   repoFolders: [],
+  lifeProps: ["umore", "abitudini"],
+  lifeDays: 30,
   hotkeys: {
     palette: "mod+p",
     save: "mod+s",
@@ -132,6 +138,8 @@ export function loadSettings(): Settings {
       if (legacy === "dark" || legacy === "light") merged.theme = legacy;
     }
     if (!Array.isArray(merged.repoFolders)) merged.repoFolders = [];
+    if (!Array.isArray(merged.lifeProps)) merged.lifeProps = DEFAULT_SETTINGS.lifeProps;
+    merged.lifeDays = parseDays(String(merged.lifeDays));
     return merged;
   } catch {
     return DEFAULT_SETTINGS;
@@ -141,6 +149,12 @@ export function loadSettings(): Settings {
 /** One folder per line, as typed or pasted: trimmed, without blanks or repeats. */
 export function parseFolders(text: string): string[] {
   return [...new Set(text.split("\n").map((l) => l.trim()).filter(Boolean))];
+}
+
+/** A whole number of days between 1 and 3650; anything else gives the default 30. */
+export function parseDays(text: string): number {
+  const n = Number(text.trim());
+  return Number.isInteger(n) && n >= 1 && n <= 3650 ? n : 30;
 }
 
 export function saveSettings(s: Settings) {

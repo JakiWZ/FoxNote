@@ -9,6 +9,7 @@ import {
   fontStack,
   FONT_CHOICES,
   ACCENT_PRESETS,
+  parseDays,
   parseFolders,
 } from "../../lib/settings";
 import Icon, { type IconName } from "./Icon";
@@ -147,6 +148,37 @@ export default function SettingsModal({
             placeholder="~/Lavoro/repo"
             rows={3}
             onBlur={(e) => set("repoFolders", parseFolders(e.target.value))}
+          />
+        ),
+      },
+      {
+        cat: "generale",
+        title: "Grafici del riquadro Vita",
+        hint: "Proprietà del frontmatter da disegnare come torta, una per riga (es. umore, abitudini).",
+        render: (d, set) => (
+          <textarea
+            defaultValue={d.lifeProps.join("\n")}
+            placeholder="umore"
+            rows={3}
+            onBlur={(e) => set("lifeProps", parseFolders(e.target.value))}
+          />
+        ),
+      },
+      {
+        cat: "generale",
+        title: "Periodo dei grafici (giorni)",
+        hint: "Contano le note modificate negli ultimi N giorni (da 1 a 3650).",
+        render: (d, set) => (
+          <input
+            type="number"
+            min={1}
+            max={3650}
+            defaultValue={d.lifeDays}
+            onBlur={(e) => {
+              const days = parseDays(e.target.value);
+              e.target.value = String(days);
+              set("lifeDays", days);
+            }}
           />
         ),
       },

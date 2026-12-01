@@ -6,6 +6,7 @@ import {
   eventToHotkey,
   matchHotkey,
   fontStack,
+  parseDays,
   parseFolders,
 } from "./settings";
 
@@ -138,5 +139,23 @@ describe("repository folders", () => {
   it("survives a stored value that is not a list", () => {
     localStorage.setItem("foxnote.settings", JSON.stringify({ repoFolders: "oops" }));
     expect(loadSettings().repoFolders).toEqual([]);
+  });
+
+  it("defaults the life tile and repairs stored garbage", () => {
+    expect(loadSettings().lifeProps).toEqual(["umore", "abitudini"]);
+    expect(loadSettings().lifeDays).toBe(30);
+    localStorage.setItem("foxnote.settings", JSON.stringify({ lifeProps: "umore", lifeDays: -4 }));
+    expect(loadSettings().lifeProps).toEqual(["umore", "abitudini"]);
+    expect(loadSettings().lifeDays).toBe(30);
+    localStorage.setItem("foxnote.settings", JSON.stringify({ lifeProps: [], lifeDays: 7 }));
+    expect(loadSettings().lifeProps).toEqual([]);
+    expect(loadSettings().lifeDays).toBe(7);
+  });
+
+  it("accepts only whole days from 1 to 3650", () => {
+    expect(parseDays(" 90 ")).toBe(90);
+    expect(parseDays("1")).toBe(1);
+    expect(parseDays("3650")).toBe(3650);
+    for (const bad of ["", "0", "-3", "2.5", "3651", "abc", "1e3x", "🦊"]) expect(parseDays(bad)).toBe(30);
   });
 });
