@@ -1,6 +1,7 @@
 pub(crate) mod crypto;
 mod fuzz;
 mod git;
+mod repos;
 mod terminal;
 mod vault;
 mod watcher;
@@ -40,6 +41,7 @@ pub fn run() {
             git::git_diff,
             git::git_init,
             git::git_set_remote,
+            repos::remote_repos,
             // vault
             vault::allow_vault_assets,
             vault::dir_exists,

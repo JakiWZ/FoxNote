@@ -11,25 +11,30 @@ use serde::Serialize;
 /// `Command::new("git")` can miss a Homebrew-only install. Look in the usual
 /// places first, then fall back to whatever PATH we do have.
 fn git_binary() -> Option<PathBuf> {
-    let candidates = [
-        "/opt/homebrew/bin/git", // Apple Silicon Homebrew
-        "/usr/local/bin/git",    // Intel Homebrew
-        "/usr/bin/git",          // macOS / most Linux
-        "/bin/git",
+    tool_binary("git")
+}
+
+/// Finds a command-line tool (`git`, `gh`, `glab`) the same way for all of them.
+pub(crate) fn tool_binary(name: &str) -> Option<PathBuf> {
+    let dirs = [
+        "/opt/homebrew/bin", // Apple Silicon Homebrew
+        "/usr/local/bin",    // Intel Homebrew
+        "/usr/bin",          // macOS / most Linux
+        "/bin",
     ];
-    for c in candidates {
-        let p = PathBuf::from(c);
+    for dir in dirs {
+        let p = PathBuf::from(dir).join(name);
         if p.is_file() {
             return Some(p);
         }
     }
     // Last resort: let the OS resolve it from whatever PATH exists.
-    Command::new("git")
+    Command::new(name)
         .arg("--version")
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .map(|_| PathBuf::from("git"))
+        .map(|_| PathBuf::from(name))
 }
 
 /// Run a git subcommand inside `root`, returning stdout on success.
