@@ -50,9 +50,41 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
   const shown = recent.filter((p) => names.has(p)).slice(0, RECENT_SHOWN);
   return (
     <div className="dashboard">
+      {/* Instant data first: lists that load later only push down what is below them. */}
+      <section className="dashboard-tile" aria-label="Developer">
+        <h2 className="dashboard-title">Developer</h2>
+        <button className="dashboard-link" onClick={openTerminal}>Apri terminale</button>
+        <h3 className="dashboard-subtitle">Git del vault</h3>
+        {git === null ? (
+          <p className="dashboard-empty">Caricamento…</p>
+        ) : git === "none" ? (
+          <p className="dashboard-empty">Il vault non è un repository git</p>
+        ) : (
+          <p className="dashboard-git">
+            {git.branch.name}
+            {" · "}
+            {git.changed === 0 ? "nessuna modifica" : git.changed === 1 ? "1 file modificato" : `${git.changed} file modificati`}
+            {git.branch.ahead > 0 && ` · ${git.branch.ahead} da inviare`}
+            {git.branch.behind > 0 && ` · ${git.branch.behind} da ricevere`}
+            {!git.branch.upstream && " · nessun remoto"}
+          </p>
+        )}
+      </section>
       <section className="dashboard-tile" aria-label="Oggi e progetti">
         <h2 className="dashboard-title">Oggi e progetti</h2>
         <button className="dashboard-link" onClick={openDailyNote}>Nota di oggi</button>
+        <h3 className="dashboard-subtitle">Recenti</h3>
+        {shown.length === 0 ? (
+          <p className="dashboard-empty">Nessuna nota aperta di recente</p>
+        ) : (
+          <ul className="dashboard-list">
+            {shown.map((p) => (
+              <li key={p}>
+                <button className="dashboard-link" onClick={() => void openFile(p)}>{names.get(p)}</button>
+              </li>
+            ))}
+          </ul>
+        )}
         <h3 className="dashboard-subtitle">Task aperti{tasks && tasks.length > TASKS_SHOWN ? ` (${tasks.length})` : ""}</h3>
         {tasks === null ? (
           <p className="dashboard-empty">Caricamento…</p>
@@ -84,37 +116,6 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
               </li>
             ))}
           </ul>
-        )}
-        <h3 className="dashboard-subtitle">Recenti</h3>
-        {shown.length === 0 ? (
-          <p className="dashboard-empty">Nessuna nota aperta di recente</p>
-        ) : (
-          <ul className="dashboard-list">
-            {shown.map((p) => (
-              <li key={p}>
-                <button className="dashboard-link" onClick={() => void openFile(p)}>{names.get(p)}</button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section className="dashboard-tile" aria-label="Developer">
-        <h2 className="dashboard-title">Developer</h2>
-        <button className="dashboard-link" onClick={openTerminal}>Apri terminale</button>
-        <h3 className="dashboard-subtitle">Git del vault</h3>
-        {git === null ? (
-          <p className="dashboard-empty">Caricamento…</p>
-        ) : git === "none" ? (
-          <p className="dashboard-empty">Il vault non è un repository git</p>
-        ) : (
-          <p className="dashboard-git">
-            {git.branch.name}
-            {" · "}
-            {git.changed === 0 ? "nessuna modifica" : git.changed === 1 ? "1 file modificato" : `${git.changed} file modificati`}
-            {git.branch.ahead > 0 && ` · ${git.branch.ahead} da inviare`}
-            {git.branch.behind > 0 && ` · ${git.branch.behind} da ricevere`}
-            {!git.branch.upstream && " · nessun remoto"}
-          </p>
         )}
       </section>
       {SECTIONS.map((title) => (
