@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { layoutGraph } from "./gitGraph";
+
+const c = (hash: string, ...parents: string[]) => ({ hash, parents });
+
+describe("layoutGraph", () => {
+  it("keeps a straight history in one lane", () => {
+    const rows = layoutGraph([c("c", "b"), c("b", "a"), c("a")]);
+    expect(rows).toEqual([
+      { col: 0, up: [], down: [0], through: [] },
+      { col: 0, up: [0], down: [0], through: [] },
+      { col: 0, up: [0], down: [], through: [] },
+    ]);
+  });
+
+  it("draws a branch beside main and joins it at the merge", () => {
+    //  m = merge of main (b) and feat (f); both start from a.
+    const rows = layoutGraph([c("m", "b", "f"), c("f", "a"), c("b", "a"), c("a")]);
+    expect(rows[0]).toEqual({ col: 0, up: [], down: [0, 1], through: [] });
+    expect(rows[1]).toEqual({ col: 1, up: [1], down: [1], through: [0] });
+    expect(rows[2]).toEqual({ col: 0, up: [0], down: [0], through: [1] });
+    // Both lines wait for a: they meet in its dot.
+    expect(rows[3]).toEqual({ col: 0, up: [0, 1], down: [], through: [] });
+  });
+
+  it("gives two branch tips their own lanes and reuses freed ones", () => {
+    const rows = layoutGraph([c("x", "a"), c("y", "a"), c("a"), c("z")]);
+    expect(rows.map((r) => r.col)).toEqual([0, 1, 0, 0]);
+    expect(rows[1].through).toEqual([0]);
+    expect(rows[2].up).toEqual([0, 1]);
+    expect(rows[3]).toEqual({ col: 0, up: [], down: [], through: [] });
+  });
+
+  it("keeps lines to parents that are not loaded", () => {
+    expect(layoutGraph([c("b", "a")])).toEqual([{ col: 0, up: [], down: [0], through: [] }]);
+    expect(layoutGraph([])).toEqual([]);
+  });
+});
