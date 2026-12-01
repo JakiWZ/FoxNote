@@ -1,15 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import GitHistory from "./GitHistory";
-import { gitCommitFiles, gitGraph, type GraphCommit } from "../../lib/api";
+import { gitBranches, gitCommitFiles, gitGraph, type GraphCommit } from "../../lib/api";
 
-vi.mock("../../lib/api", () => ({ gitGraph: vi.fn(), gitCommitFiles: vi.fn() }));
+vi.mock("../../lib/api", () => ({ gitGraph: vi.fn(), gitCommitFiles: vi.fn(), gitBranches: vi.fn() }));
 
 const c = (hash: string, parents: string[], refs: string[] = []): GraphCommit =>
   ({ hash, parents, refs, author: "Jaki", date: "2026-12-01", message: `msg ${hash}` });
 
 describe("GitHistory", () => {
-  beforeEach(() => { vi.mocked(gitCommitFiles).mockResolvedValue([]); });
+  beforeEach(() => {
+    vi.mocked(gitCommitFiles).mockResolvedValue([]);
+    vi.mocked(gitBranches).mockResolvedValue([]);
+  });
 
   it("draws one row per commit with its dot, refs and details", async () => {
     vi.mocked(gitGraph).mockResolvedValue([c("m", ["b", "f"], ["main", "tag: v1"]), c("f", ["a"]), c("b", ["a"]), c("a", [])]);
@@ -19,7 +22,7 @@ describe("GitHistory", () => {
     expect(container.querySelectorAll("circle")).toHaveLength(4);
     expect(screen.getByText("tag: v1").className).toBe("git-history-ref");
     expect(screen.getByText("4 commit")).toBeTruthy();
-    expect(gitGraph).toHaveBeenCalledWith("/p/fox", 300);
+    expect(gitGraph).toHaveBeenCalledWith("/p/fox", 300, null);
     expect(container.querySelector(".git-history-author")?.textContent).toBe("Jaki");
   });
 
@@ -99,5 +102,17 @@ describe("GitHistory", () => {
     render(<GitHistory path="/p" title="t" onBack={vi.fn()} />);
     fireEvent.click((await screen.findByText("msg b")).closest("button")!);
     expect(await screen.findByText("File non disponibili")).toBeTruthy();
+  });
+
+  it("shows one branch at a time and back to all of them", async () => {
+    vi.mocked(gitBranches).mockResolvedValue(["main", "origin/feat 🦊"]);
+    vi.mocked(gitGraph).mockResolvedValue([c("b", [])]);
+    render(<GitHistory path="/p" title="t" onBack={vi.fn()} />);
+    const select = (await screen.findByLabelText("Branch")) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Tutti i branch", "main", "origin/feat 🦊"]);
+    fireEvent.change(select, { target: { value: "origin/feat 🦊" } });
+    await waitFor(() => expect(gitGraph).toHaveBeenLastCalledWith("/p", 300, "origin/feat 🦊"));
+    fireEvent.change(select, { target: { value: "" } });
+    await waitFor(() => expect(gitGraph).toHaveBeenLastCalledWith("/p", 300, null));
   });
 });

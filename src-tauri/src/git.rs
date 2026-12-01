@@ -302,13 +302,33 @@ pub(crate) fn parse_graph(raw: &str) -> Vec<GraphCommit> {
         .collect()
 }
 
-/// Commits of every branch, children before parents, as `git log --graph` orders them.
+/// Commits of every branch, or of one, children before parents, as `git log --graph` orders them.
 #[tauri::command(async)]
-pub fn git_graph(root: String, limit: u32) -> Result<Vec<GraphCommit>, String> {
+pub fn git_graph(root: String, limit: u32, branch: Option<String>) -> Result<Vec<GraphCommit>, String> {
     let n = format!("-{limit}");
     let fmt = "--pretty=format:%h\u{1f}%p\u{1f}%D\u{1f}%an\u{1f}%as\u{1f}%s\u{1e}";
-    let raw = run(&root, &["log", "--all", "--exclude=refs/stash", "--topo-order", &n, fmt])?;
-    Ok(parse_graph(&raw))
+    let mut args = vec!["log", "--topo-order", &n, fmt];
+    match branch.as_deref() {
+        // `--end-of-options`: a branch name is never read as an option.
+        Some(b) => args.extend(["--end-of-options", b]),
+        None => args.extend(["--all", "--exclude=refs/stash"]),
+    }
+    Ok(parse_graph(&run(&root, &args)?))
+}
+
+/// Local and remote branches, without the `origin/HEAD` alias.
+pub(crate) fn parse_branches(raw: &str) -> Vec<String> {
+    raw.lines()
+        .filter_map(|l| l.split_once('\u{1f}'))
+        .filter(|(full, _)| !full.ends_with("/HEAD"))
+        .map(|(_, short)| short.to_string())
+        .collect()
+}
+
+#[tauri::command(async)]
+pub fn git_branches(root: String) -> Result<Vec<String>, String> {
+    let raw = run(&root, &["for-each-ref", "--format=%(refname)\u{1f}%(refname:short)", "refs/heads", "refs/remotes"])?;
+    Ok(parse_branches(&raw))
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -398,6 +418,27 @@ mod tests {
         assert_eq!((f[2].status.as_str(), f[3].status.as_str()), ("A", "D"));
         assert!(parse_name_status("").is_empty());
         assert!(parse_name_status("R100\0only-old\0").is_empty());
+    }
+
+    #[test]
+    fn lists_branches_without_the_remote_head() {
+        let raw = "refs/heads/main\u{1f}main\nrefs/remotes/origin/HEAD\u{1f}origin\nrefs/remotes/origin/feat 🦊\u{1f}origin/feat 🦊\n";
+        assert_eq!(parse_branches(raw), ["main", "origin/feat 🦊"]);
+        assert!(parse_branches("").is_empty());
+    }
+
+    #[test]
+    fn graph_of_one_branch_reads_a_dash_name_as_a_ref() {
+        // A name like an option must fail as an unknown ref, never run as `--output=…`.
+        let dir = std::env::temp_dir().join(format!("foxnote_graph_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().to_string();
+        run(&root, &["init", "-q"]).unwrap();
+        let out = dir.join("leak.txt");
+        let evil = format!("--output={}", out.display());
+        assert!(git_graph(root.clone(), 10, Some(evil)).is_err());
+        assert!(!out.exists());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

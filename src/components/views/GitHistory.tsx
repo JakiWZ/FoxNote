@@ -1,6 +1,6 @@
 // Commit graph of one clone: every branch, newest first, one commit per row.
 import { useEffect, useMemo, useState } from "react";
-import { gitCommitFiles, gitGraph, type ChangedFile, type GraphCommit } from "../../lib/api";
+import { gitBranches, gitCommitFiles, gitGraph, type ChangedFile, type GraphCommit } from "../../lib/api";
 import { byFolder, layoutGraph, shortDate, shortMerge } from "../../lib/gitGraph";
 
 const LIMIT = 300;
@@ -19,8 +19,10 @@ interface Props {
 
 export default function GitHistory({ path, title, onBack }: Props) {
   const [commits, setCommits] = useState<GraphCommit[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [branch, setBranch] = useState<string | null>(null);
   const [picked, setPicked] = useState<GraphCommit | null>(null);
+  const [branches, setBranches] = useState<string[]>([]);
+  const [failed, setFailed] = useState(false);
   const [files, setFiles] = useState<ChangedFile[] | "error" | null>(null);
   useEffect(() => {
     setFiles(null);
@@ -33,10 +35,16 @@ export default function GitHistory({ path, title, onBack }: Props) {
   }, [path, picked]);
   useEffect(() => {
     let cancelled = false;
-    gitGraph(path, LIMIT)
+    setCommits(null);
+    setFailed(false);
+    setPicked(null);
+    gitGraph(path, LIMIT, branch)
       .then((c) => { if (!cancelled) setCommits(c); })
       .catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };
+  }, [path, branch]);
+  useEffect(() => {
+    gitBranches(path).then(setBranches).catch(() => setBranches([]));
   }, [path]);
 
   const rows = useMemo(() => layoutGraph(commits ?? []), [commits]);
@@ -51,6 +59,12 @@ export default function GitHistory({ path, title, onBack }: Props) {
         <button className="repos-primary" onClick={onBack}>← Repository</button>
         <strong>{title}</strong>
         {commits && <span className="dashboard-muted">{commits.length === LIMIT ? `ultimi ${LIMIT} commit` : `${commits.length} commit`}</span>}
+        {branches.length > 0 && (
+          <select className="git-history-branch" aria-label="Branch" value={branch ?? ""} onChange={(e) => setBranch(e.target.value || null)}>
+            <option value="">Tutti i branch</option>
+            {branches.map((b) => <option key={b} value={b}>{b}</option>)}
+          </select>
+        )}
       </div>
       {failed ? (
         <p className="dashboard-empty">Storia non disponibile</p>

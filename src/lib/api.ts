@@ -75,7 +75,9 @@ export interface ChangedFile {
 }
 export const gitCommitFiles = (root: string, hash: string, parent: string | null) =>
   invoke<ChangedFile[]>("git_commit_files", { root, hash, parent });
-export const gitGraph = (root: string, limit = 300) => invoke<GraphCommit[]>("git_graph", { root, limit });
+export const gitGraph = (root: string, limit = 300, branch: string | null = null) =>
+  invoke<GraphCommit[]>("git_graph", { root, limit, branch });
+export const gitBranches = (root: string) => invoke<string[]>("git_branches", { root });
 export const gitDiff = (root: string, path: string, staged: boolean) =>
   invoke<string>("git_diff", { root, path, staged });
 export const gitInit = (root: string) => invoke<string>("git_init", { root });

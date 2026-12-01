@@ -1671,3 +1671,4 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
 /* With the side panel open the author is in the details: leave the room to the messages. */
 .git-history-body:has(.git-history-side) .git-history-author { display: none; }
 .git-history-text { min-width: 120px; }
+.git-history-branch { margin-left: auto; font: inherit; font-size: 12px; }
