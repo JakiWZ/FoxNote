@@ -13,8 +13,12 @@ const binary = join(
 );
 
 let driver: ChildProcess | null = null;
-/** Throwaway vault so the tests never touch the user's notes. */
-export let sandboxVault = "";
+/**
+ * Throwaway vault so the tests never touch the user's notes. Created in onPrepare,
+ * which runs in the launcher: the spec workers are separate processes that import
+ * this file again, so the path reaches them through the environment they inherit.
+ */
+export const sandboxVault = process.env.FOXNOTE_E2E_VAULT ?? "";
 
 export const config: WebdriverIO.Config = {
   specs: ["./*.e2e.ts"],
@@ -46,7 +50,7 @@ export const config: WebdriverIO.Config = {
     }
     // Fail loudly if the app was never built, instead of timing out later.
     spawnSync("cargo", ["--version"], { stdio: "ignore" });
-    sandboxVault = mkdtempSync(join(tmpdir(), "foxnote-e2e-"));
+    process.env.FOXNOTE_E2E_VAULT = mkdtempSync(join(tmpdir(), "foxnote-e2e-"));
     driver = spawn("tauri-driver", [], { stdio: [null, process.stdout, process.stderr] });
   },
 
@@ -59,6 +63,7 @@ export const config: WebdriverIO.Config = {
 
   onComplete: () => {
     driver?.kill();
-    if (sandboxVault) rmSync(sandboxVault, { recursive: true, force: true });
+    const vault = process.env.FOXNOTE_E2E_VAULT;
+    if (vault) rmSync(vault, { recursive: true, force: true });
   },
 };
