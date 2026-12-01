@@ -50,6 +50,13 @@ export const config: WebdriverIO.Config = {
     driver = spawn("tauri-driver", [], { stdio: [null, process.stdout, process.stderr] });
   },
 
+  // The CI has no screen: on a failure, log what the app was showing.
+  afterTest: async (test, _context, { passed }) => {
+    if (passed) return;
+    const text = await browser.execute(() => document.body.innerText.slice(0, 1500));
+    console.log(`--- schermo durante «${test.title}» ---\n${text}\n---`);
+  },
+
   onComplete: () => {
     driver?.kill();
     if (sandboxVault) rmSync(sandboxVault, { recursive: true, force: true });
