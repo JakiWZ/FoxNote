@@ -19,6 +19,10 @@ export let sandboxVault = "";
 export const config: WebdriverIO.Config = {
   specs: ["./*.e2e.ts"],
   maxInstances: 1,
+  // tauri-driver, started in onPrepare: without an explicit address WebdriverIO
+  // tries to manage a browser itself and rejects the "wry" browser name.
+  hostname: "127.0.0.1",
+  port: 4444,
   // `tauri:options` è una capability specifica del fornitore: WebDriver la
   // passa così com'è a tauri-driver, ma non sta nei tipi standard.
   capabilities: [
