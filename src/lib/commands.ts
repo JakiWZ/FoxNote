@@ -16,7 +16,7 @@ export interface CommandDeps {
   createCanvas: () => Promise<void>;
   openDailyNote: () => void;
   openGraph: () => void;
-  setCenter: (v: "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard") => void;
+  setCenter: (v: "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos") => void;
   openPanel: (id: "files" | "search" | "starred" | "outline" | "tags" | "calendar" | "git") => void;
   saveWorkspace: () => Promise<void>;
   loadWorkspace: (name: string) => Promise<void>;
@@ -66,6 +66,7 @@ export function buildCommands(deps: CommandDeps): Command[] {
     { id: "graph", label: "Apri Graph view", run: openGraph },
     { id: "base", label: "Apri vista Base", run: () => setCenter("base") },
     { id: "dashboard", label: "Apri dashboard", run: () => setCenter("dashboard") },
+    { id: "repos", label: "Apri repository", run: () => setCenter("repos") },
     {
       id: "kanban",
       label: "Vista Kanban (dalla nota attiva)",

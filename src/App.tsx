@@ -46,7 +46,7 @@ import { useMenuActions } from "./hooks/useMenuActions";
 import { useVaultTabs } from "./hooks/useVaultTabs";
 import "./styles.css";
 
-type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard";
+type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
 type EditorMode = "live" | "source" | "preview" | "split";
 
 const LS_VAULT = "foxnote.vault";

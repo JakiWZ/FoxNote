@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import type { RemoteRepo } from "./api";
+import { choices, filterRepos, mergeRepos, NO_FILTER } from "./repos";
+
+const remote = (over: Partial<RemoteRepo>): RemoteRepo => ({
+  provider: "github",
+  id: "1",
+  name: "fox",
+  full_name: "me/fox",
+  owner: "me",
+  url_web: "https://github.com/me/fox",
+  url_clone: "https://github.com/me/fox.git",
+  key: "github.com/me/fox",
+  description: null,
+  language: null,
+  private: false,
+  archived: false,
+  fork: false,
+  updated_at: "2026-01-01T00:00:00Z",
+  ...over,
+});
+
+describe("mergeRepos", () => {
+  it("pairs a remote with its clone and sorts newest first", () => {
+    const repos = mergeRepos(
+      [remote({ id: "1", updated_at: "2026-01-01" }), remote({ id: "2", full_name: "me/wolf", key: "github.com/me/wolf", updated_at: "2026-06-01" })],
+      [{ path: "/p/fox", key: "github.com/me/fox" }, { path: "/p/nokey", key: null }],
+    );
+    expect(repos.map((r) => [r.full_name, r.local])).toEqual([
+      ["me/wolf", null],
+      ["me/fox", "/p/fox"],
+    ]);
+  });
+
+  it("handles no remotes and no clones", () => {
+    expect(mergeRepos([], [{ path: "/p", key: "x" }])).toEqual([]);
+    expect(mergeRepos([remote({})], [])[0].local).toBeNull();
+  });
+});
+
+describe("filterRepos", () => {
+  const repos = mergeRepos(
+    [
+      remote({ id: "1", full_name: "me/Fox 🦊", description: "Note app", language: "Rust" }),
+      remote({ id: "2", provider: "gitlab", full_name: "group/ossido", owner: "group", key: "gitlab.com/group/ossido" }),
+      remote({ id: "3", full_name: "me/old", archived: true, key: "github.com/me/old" }),
+    ],
+    [{ path: "/p/ossido", key: "gitlab.com/group/ossido" }],
+  );
+  const names = (f: Partial<typeof NO_FILTER>) => filterRepos(repos, { ...NO_FILTER, ...f }).map((r) => r.full_name);
+
+  it("hides archived unless asked", () => {
+    expect(names({})).toEqual(["me/Fox 🦊", "group/ossido"]);
+    expect(names({ archived: true })).toHaveLength(3);
+  });
+
+  it("searches name and description, ignoring case and pasted spaces", () => {
+    expect(names({ text: "  FOX " })).toEqual(["me/Fox 🦊"]);
+    expect(names({ text: "note app" })).toEqual(["me/Fox 🦊"]);
+    expect(names({ text: "🦊" })).toEqual(["me/Fox 🦊"]);
+    expect(names({ text: "nothing" })).toEqual([]);
+  });
+
+  it("filters by platform, owner, language and clone", () => {
+    expect(names({ provider: "gitlab" })).toEqual(["group/ossido"]);
+    expect(names({ owner: "me" })).toEqual(["me/Fox 🦊"]);
+    expect(names({ language: "Rust" })).toEqual(["me/Fox 🦊"]);
+    expect(names({ cloned: "yes" })).toEqual(["group/ossido"]);
+    expect(names({ cloned: "no" })).toEqual(["me/Fox 🦊"]);
+  });
+
+  it("offers each choice once, without blanks", () => {
+    expect(choices(repos, (r) => r.owner)).toEqual(["group", "me"]);
+    expect(choices(repos, (r) => r.language)).toEqual(["Rust"]);
+  });
+});

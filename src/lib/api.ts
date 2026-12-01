@@ -294,6 +294,8 @@ export interface RemoteRepo {
   owner: string;
   url_web: string;
   url_clone: string;
+  /** Pairs it with a local clone (`LocalRepo.key`). */
+  key: string;
   description: string | null;
   language: string | null;
   private: boolean;

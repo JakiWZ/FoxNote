@@ -8,10 +8,11 @@ const Canvas = lazy(() => import("./Canvas"));
 const Bases = lazy(() => import("./Bases"));
 const Kanban = lazy(() => import("./Kanban"));
 const Dashboard = lazy(() => import("./Dashboard"));
+const Repos = lazy(() => import("./Repos"));
 import type { GraphNode, GraphLink } from "./GraphView";
 import type { CanvasData } from "./Canvas";
 
-type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard";
+type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
 type GraphMode = "global" | "local";
 
 interface Props {
@@ -38,6 +39,7 @@ interface Props {
   recent: string[];
   openDailyNote: () => void;
   openTerminal: () => void;
+  repoFolders: string[];
   setCenter: (v: CenterViewKind) => void;
   updateContent: (path: string, content: string) => void;
   writeFile: (path: string, content: string) => Promise<void>;
@@ -57,7 +59,7 @@ export default function CenterView(props: Props) {
   const {
     center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas, mdFiles, vault,
-    activeTab, openFile, recent, openDailyNote, openTerminal, setCenter, updateContent, writeFile, notify,
+    activeTab, openFile, recent, openDailyNote, openTerminal, repoFolders, setCenter, updateContent, writeFile, notify,
     dark,
   } = props;
 
@@ -208,6 +210,23 @@ export default function CenterView(props: Props) {
           </div>
           <div className="editor-host">
             <Dashboard vault={vault} mdFiles={mdFiles} recent={recent} openFile={openFile} openDailyNote={openDailyNote} openTerminal={openTerminal} />
+          </div>
+        </>
+      </Lazy>
+    );
+  }
+
+  if (center === "repos") {
+    return (
+      <Lazy>
+        <>
+          <div className="tabbar">
+            <div className="tab active">
+              <Icon name="list" size={14} /> Repository
+            </div>
+          </div>
+          <div className="editor-host">
+            <Repos repoFolders={repoFolders} />
           </div>
         </>
       </Lazy>

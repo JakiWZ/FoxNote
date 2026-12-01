@@ -33,7 +33,7 @@ function Lazy({ children }: { children: React.ReactNode }) {
 }
 
 type EditorMode = "live" | "source" | "preview" | "split";
-type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard";
+type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
 type GraphMode = "global" | "local";
 
 export interface MainShellProps {
@@ -220,6 +220,7 @@ export default function MainShell(props: MainShellProps) {
               recent={recent}
               openDailyNote={openDailyNote}
               openTerminal={() => setShowTerminal(() => true)}
+              repoFolders={settings.repoFolders}
               setCenter={setCenter}
               updateContent={updateContent}
               writeFile={async (p, c) => {

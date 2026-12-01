@@ -17,6 +17,8 @@ pub struct RemoteRepo {
     pub owner: String,
     pub url_web: String,
     pub url_clone: String,
+    /// `repo_key` of the clone URL, to pair it with a local clone.
+    pub key: String,
     pub description: Option<String>,
     pub language: Option<String>,
     pub private: bool,
@@ -69,6 +71,7 @@ pub(crate) fn parse_github(out: &str) -> Result<Vec<RemoteRepo>, String> {
             owner: r.get("owner").map(|o| text(o, "login")).unwrap_or_default(),
             url_web: text(r, "html_url"),
             url_clone: text(r, "clone_url"),
+            key: repo_key(&text(r, "clone_url")),
             description: opt_text(r, "description"),
             language: opt_text(r, "language"),
             private: flag(r, "private"),
@@ -91,6 +94,7 @@ pub(crate) fn parse_gitlab(out: &str) -> Result<Vec<RemoteRepo>, String> {
             owner: r.get("namespace").map(|n| text(n, "full_path")).unwrap_or_default(),
             url_web: text(r, "web_url"),
             url_clone: text(r, "http_url_to_repo"),
+            key: repo_key(&text(r, "http_url_to_repo")),
             description: opt_text(r, "description"),
             // The project list does not carry languages; one call per project is not worth it.
             language: None,
@@ -281,6 +285,7 @@ mod tests {
         assert_eq!(repos.len(), 2, "both pages");
         assert_eq!(repos[0].name, "fox 🦊");
         assert_eq!(repos[0].owner, "me");
+        assert_eq!(repos[0].key, "github.com/me/fox");
         assert_eq!(repos[0].description, None);
         assert_eq!(repos[0].language.as_deref(), Some("Rust"));
         assert!(repos[0].private && repos[0].fork && !repos[0].archived);
@@ -298,6 +303,7 @@ mod tests {
             {"id":8,"path":"pub","visibility":"public","forked_from_project":null}]"#;
         let repos = parse_gitlab(out).unwrap();
         assert_eq!(repos[0].owner, "group/sub");
+        assert_eq!(repos[0].key, "gitlab.com/group/sub/ossido");
         assert_eq!(repos[0].description, None, "empty description is no description");
         assert!(repos[0].private && repos[0].archived && repos[0].fork);
         assert!(!repos[1].private && !repos[1].fork);
