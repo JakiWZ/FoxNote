@@ -6,6 +6,7 @@ import {
   eventToHotkey,
   matchHotkey,
   fontStack,
+  parseFolders,
 } from "./settings";
 
 beforeEach(() => localStorage.clear());
@@ -122,5 +123,20 @@ describe("fontStack", () => {
 
   it("always keeps a monospace fallback", () => {
     expect(fontStack("Georgia")).toContain("monospace");
+  });
+});
+
+describe("repository folders", () => {
+  it("cleans pasted lines: spaces, blanks, repeats, emoji kept", () => {
+    expect(parseFolders("  ~/Lavoro \n\n~/Lavoro\n/Volumes/Disco 🦊/code\r\n \t")).toEqual([
+      "~/Lavoro",
+      "/Volumes/Disco 🦊/code",
+    ]);
+    expect(parseFolders("")).toEqual([]);
+  });
+
+  it("survives a stored value that is not a list", () => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ repoFolders: "oops" }));
+    expect(loadSettings().repoFolders).toEqual([]);
   });
 });

@@ -284,3 +284,31 @@ export const terminalWrite = (id: string, data: string) =>
 export const terminalResize = (id: string, cols: number, rows: number) =>
   invoke<void>("terminal_resize", { id, cols, rows });
 export const terminalClose = (id: string) => invoke<void>("terminal_close", { id });
+
+// ---- Repositories (GitHub/GitLab through gh and glab; local clones) ----
+export interface RemoteRepo {
+  provider: "github" | "gitlab";
+  id: string;
+  name: string;
+  full_name: string;
+  owner: string;
+  url_web: string;
+  url_clone: string;
+  description: string | null;
+  language: string | null;
+  private: boolean;
+  archived: boolean;
+  fork: boolean;
+  updated_at: string;
+}
+export interface ProviderRepos {
+  provider: "github" | "gitlab";
+  repos: RemoteRepo[];
+  error: string | null;
+}
+export interface LocalRepo {
+  path: string;
+  key: string | null;
+}
+export const remoteRepos = () => invoke<ProviderRepos[]>("remote_repos");
+export const localRepos = (extra: string[]) => invoke<LocalRepo[]>("local_repos", { extra });

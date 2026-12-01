@@ -9,6 +9,7 @@ import {
   fontStack,
   FONT_CHOICES,
   ACCENT_PRESETS,
+  parseFolders,
 } from "../../lib/settings";
 import Icon, { type IconName } from "./Icon";
 import CryptoSettings from "../crypto/CryptoSettings";
@@ -132,6 +133,20 @@ export default function SettingsModal({
             value={d.templateFolder}
             placeholder="templates"
             onChange={(e) => set("templateFolder", e.target.value)}
+          />
+        ),
+      },
+      {
+        cat: "generale",
+        title: "Cartelle dei repository",
+        hint: "Oltre a ~/Progetti, ~/Developer, ~/Code… Una cartella per riga, ~/ va bene.",
+        render: (d, set) => (
+          <textarea
+            // Saved on blur: parsing while typing would eat the new empty line.
+            defaultValue={d.repoFolders.join("\n")}
+            placeholder="~/Lavoro/repo"
+            rows={3}
+            onBlur={(e) => set("repoFolders", parseFolders(e.target.value))}
           />
         ),
       },

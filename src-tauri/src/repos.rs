@@ -135,9 +135,140 @@ pub fn remote_repos() -> Vec<ProviderRepos> {
     ]
 }
 
+/// `git@github.com:Me/Fox.git`, `https://user@github.com/me/fox/` and
+/// `ssh://git@github.com/me/fox` all become `github.com/me/fox`, to pair a clone
+/// with its remote.
+pub(crate) fn repo_key(url: &str) -> String {
+    let url = url.trim();
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let rest = rest.split_once('@').map_or(rest, |(_, r)| r);
+    // scp-like `host:owner/name`: the first ':' separates the host (no port in this form).
+    let rest = if url.contains("://") { rest.to_string() } else { rest.replacen(':', "/", 1) };
+    let rest = rest.trim_end_matches('/');
+    rest.strip_suffix(".git").unwrap_or(rest).to_lowercase()
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct LocalRepo {
+    pub path: String,
+    /// `repo_key` of `origin`, if there is one.
+    pub key: Option<String>,
+}
+
+// Not ~/Documents or ~/Desktop: macOS asks the user for permission to read them.
+const COMMON_DIRS: [&str; 6] = ["Progetti", "Developer", "Code", "src", "GitHub", "Projects"];
+const SKIP: [&str; 4] = ["Library", "node_modules", "target", "Pods"];
+
+/// Git repositories under `roots`, at most `depth` levels down. Hidden and
+/// build folders are skipped, links are not followed, and a repository is not
+/// searched for nested ones.
+pub(crate) fn find_repos(roots: &[std::path::PathBuf], depth: usize) -> Vec<LocalRepo> {
+    let mut seen = std::collections::HashSet::new();
+    let mut found = Vec::new();
+    for root in roots {
+        let mut walk = walkdir::WalkDir::new(root).max_depth(depth).follow_links(false).into_iter();
+        while let Some(entry) = walk.next() {
+            let Ok(entry) = entry else { continue };
+            if !entry.file_type().is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy();
+            if entry.depth() > 0 && (name.starts_with('.') || SKIP.contains(&name.as_ref())) {
+                walk.skip_current_dir();
+                continue;
+            }
+            if entry.path().join(".git").exists() {
+                walk.skip_current_dir();
+                let path = entry.path().to_string_lossy().to_string();
+                if seen.insert(path.clone()) {
+                    let key = crate::git::run(&path, &["remote", "get-url", "origin"])
+                        .ok()
+                        .map(|u| repo_key(&u))
+                        .filter(|k| !k.is_empty());
+                    found.push(LocalRepo { path, key });
+                }
+            }
+        }
+    }
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found
+}
+
+/// Repositories already on this Mac: the usual places under the home folder
+/// plus the folders the user added (`~/` allowed).
+#[tauri::command(async)]
+pub fn local_repos(extra: Vec<String>) -> Vec<LocalRepo> {
+    let home = std::env::var("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+    let roots: Vec<_> = COMMON_DIRS
+        .iter()
+        .map(|d| home.join(d))
+        .chain(extra.iter().map(|e| match e.trim().strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None => std::path::PathBuf::from(e.trim()),
+        }))
+        .filter(|p| p.is_dir())
+        .collect();
+    // 6 levels: ~/Progetti/IA/desktop-macos/Fox/FoxNote/<repo> is 5; measured ~0.1 s either way.
+    find_repos(&roots, 6)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_urls_of_the_same_repo_share_a_key() {
+        let key = "github.com/me/fox";
+        for url in [
+            "git@github.com:Me/Fox.git",
+            "https://github.com/me/fox.git",
+            "https://user@github.com/me/fox/",
+            "ssh://git@github.com/me/fox",
+            "  https://github.com/me/fox\n",
+        ] {
+            assert_eq!(repo_key(url), key, "{url}");
+        }
+        assert_eq!(repo_key("https://gitlab.com/group/sub/ossido.git"), "gitlab.com/group/sub/ossido");
+        assert_ne!(repo_key("https://github.com/me/fox2"), key);
+        assert_eq!(repo_key(""), "");
+    }
+
+    #[test]
+    fn finds_repos_but_not_hidden_build_or_nested_ones() {
+        let root = std::env::temp_dir().join(format!("foxnote_find_repos_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let git = |dir: &std::path::Path, origin: Option<&str>| {
+            std::fs::create_dir_all(dir).unwrap();
+            let ok = |args: &[&str]| crate::git::run(dir.to_str().unwrap(), args).unwrap();
+            ok(&["init", "-q"]);
+            if let Some(url) = origin {
+                ok(&["remote", "add", "origin", url]);
+            }
+        };
+        git(&root.join("a fox 🦊"), Some("git@github.com:me/fox.git"));
+        git(&root.join("group/no-remote"), None);
+        git(&root.join("a fox 🦊/nested"), Some("https://github.com/me/nested"));
+        git(&root.join("app/node_modules/dep"), Some("https://github.com/x/dep"));
+        git(&root.join(".hidden/repo"), None);
+        std::fs::create_dir_all(root.join("plain")).unwrap();
+        std::os::unix::fs::symlink(root.join("a fox 🦊"), root.join("link")).unwrap();
+
+        let found = find_repos(&[root.clone(), root.clone()], 4);
+        let rel: Vec<_> = found
+            .iter()
+            .map(|r| (r.path.strip_prefix(root.to_str().unwrap()).unwrap().to_string(), r.key.clone()))
+            .collect();
+        assert_eq!(
+            rel,
+            vec![
+                ("/a fox 🦊".to_string(), Some("github.com/me/fox".to_string())),
+                ("/group/no-remote".to_string(), None),
+            ],
+            "the same root twice gives each repo once"
+        );
+        assert!(find_repos(&[root.join("missing")], 4).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn github_repos_are_read_across_pages_with_missing_and_null_fields() {

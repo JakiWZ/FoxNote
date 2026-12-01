@@ -70,6 +70,8 @@ export interface Settings {
    * default per non cambiare il comportamento a chi non lo vuole.
    */
   autoLockOnBlur: boolean;
+  /** Folders searched for git repositories besides the usual ones (`~/` allowed). */
+  repoFolders: string[];
   hotkeys: Hotkeys;
 }
 
@@ -96,6 +98,7 @@ export const DEFAULT_SETTINGS: Settings = {
   gitCommitMessage: "vault backup: {date}",
   autoLockMinutes: 15,
   autoLockOnBlur: false,
+  repoFolders: [],
   hotkeys: {
     palette: "mod+p",
     save: "mod+s",
@@ -128,10 +131,16 @@ export function loadSettings(): Settings {
       const legacy = localStorage.getItem("foxnote.theme");
       if (legacy === "dark" || legacy === "light") merged.theme = legacy;
     }
+    if (!Array.isArray(merged.repoFolders)) merged.repoFolders = [];
     return merged;
   } catch {
     return DEFAULT_SETTINGS;
   }
+}
+
+/** One folder per line, as typed or pasted: trimmed, without blanks or repeats. */
+export function parseFolders(text: string): string[] {
+  return [...new Set(text.split("\n").map((l) => l.trim()).filter(Boolean))];
 }
 
 export function saveSettings(s: Settings) {

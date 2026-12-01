@@ -38,7 +38,7 @@ pub(crate) fn tool_binary(name: &str) -> Option<PathBuf> {
 }
 
 /// Run a git subcommand inside `root`, returning stdout on success.
-fn run(root: &str, args: &[&str]) -> Result<String, String> {
+pub(crate) fn run(root: &str, args: &[&str]) -> Result<String, String> {
     let bin = git_binary().ok_or_else(|| {
         "git non trovato. Installalo (per esempio con `brew install git`) e riapri FoxNote."
             .to_string()
