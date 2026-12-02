@@ -1,8 +1,10 @@
 // Watch the vault directory and notify the frontend when files change on disk
 // (e.g. edited by an external editor), so the UI can refresh itself.
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::Mutex;
+use std::time::SystemTime;
 use std::thread;
 use std::time::Duration;
 
@@ -44,12 +46,15 @@ pub fn watch_vault(
         }
     });
 
+    crate::vault::index::watch(&path);
+    let root = path.clone();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        let paths = res.as_ref().ok().filter(|ev| !ev.need_rescan()).map(|ev| ev.paths.as_slice());
+        crate::vault::index::mark_event(&root, paths);
         // L'indice di ricerca vive in `.foxnote/`: scriverlo non è una modifica
         // del vault, e avviare un'altra scansione ne scriverebbe ancora.
         if let Ok(ev) = res {
-            let own = !ev.paths.is_empty()
-                && ev.paths.iter().all(|p| p.components().any(|c| c.as_os_str() == ".foxnote"));
+            let own = is_own(&ev.paths);
             if !own {
                 let _ = tx.send(());
             }
@@ -65,4 +70,64 @@ pub fn watch_vault(
     // drops its `tx` and lets its debounce thread exit.
     *lock_or_recover(&state.watcher) = Some(watcher);
     Ok(())
+}
+
+/// Files the app itself saved, with their modification time right after the
+/// save. Without this every save looked like an external edit and made the
+/// frontend rescan the whole vault.
+static OWN_WRITES: Mutex<Option<HashMap<PathBuf, SystemTime>>> = Mutex::new(None);
+
+fn modified(path: &Path) -> Option<(PathBuf, SystemTime)> {
+    let path = path.canonicalize().ok()?;
+    let time = path.metadata().ok()?.modified().ok()?;
+    Some((path, time))
+}
+
+/// Records a file the app just wrote.
+pub(crate) fn note_own_write(path: &Path) {
+    if let Some((path, time)) = modified(path) {
+        lock_or_recover(&OWN_WRITES).get_or_insert_with(HashMap::new).insert(path, time);
+    }
+}
+
+/// True when every path of an event is the app's own doing: the index
+/// folder, a save's temporary file, or a saved note not touched since. An
+/// external edit changes the modification time, so it is still reported.
+fn is_own(paths: &[PathBuf]) -> bool {
+    let writes = lock_or_recover(&OWN_WRITES);
+    !paths.is_empty()
+        && paths.iter().all(|p| {
+            p.components().any(|c| c.as_os_str() == ".foxnote")
+                || p.to_string_lossy().ends_with(".foxnote-tmp")
+                || modified(p).is_some_and(|(p, t)| {
+                    writes.as_ref().and_then(|w| w.get(&p)) == Some(&t)
+                })
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn own_saves_are_ignored_and_external_edits_are_not() {
+        let dir = std::env::temp_dir().join(format!("foxnote_test_own_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let note = dir.join("Nota 🦊.md");
+        let keys = crate::crypto::KeySet::new();
+        crate::vault::write_file_keyed(note.to_str().unwrap(), "mine", &keys).unwrap();
+        assert!(is_own(std::slice::from_ref(&note)), "a save of ours");
+        assert!(is_own(&[dir.join(".Nota 🦊.md.foxnote-tmp"), note.clone()]), "a save's rename");
+        assert!(is_own(&[dir.join(".foxnote/index.db")]));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(&note, "theirs").unwrap();
+        assert!(!is_own(std::slice::from_ref(&note)), "an external edit after our save");
+        let other = dir.join("other.md");
+        fs::write(&other, "x").unwrap();
+        assert!(!is_own(&[note.clone(), other]));
+        assert!(!is_own(&[dir.join("gone.md")]), "a deleted file");
+        assert!(!is_own(&[]));
+    }
 }

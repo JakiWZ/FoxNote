@@ -21,13 +21,13 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use walkdir::WalkDir;
 
-use crate::crypto;
+use crate::crypto::{self, lock_or_recover};
 
 const SCHEMA_VERSION: i64 = 2;
 
@@ -180,9 +180,89 @@ fn index_note(
     Ok(old_id.is_some() && encrypted)
 }
 
+/// What changed in a watched vault since the index last caught up.
+enum Dirty {
+    /// Unknown: check every note, as for an unwatched vault.
+    All,
+    /// Only these files or folders (a folder covers what is under it).
+    Paths(HashSet<PathBuf>),
+}
+
+/// Watched vaults. An unwatched vault is checked in full on every query, as
+/// before; a watched one only where the watcher or the app said something
+/// changed, so a search or a note change no longer stats every note.
+static DIRTY: Mutex<Option<HashMap<String, Dirty>>> = Mutex::new(None);
+
+/// The watcher started on `root`: the next query checks everything once.
+pub(crate) fn watch(root: &str) {
+    lock_or_recover(&DIRTY).get_or_insert_with(HashMap::new).insert(root.to_string(), Dirty::All);
+}
+
+/// Something changed at `path` (written, renamed, moved, deleted). Paths in
+/// hidden folders hold no notes and are skipped.
+pub(crate) fn mark(path: &Path) {
+    let mut map = lock_or_recover(&DIRTY);
+    for (root, dirty) in map.get_or_insert_with(HashMap::new).iter_mut() {
+        let Ok(rel) = path.strip_prefix(root) else { continue };
+        if rel.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+            continue;
+        }
+        if let Dirty::Paths(set) = dirty {
+            set.insert(path.to_path_buf());
+        }
+    }
+}
+
+/// The watcher of `root` saw `paths`, or lost track (`paths` is None). A path
+/// outside `root` (a symlink, another spelling) means the event cannot be
+/// placed: everything is checked again, never a stale index.
+pub(crate) fn mark_event(root: &str, paths: Option<&[PathBuf]>) {
+    let placeable = paths.is_some_and(|ps| ps.iter().all(|p| p.starts_with(root)));
+    if placeable {
+        paths.into_iter().flatten().for_each(|p| mark(p));
+    } else if let Some(map) = lock_or_recover(&DIRTY).as_mut() {
+        if let Some(d) = map.get_mut(root) {
+            *d = Dirty::All;
+        }
+    }
+}
+
+/// Takes what to check for `root`: None when the vault is not watched.
+fn take_dirty(root: &str) -> Option<Dirty> {
+    let mut map = lock_or_recover(&DIRTY);
+    let dirty = map.as_mut()?.get_mut(root)?;
+    Some(std::mem::replace(dirty, Dirty::Paths(HashSet::new())))
+}
+
 /// Allinea l'indice al disco: reindicizza le note nuove o cambiate, toglie
 /// quelle sparite.
 fn refresh(conn: &mut Connection, root: &str) -> rusqlite::Result<()> {
+    refresh_scope(conn, note_files(root), |_| true)
+}
+
+/// As `refresh`, for some files and folders only.
+fn refresh_paths(conn: &mut Connection, paths: &HashSet<PathBuf>) -> rusqlite::Result<()> {
+    let mut files = Vec::new();
+    for p in paths {
+        if p.is_dir() {
+            files.extend(note_files(&p.to_string_lossy()));
+        } else if p.is_file() && is_note_path(p) {
+            files.push(p.clone());
+        }
+    }
+    let scopes: Vec<String> = paths.iter().map(|p| p.to_string_lossy().to_string()).collect();
+    refresh_scope(conn, files, |key| {
+        scopes.iter().any(|s| key == s || key.strip_prefix(s.as_str()).is_some_and(|r| r.starts_with('/')))
+    })
+}
+
+/// Reindexes `files` when new or changed, and removes the known notes in
+/// scope that are not among them.
+fn refresh_scope(
+    conn: &mut Connection,
+    files: Vec<PathBuf>,
+    in_scope: impl Fn(&str) -> bool,
+) -> rusqlite::Result<()> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let known: HashMap<String, (i64, i64, i64)> = {
         let mut st = tx.prepare("SELECT path, id, mtime, size FROM notes")?;
@@ -191,7 +271,7 @@ fn refresh(conn: &mut Connection, root: &str) -> rusqlite::Result<()> {
     };
     let mut seen = HashSet::new();
     let mut purge = false;
-    for p in note_files(root) {
+    for p in files {
         let Ok(meta) = fs::metadata(&p) else { continue };
         let key = p.to_string_lossy().to_string();
         // ponytail: mtime + size, non un hash: una modifica che lascia uguali
@@ -212,7 +292,7 @@ fn refresh(conn: &mut Connection, root: &str) -> rusqlite::Result<()> {
         purge |= index_note(&tx, old.map(|k| k.0), &key, mtime, size, &bytes)?;
     }
     for (path, (id, _, _)) in &known {
-        if !seen.contains(path) {
+        if in_scope(path) && !seen.contains(path) {
             remove(&tx, *id)?;
         }
     }
@@ -229,7 +309,15 @@ fn refresh(conn: &mut Connection, root: &str) -> rusqlite::Result<()> {
 
 fn synced(root: &str) -> Option<Connection> {
     let mut conn = open(root)?;
-    refresh(&mut conn, root).ok()?;
+    let done = match take_dirty(root) {
+        None | Some(Dirty::All) => refresh(&mut conn, root),
+        Some(Dirty::Paths(paths)) if paths.is_empty() => Ok(()),
+        Some(Dirty::Paths(paths)) => refresh_paths(&mut conn, &paths),
+    };
+    if done.is_err() {
+        mark_event(root, None);
+    }
+    done.ok()?;
     Some(conn)
 }
 
@@ -237,6 +325,13 @@ fn paths(conn: &Connection, sql: &str, args: &[&str]) -> Option<Vec<PathBuf>> {
     let mut st = conn.prepare(sql).ok()?;
     let rows = st.query_map(rusqlite::params_from_iter(args), |r| r.get::<_, String>(0)).ok()?;
     Some(rows.filter_map(Result::ok).map(PathBuf::from).collect())
+}
+
+/// The encrypted notes, from the index; None when there is no index.
+pub(crate) fn encrypted_paths(root: &str) -> Option<Vec<String>> {
+    let conn = synced(root)?;
+    let found = paths(&conn, "SELECT path FROM notes WHERE encrypted=1 ORDER BY path", &[])?;
+    Some(found.into_iter().map(|p| p.to_string_lossy().to_string()).collect())
 }
 
 /// Le note da leggere per trovare `needle_lc` (già minuscola): quelle che la
@@ -286,6 +381,8 @@ pub(crate) struct IndexedNote {
     pub path: String,
     pub props: serde_json::Map<String, serde_json::Value>,
     pub tags: Vec<String>,
+    /// Last modification, nanoseconds since the Unix epoch.
+    pub mtime: i64,
 }
 
 /// Tutte le note in chiaro con proprietà e tag. `None` se l'indice non è
@@ -295,11 +392,13 @@ pub(crate) fn notes_with_props(root: &str) -> Option<Vec<IndexedNote>> {
     let mut by_id: HashMap<i64, IndexedNote> = HashMap::new();
     let mut order = Vec::new();
     {
-        let mut st = conn.prepare("SELECT id, path FROM notes WHERE encrypted=0 ORDER BY path").ok()?;
-        let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).ok()?;
-        for (id, path) in rows.filter_map(Result::ok) {
+        let mut st = conn.prepare("SELECT id, path, mtime FROM notes WHERE encrypted=0 ORDER BY path").ok()?;
+        let rows = st
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))
+            .ok()?;
+        for (id, path, mtime) in rows.filter_map(Result::ok) {
             order.push(id);
-            by_id.insert(id, IndexedNote { path, props: Default::default(), tags: vec![] });
+            by_id.insert(id, IndexedNote { path, props: Default::default(), tags: vec![], mtime });
         }
     }
     {

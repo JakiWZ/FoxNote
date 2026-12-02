@@ -1,8 +1,8 @@
 // Backlinks: notes that link to the active one with a [[wikilink]].
-// Reads every note in the vault once per active-note change; on a 10k vault
-// this is the hot path the threat model flags as "performances never measured".
+// The backend reads only the notes the index says contain the name: reading
+// every note from here took ~90% CPU per note change on a 10k vault.
 import { useEffect, useState } from "react";
-import { readFile, listMarkdownFiles } from "../lib/api";
+import { backlinkPaths, listMarkdownFiles } from "../lib/api";
 
 export interface Backlink {
   name: string;
@@ -24,27 +24,15 @@ export function useBacklinks(
       return;
     }
     let cancelled = false;
-    const target = activeName.toLowerCase();
-    (async () => {
-      const found: Backlink[] = [];
-      for (const [name, path] of mdFiles) {
-        if (path === activePath) continue;
-        try {
-          const content = await readFile(vault ?? "", path);
-          const re = /\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g;
-          let m: RegExpExecArray | null;
-          while ((m = re.exec(content))) {
-            if (m[1].trim().toLowerCase() === target) {
-              found.push({ name, path });
-              break;
-            }
-          }
-        } catch {
-          /* ignore unreadable files */
-        }
-      }
-      if (!cancelled) setBacklinks(found);
-    })();
+    backlinkPaths(vault ?? "", activeName, activePath)
+      .then((paths) => {
+        if (cancelled) return;
+        const linking = new Set(paths);
+        setBacklinks(
+          mdFiles.filter(([, path]) => linking.has(path)).map(([name, path]) => ({ name, path }))
+        );
+      })
+      .catch(() => !cancelled && setBacklinks([]));
     return () => {
       cancelled = true;
     };

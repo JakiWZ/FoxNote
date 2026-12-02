@@ -44,7 +44,7 @@ pub(crate) const TRASH_DUP_SENTINEL: &str = ".foxnote-trash-dup";
 
 // ---- Tipi condivisi ----
 
-/// Voce dell'albero del vault, restituita da `scan::list_dir`.
+/// Voce dell'albero del vault, restituita da `scan::scan_vault`.
 #[derive(Serialize)]
 pub struct FileNode {
     pub name: String,
@@ -180,7 +180,9 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         e.to_string()
-    })
+    })?;
+    index::mark(path);
+    Ok(())
 }
 
 // ---- Controlli sui percorsi ----

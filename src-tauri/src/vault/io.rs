@@ -65,7 +65,9 @@ pub(crate) fn write_file_keyed(path: &str, content: &str, keys: &KeySet) -> Resu
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    write_note(p, content, note_state(p), keys)
+    write_note(p, content, note_state(p), keys)?;
+    crate::watcher::note_own_write(p);
+    Ok(())
 }
 
 #[tauri::command]
@@ -123,6 +125,8 @@ pub(crate) fn rename_path_keyed(
     }
     let was_dir = Path::new(from).is_dir();
     fs::rename(from, to).map_err(|e| e.to_string())?;
+    super::index::mark(Path::new(from));
+    super::index::mark(Path::new(to));
 
     if !was_dir {
         return Ok(RenameResult { path: to.to_string(), unresolved_links: vec![], skipped_locked_notes: 0 });
@@ -227,7 +231,9 @@ pub fn delete_path(root: String, path: String) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
         }
     }
-    fs::rename(p, &dest).map_err(|e| e.to_string())
+    fs::rename(p, &dest).map_err(|e| e.to_string())?;
+    super::index::mark(p);
+    Ok(())
 }
 
 /// Save a pasted/dropped image (base64-encoded bytes) into the vault next to
@@ -285,6 +291,8 @@ pub(crate) fn rename_note_keyed(
         return Err("Esiste già un elemento con questo nome".into());
     }
     fs::rename(from_path, &to_path).map_err(|e| e.to_string())?;
+    super::index::mark(from_path);
+    super::index::mark(&to_path);
 
     // Rewrite links: [[old]], [[old|alias]], [[old#heading]] and the ![[..]] embeds.
     let escaped = regex::escape(&old_stem);
@@ -364,6 +372,8 @@ pub(crate) fn rename_file_keyed(
         return Err("Esiste già un elemento con questo nome".into());
     }
     fs::rename(from_path, &to_path).map_err(|e| e.to_string())?;
+    super::index::mark(from_path);
+    super::index::mark(&to_path);
 
     let esc = regex::escape(&old_full);
     let embed_re = regex::Regex::new(&format!(r"(?i)(!?\[\[){}(\]\]|\|)", esc)).map_err(|e| e.to_string())?;
@@ -420,5 +430,7 @@ pub fn move_path(root: String, from: String, to_dir: String) -> Result<String, S
         return Err("Nella cartella esiste già un elemento con questo nome".into());
     }
     fs::rename(from_path, &dest).map_err(|e| e.to_string())?;
+    super::index::mark(from_path);
+    super::index::mark(&dest);
     Ok(dest.to_string_lossy().to_string())
 }

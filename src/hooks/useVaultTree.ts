@@ -3,13 +3,7 @@
 // "what's in this vault" state is what lets later hooks avoid re-reading it.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import {
-  listDir,
-  listEncryptedNotes,
-  listMarkdownFiles,
-  watchVault,
-  type FileNode,
-} from "../lib/api";
+import { scanVault, watchVault, type FileNode } from "../lib/api";
 
 export function useVaultTree(vault: string | null) {
   const [tree, setTree] = useState<FileNode[]>([]);
@@ -21,9 +15,10 @@ export function useVaultTree(vault: string | null) {
   const watchTimer = useRef<number | undefined>(undefined);
 
   const refresh = useCallback(async (root: string) => {
-    setTree(await listDir(root));
-    setMdFiles(await listMarkdownFiles(root));
-    setEncrypted(new Set(await listEncryptedNotes(root).catch(() => [])));
+    const scan = await scanVault(root);
+    setTree(scan.tree);
+    setMdFiles(scan.notes);
+    setEncrypted(new Set(scan.encrypted));
     setRefreshKey((k) => k + 1);
   }, []);
 

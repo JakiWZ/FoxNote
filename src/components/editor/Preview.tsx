@@ -278,6 +278,9 @@ export default function Preview({
       startOnLoad: false,
       theme: dark ? "dark" : "default",
       securityLevel: "strict",
+      // Mermaid 12 changed the default layout and look: keep existing diagrams as they were.
+      layout: "dagre",
+      look: "classic",
     });
   }, [dark]);
 

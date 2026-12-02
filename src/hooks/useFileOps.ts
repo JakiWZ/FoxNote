@@ -1,7 +1,7 @@
 // File operations: daily note, canvas creation, templates, export, wikilink
 // resolution, task toggling, drag-and-drop moves. Estratto da App.tsx per
 // ridurre la responsabilità del componente radice.
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
   movePath,
@@ -42,23 +42,36 @@ export function useFileOps(deps: FileOpsDeps) {
   const ensureExt = (name: string) =>
     `${name.trim().replace(/\.[^./\\]+$/, "")}.md`;
 
+  // A double click must not create the same daily note twice: the second call waits for the first.
+  const dayInflight = useRef<Map<string, Promise<void>>>(new Map());
+
   // Open (creating if needed) the daily note for a given YYYY-MM-DD.
   const openDay = useCallback(async (date: string) => {
     if (!vault) return;
     const folder = settings.dailyFolder ? `${vault}/${settings.dailyFolder}` : vault;
     const path = `${folder}/${date}.md`;
-    const existing = resolveNotePath(date, activePath);
-    if (!existing) {
-      try {
-        await createFile(path);
-        await writeFile(path, `# ${date}\n\n`);
-        await refreshTree(vault);
-      } catch (e) {
-        notify(`Errore nella creazione della nota giornaliera: ${String(e)}`);
-        return;
+    const running = dayInflight.current.get(path);
+    if (running) return running;
+    const promise = (async () => {
+      const existing = resolveNotePath(date, activePath);
+      if (!existing) {
+        try {
+          await createFile(path);
+          await writeFile(path, `# ${date}\n\n`);
+          await refreshTree(vault);
+        } catch (e) {
+          notify(`Errore nella creazione della nota giornaliera: ${String(e)}`);
+          return;
+        }
       }
+      openFile(existing ?? path);
+    })();
+    dayInflight.current.set(path, promise);
+    try {
+      await promise;
+    } finally {
+      dayInflight.current.delete(path);
     }
-    openFile(existing ?? path);
   }, [vault, settings.dailyFolder, resolveNotePath, activePath, createFile, writeFile, refreshTree, notify, openFile]);
 
   const openDailyNote = useCallback(() =>

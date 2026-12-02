@@ -81,6 +81,7 @@ pub fn restore_trash(root: String, name: String) -> Result<(), String> {
         return Err("Esiste già un elemento con questo nome nel vault".into());
     }
     fs::rename(&src, &dest).map_err(|e| e.to_string())?;
+    super::index::mark(&dest);
     // Clean up an emptied _dupN folder so .trash doesn't accumulate husks.
     // Gated on is_dup_folder, not just "parent != trash": a real user folder
     // must never be auto-deleted just because something restored from it.

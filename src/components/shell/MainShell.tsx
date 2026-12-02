@@ -3,7 +3,8 @@
 // area centrale (CenterView o editor + tabbar), terminale opzionale,
 // sidepanel destro, ActivityBar di deistra. App.tsx passa le props già
 // preparate; MainShell non possiede stato.
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useState } from "react";
+import type { TerminalRequest } from "../terminal/TerminalPanel";
 import ActivityBar from "../panels/ActivityBar";
 import PanelHost, { type PanelHostProps } from "../panels/PanelHost";
 import VaultSwitcher from "../panels/VaultSwitcher";
@@ -33,7 +34,7 @@ function Lazy({ children }: { children: React.ReactNode }) {
 }
 
 type EditorMode = "live" | "source" | "preview" | "split";
-type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban";
+type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
 type GraphMode = "global" | "local";
 
 export interface MainShellProps {
@@ -63,8 +64,9 @@ export interface MainShellProps {
   center: CenterViewKind;
   graph: { nodes: GraphNode[]; links: GraphLink[] };
   graphMode: GraphMode;
+  graphScope: string | null;
   setGraphMode: (m: GraphMode) => void;
-  buildGraph: () => Promise<void>;
+  buildGraph: (folder?: string) => Promise<void>;
   buildLocalGraph: (name: string | undefined) => Promise<void>;
   onFitReady: (fit: () => void) => void;
   onFit: () => void;
@@ -86,6 +88,8 @@ export interface MainShellProps {
   onNavBack: () => void;
   onNavForward: () => void;
   openFile: (path: string) => void | Promise<void>;
+  recent: string[];
+  openDailyNote: () => void;
   mode: EditorMode;
   setMode: (m: EditorMode) => void;
   editorRef: React.RefObject<EditorHandle | null>;
@@ -129,17 +133,23 @@ export default function MainShell(props: MainShellProps) {
     sidebarW, setSidebarW, rightSidebarW, setRightSidebarW,
     dark, toggleTheme, setShowTerminal, setShowTrash, setShowSettings, setShowHelp,
     onHome, vaults, onSwitchVault, onOpenPalette,
-    center, graph, graphMode, setGraphMode, buildGraph, buildLocalGraph,
+    center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas,
     mdFiles, vault,
     tabs, activePath, activeTab, pinned, canGoBack, canGoForward,
     setActivePath, setPinned, closeTab, onNavBack, onNavForward, openFile,
+    recent, openDailyNote,
     mode, setMode, editorRef, toolbarMenu, setToolbarMenu, setCenter,
     openInRightPane, exportNote, saveTab, settings, updateContent, notify,
     knownNotes, resolveNote, openWiki, openPanel, setSearch, toggleTask,
     backlinks, unlinked, rightTab, setRightTab, saveRight, updateRight,
     showTerminal, termH, setTermH, startDrag,
   } = props;
+  const [terminalAt, setTerminalAt] = useState<TerminalRequest | null>(null);
+  const openTerminalAt = (dir: string) => {
+    setTerminalAt((prev) => ({ dir, seq: (prev?.seq ?? 0) + 1 }));
+    setShowTerminal(() => true);
+  };
 
   return (
     <div className="app">
@@ -200,6 +210,7 @@ export default function MainShell(props: MainShellProps) {
               center={center}
               graph={graph}
               graphMode={graphMode}
+              graphScope={graphScope}
               setGraphMode={setGraphMode}
               buildGraph={buildGraph}
               buildLocalGraph={buildLocalGraph}
@@ -212,6 +223,13 @@ export default function MainShell(props: MainShellProps) {
               vault={vault}
               activeTab={activeTab}
               openFile={openFile}
+              recent={recent}
+              openDailyNote={openDailyNote}
+              openTerminal={() => setShowTerminal(() => true)}
+              repoFolders={settings.repoFolders}
+              lifeProps={settings.lifeProps}
+              lifeDays={settings.lifeDays}
+              openTerminalAt={openTerminalAt}
               setCenter={setCenter}
               updateContent={updateContent}
               writeFile={async (p, c) => {
@@ -292,7 +310,7 @@ export default function MainShell(props: MainShellProps) {
                 }
               />
               <div style={{ height: termH, flexShrink: 0 }}>
-                <TerminalPanel cwd={vault} onHide={() => setShowTerminal(() => false)} />
+                <TerminalPanel cwd={vault} openAt={terminalAt} onHide={() => setShowTerminal(() => false)} />
               </div>
             </Lazy>
           )}

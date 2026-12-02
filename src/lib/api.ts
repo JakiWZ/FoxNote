@@ -60,12 +60,33 @@ export const gitPull = (root: string) => invoke<string>("git_pull", { root });
 export const gitPush = (root: string) => invoke<string>("git_push", { root });
 export const gitLog = (root: string, limit = 30) =>
   invoke<GitCommit[]>("git_log", { root, limit });
+export interface GraphCommit {
+  hash: string;
+  parents: string[];
+  refs: string[];
+  author: string;
+  date: string;
+  message: string;
+}
+export interface ChangedFile {
+  status: string;
+  path: string;
+  from: string | null;
+}
+export const gitCommitFiles = (root: string, hash: string, parent: string | null) =>
+  invoke<ChangedFile[]>("git_commit_files", { root, hash, parent });
+export const gitGraph = (root: string, limit = 300, branch: string | null = null) =>
+  invoke<GraphCommit[]>("git_graph", { root, limit, branch });
+export const gitCommitDiff = (root: string, hash: string, parent: string | null, path: string, from: string | null) =>
+  invoke<string>("git_commit_diff", { root, hash, parent, path, from });
+export const gitBranches = (root: string) => invoke<string[]>("git_branches", { root });
 export const gitDiff = (root: string, path: string, staged: boolean) =>
   invoke<string>("git_diff", { root, path, staged });
 export const gitInit = (root: string) => invoke<string>("git_init", { root });
 export const gitSetRemote = (root: string, url: string) =>
   invoke<void>("git_set_remote", { root, url });
-export const listDir = (path: string) => invoke<FileNode[]>("list_dir", { path });
+export const scanVault = (root: string) =>
+  invoke<{ tree: FileNode[]; notes: [string, string][]; encrypted: string[] }>("scan_vault", { root });
 /** `root` serve al backend per rifiutare percorsi fuori dal vault. */
 export const readFile = (root: string, path: string) =>
   invoke<string>("read_file", { root, path });
@@ -102,6 +123,41 @@ export const restoreTrash = (root: string, name: string) =>
 export const deleteTrashItem = (root: string, name: string) =>
   invoke<void>("delete_trash_item", { root, name });
 export const emptyTrash = (root: string) => invoke<void>("empty_trash", { root });
+export const graphLinks = (root: string) =>
+  invoke<[string, string][]>("graph_links", { root });
+export const backlinkPaths = (root: string, name: string, exclude: string) =>
+  invoke<string[]>("backlinks", { root, name, exclude });
+export interface Project {
+  path: string;
+  name: string;
+  status: string | null;
+}
+export const projects = (root: string) => invoke<Project[]>("projects", { root });
+export interface Deadline {
+  path: string;
+  name: string;
+  /** AAAA-MM-GG */
+  date: string;
+}
+export interface LifeData {
+  /** Property → value → number of notes. */
+  counts: Record<string, Record<string, number>>;
+  /** Property → notes with at least one value for it. */
+  notes: Record<string, number>;
+  deadlines: Deadline[];
+}
+export const lifeData = (root: string, props: string[], days: number) =>
+  invoke<LifeData>("life_data", { root, props, days });
+/** Repository key → path of the note whose frontmatter `repo:` points to it. */
+export const repoNotes = (root: string) => invoke<Record<string, string>>("repo_notes", { root });
+export interface CodeNote {
+  path: string;
+  name: string;
+  tagged: boolean;
+  code: boolean;
+}
+export const codeNotes = (root: string) => invoke<CodeNote[]>("code_notes", { root });
+export const openTasks = (root: string) => invoke<SearchHit[]>("open_tasks", { root });
 export const unlinkedMentions = (root: string, name: string, exclude: string) =>
   invoke<SearchHit[]>("unlinked_mentions", { root, name, exclude });
 export const deletePath = (root: string, path: string) =>
@@ -112,8 +168,6 @@ export const searchVault = (root: string, query: string) =>
 export const listMarkdownFiles = (root: string) =>
   invoke<[string, string][]>("list_markdown_files", { root });
 /** I percorsi delle note cifrate: una chiamata per tutto l'albero, non una per riga. */
-export const listEncryptedNotes = (root: string) =>
-  invoke<string[]>("list_encrypted_notes", { root });
 export const collectTags = (root: string) =>
   invoke<[string, number][]>("collect_tags", { root });
 // ---- Database (file .base): righe, colonne tipizzate, viste, modifica delle celle ----
@@ -267,3 +321,45 @@ export const terminalWrite = (id: string, data: string) =>
 export const terminalResize = (id: string, cols: number, rows: number) =>
   invoke<void>("terminal_resize", { id, cols, rows });
 export const terminalClose = (id: string) => invoke<void>("terminal_close", { id });
+
+// ---- Repositories (GitHub/GitLab through gh and glab; local clones) ----
+export interface RemoteRepo {
+  provider: "github" | "gitlab";
+  id: string;
+  name: string;
+  full_name: string;
+  owner: string;
+  url_web: string;
+  url_clone: string;
+  /** Pairs it with a local clone (`LocalRepo.key`). */
+  key: string;
+  description: string | null;
+  language: string | null;
+  private: boolean;
+  archived: boolean;
+  fork: boolean;
+  updated_at: string;
+}
+export interface ProviderRepos {
+  provider: "github" | "gitlab";
+  repos: RemoteRepo[];
+  error: string | null;
+}
+export interface LocalRepo {
+  path: string;
+  key: string | null;
+}
+export const remoteRepos = () => invoke<ProviderRepos[]>("remote_repos");
+export const localRepos = (extra: string[]) => invoke<LocalRepo[]>("local_repos", { extra });
+export interface RepoState {
+  path: string;
+  branch: GitBranch | null;
+  changed: number;
+  error: string | null;
+}
+export const repoStates = (paths: string[]) => invoke<RepoState[]>("repo_states", { paths });
+export const repoFetch = (path: string) => invoke<RepoState>("repo_fetch", { path });
+export const repoPull = (path: string) => invoke<RepoState>("repo_pull", { path });
+/** Clones into `base/name` and returns the new folder. */
+export const gitClone = (url: string, base: string, name: string) =>
+  invoke<string>("git_clone", { url, base, name });

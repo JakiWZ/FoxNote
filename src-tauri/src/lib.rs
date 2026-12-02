@@ -1,6 +1,7 @@
 pub(crate) mod crypto;
 mod fuzz;
 mod git;
+mod repos;
 mod terminal;
 mod vault;
 mod watcher;
@@ -37,9 +38,19 @@ pub fn run() {
             git::git_pull,
             git::git_push,
             git::git_log,
+            git::git_graph,
+            git::git_commit_files,
+            git::git_branches,
+            git::git_commit_diff,
             git::git_diff,
             git::git_init,
             git::git_set_remote,
+            repos::remote_repos,
+            repos::local_repos,
+            repos::git_clone,
+            repos::repo_states,
+            repos::repo_fetch,
+            repos::repo_pull,
             // vault
             vault::allow_vault_assets,
             vault::dir_exists,
@@ -50,7 +61,7 @@ pub fn run() {
             vault::add_base_view,
             vault::save_base_group,
             vault::add_base_option,
-            vault::list_dir,
+            vault::scan_vault,
             vault::read_file,
             vault::write_file,
             vault::create_file,
@@ -65,9 +76,15 @@ pub fn run() {
             vault::delete_trash_item,
             vault::empty_trash,
             vault::unlinked_mentions,
+            vault::backlinks,
+            vault::open_tasks,
+            vault::projects,
+            vault::repo_notes,
+            vault::life_data,
+            vault::code_notes,
+            vault::graph_links,
             vault::search_vault,
             vault::list_markdown_files,
-            vault::list_encrypted_notes,
             vault::collect_tags,
             vault::save_pasted_image,
             // crypto

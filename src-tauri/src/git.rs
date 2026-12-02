@@ -11,29 +11,34 @@ use serde::Serialize;
 /// `Command::new("git")` can miss a Homebrew-only install. Look in the usual
 /// places first, then fall back to whatever PATH we do have.
 fn git_binary() -> Option<PathBuf> {
-    let candidates = [
-        "/opt/homebrew/bin/git", // Apple Silicon Homebrew
-        "/usr/local/bin/git",    // Intel Homebrew
-        "/usr/bin/git",          // macOS / most Linux
-        "/bin/git",
+    tool_binary("git")
+}
+
+/// Finds a command-line tool (`git`, `gh`, `glab`) the same way for all of them.
+pub(crate) fn tool_binary(name: &str) -> Option<PathBuf> {
+    let dirs = [
+        "/opt/homebrew/bin", // Apple Silicon Homebrew
+        "/usr/local/bin",    // Intel Homebrew
+        "/usr/bin",          // macOS / most Linux
+        "/bin",
     ];
-    for c in candidates {
-        let p = PathBuf::from(c);
+    for dir in dirs {
+        let p = PathBuf::from(dir).join(name);
         if p.is_file() {
             return Some(p);
         }
     }
     // Last resort: let the OS resolve it from whatever PATH exists.
-    Command::new("git")
+    Command::new(name)
         .arg("--version")
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .map(|_| PathBuf::from("git"))
+        .map(|_| PathBuf::from(name))
 }
 
 /// Run a git subcommand inside `root`, returning stdout on success.
-fn run(root: &str, args: &[&str]) -> Result<String, String> {
+pub(crate) fn run(root: &str, args: &[&str]) -> Result<String, String> {
     let bin = git_binary().ok_or_else(|| {
         "git non trovato. Installalo (per esempio con `brew install git`) e riapri FoxNote."
             .to_string()
@@ -41,6 +46,8 @@ fn run(root: &str, args: &[&str]) -> Result<String, String> {
     let out = Command::new(bin)
         .args(args)
         .current_dir(root)
+        // A GUI app has no terminal to answer a login prompt: fail instead of hanging.
+        .env("GIT_TERMINAL_PROMPT", "0")
         .output()
         .map_err(|e| format!("Impossibile eseguire git: {e}"))?;
     if out.status.success() {
@@ -262,6 +269,136 @@ pub fn git_log(root: String, limit: u32) -> Result<Vec<GitCommit>, String> {
     Ok(parse_log(&raw))
 }
 
+#[derive(Serialize, Debug, PartialEq)]
+pub struct GraphCommit {
+    pub hash: String,
+    pub parents: Vec<String>,
+    /// Branch and tag names pointing here (`HEAD -> main` becomes `main`).
+    pub refs: Vec<String>,
+    pub author: String,
+    pub date: String,
+    pub message: String,
+}
+
+pub(crate) fn parse_graph(raw: &str) -> Vec<GraphCommit> {
+    raw.split('\u{1e}')
+        .filter_map(|record| {
+            let f: Vec<&str> = record.trim_start_matches('\n').split('\u{1f}').collect();
+            let [hash, parents, refs, author, date, message] = f[..] else { return None };
+            Some(GraphCommit {
+                hash: hash.to_string(),
+                parents: parents.split_whitespace().map(str::to_string).collect(),
+                refs: refs
+                    .split(", ")
+                    .map(|r| r.trim_start_matches("HEAD -> "))
+                    .filter(|r| !r.is_empty() && *r != "HEAD")
+                    .map(str::to_string)
+                    .collect(),
+                author: author.to_string(),
+                date: date.to_string(),
+                message: message.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// Commits of every branch, or of one, children before parents, as `git log --graph` orders them.
+#[tauri::command(async)]
+pub fn git_graph(root: String, limit: u32, branch: Option<String>) -> Result<Vec<GraphCommit>, String> {
+    let n = format!("-{limit}");
+    let fmt = "--pretty=format:%h\u{1f}%p\u{1f}%D\u{1f}%an\u{1f}%as\u{1f}%s\u{1e}";
+    let mut args = vec!["log", "--topo-order", &n, fmt];
+    match branch.as_deref() {
+        // `--end-of-options`: a branch name is never read as an option.
+        Some(b) => args.extend(["--end-of-options", b]),
+        None => args.extend(["--all", "--exclude=refs/stash"]),
+    }
+    Ok(parse_graph(&run(&root, &args)?))
+}
+
+/// Local and remote branches, without the `origin/HEAD` alias.
+pub(crate) fn parse_branches(raw: &str) -> Vec<String> {
+    raw.lines()
+        .filter_map(|l| l.split_once('\u{1f}'))
+        .filter(|(full, _)| !full.ends_with("/HEAD"))
+        .map(|(_, short)| short.to_string())
+        .collect()
+}
+
+#[tauri::command(async)]
+pub fn git_branches(root: String) -> Result<Vec<String>, String> {
+    let raw = run(&root, &["for-each-ref", "--format=%(refname)\u{1f}%(refname:short)", "refs/heads", "refs/remotes"])?;
+    Ok(parse_branches(&raw))
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct ChangedFile {
+    /// `A`, `M`, `D`, `R` (renamed) or `C` (copied), as git prints it without the score.
+    pub status: String,
+    pub path: String,
+    /// Old path of a rename or copy.
+    pub from: Option<String>,
+}
+
+/// `git diff --name-status -z` output: `M\0path\0`, and `R100\0old\0new\0` for renames.
+pub(crate) fn parse_name_status(raw: &str) -> Vec<ChangedFile> {
+    let mut parts = raw.split('\0').filter(|p| !p.is_empty());
+    let mut out = Vec::new();
+    while let Some(code) = parts.next() {
+        let status: String = code.chars().take(1).collect();
+        let Some(first) = parts.next() else { break };
+        if status == "R" || status == "C" {
+            let Some(to) = parts.next() else { break };
+            out.push(ChangedFile { status, path: to.into(), from: Some(first.into()) });
+        } else {
+            out.push(ChangedFile { status, path: first.into(), from: None });
+        }
+    }
+    out
+}
+
+fn is_hash(s: &str) -> bool {
+    (4..=64).contains(&s.len()) && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Files a commit changed against its first parent, like IntelliJ's log; a root commit against nothing.
+#[tauri::command(async)]
+pub fn git_commit_files(root: String, hash: String, parent: Option<String>) -> Result<Vec<ChangedFile>, String> {
+    // Only hex hashes reach git: nothing that could be read as an option.
+    if !is_hash(&hash) || parent.as_deref().is_some_and(|p| !is_hash(p)) {
+        return Err("Commit non valido".into());
+    }
+    let raw = match &parent {
+        Some(p) => run(&root, &["diff", "--name-status", "-M", "-z", p, &hash])?,
+        None => run(&root, &["diff-tree", "--root", "-r", "--no-commit-id", "--name-status", "-M", "-z", &hash])?,
+    };
+    Ok(parse_name_status(&raw))
+}
+
+/// Diff of one file in a commit; `from` is the old path of a rename.
+#[tauri::command(async)]
+pub fn git_commit_diff(
+    root: String,
+    hash: String,
+    parent: Option<String>,
+    path: String,
+    from: Option<String>,
+) -> Result<String, String> {
+    if !is_hash(&hash) || parent.as_deref().is_some_and(|p| !is_hash(p)) {
+        return Err("Commit non valido".into());
+    }
+    // Paths go after `--`, so git never reads them as options.
+    let mut args = match &parent {
+        Some(p) => vec!["diff", "-M", p.as_str(), hash.as_str(), "--"],
+        None => vec!["show", "--format=", hash.as_str(), "--"],
+    };
+    if let Some(old) = &from {
+        args.push(old);
+    }
+    args.push(&path);
+    run(&root, &args)
+}
+
 #[tauri::command]
 pub fn git_diff(root: String, path: String, staged: bool) -> Result<String, String> {
     let mut args = vec!["diff"];
@@ -294,6 +431,84 @@ pub fn git_set_remote(root: String, url: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_changed_files_with_renames() {
+        let raw = "M\0src/a b.rs\0R087\0old.rs\0new 🦊.rs\0A\0x\0D\0y\0";
+        let f = parse_name_status(raw);
+        assert_eq!(f.len(), 4);
+        assert_eq!(f[0], ChangedFile { status: "M".into(), path: "src/a b.rs".into(), from: None });
+        assert_eq!(f[1], ChangedFile { status: "R".into(), path: "new 🦊.rs".into(), from: Some("old.rs".into()) });
+        assert_eq!((f[2].status.as_str(), f[3].status.as_str()), ("A", "D"));
+        assert!(parse_name_status("").is_empty());
+        assert!(parse_name_status("R100\0only-old\0").is_empty());
+    }
+
+    #[test]
+    fn lists_branches_without_the_remote_head() {
+        let raw = "refs/heads/main\u{1f}main\nrefs/remotes/origin/HEAD\u{1f}origin\nrefs/remotes/origin/feat 🦊\u{1f}origin/feat 🦊\n";
+        assert_eq!(parse_branches(raw), ["main", "origin/feat 🦊"]);
+        assert!(parse_branches("").is_empty());
+    }
+
+    #[test]
+    fn graph_of_one_branch_reads_a_dash_name_as_a_ref() {
+        // A name like an option must fail as an unknown ref, never run as `--output=…`.
+        let dir = std::env::temp_dir().join(format!("foxnote_graph_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().to_string();
+        run(&root, &["init", "-q"]).unwrap();
+        let out = dir.join("leak.txt");
+        let evil = format!("--output={}", out.display());
+        assert!(git_graph(root.clone(), 10, Some(evil)).is_err());
+        assert!(!out.exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn commit_diff_of_a_root_commit_and_a_rename() {
+        let dir = std::env::temp_dir().join(format!("foxnote_cdiff_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().to_string();
+        let git = |a: &[&str]| run(&root, a).unwrap();
+        git(&["init", "-q"]);
+        std::fs::write(dir.join("a 🦊.txt"), "uno\ndue\ntre\nquattro\n").unwrap();
+        git(&["add", "."]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first"]);
+        let first = git(&["rev-parse", "HEAD"]).trim().to_string();
+        let d = git_commit_diff(root.clone(), first.clone(), None, "a 🦊.txt".into(), None).unwrap();
+        assert!(d.contains("+uno"));
+        git(&["mv", "a 🦊.txt", "b.txt"]);
+        std::fs::write(dir.join("b.txt"), "uno\ndue\ntre\ncinque\n").unwrap();
+        git(&["add", "."]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "second"]);
+        let second = git(&["rev-parse", "HEAD"]).trim().to_string();
+        let d = git_commit_diff(root.clone(), second, Some(first), "b.txt".into(), Some("a 🦊.txt".into())).unwrap();
+        assert!(d.contains("-quattro") && d.contains("+cinque"), "{d}");
+        assert!(git_commit_diff(root, "--output=x".into(), None, "b.txt".into(), None).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn refuses_anything_but_a_hash() {
+        assert!(git_commit_files(".".into(), "--output=/tmp/x".into(), None).is_err());
+        assert!(git_commit_files(".".into(), "abc1234".into(), Some("HEAD~1".into())).is_err());
+        assert!(is_hash("2202522") && !is_hash("abc") && !is_hash("zzzzzzz"));
+    }
+
+    #[test]
+    fn parses_graph_records_with_parents_and_refs() {
+        let raw = "a1\u{1f}b2 c3\u{1f}HEAD -> main, origin/main, tag: v1\u{1f}Jaki 🦊\u{1f}2026-12-01\u{1f}Merge | feat\u{1e}\n\
+                   c3\u{1f}\u{1f}\u{1f}Jaki\u{1f}2026-11-30\u{1f}\u{1e}\nbroken\u{1e}";
+        let g = parse_graph(raw);
+        assert_eq!(g.len(), 2);
+        assert_eq!(g[0].parents, ["b2", "c3"]);
+        assert_eq!(g[0].refs, ["main", "origin/main", "tag: v1"]);
+        assert_eq!(g[0].message, "Merge | feat");
+        assert!(g[1].parents.is_empty() && g[1].refs.is_empty() && g[1].message.is_empty());
+        assert!(parse_graph("").is_empty());
+        assert!(parse_graph("x\u{1f}\u{1f}HEAD\u{1f}a\u{1f}d\u{1f}m\u{1e}")[0].refs.is_empty());
+    }
 
     #[test]
     fn parses_paths_containing_spaces() {

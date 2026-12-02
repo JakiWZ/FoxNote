@@ -59,8 +59,13 @@ describe("FoxNote — cifratura, giro completo sull'app vera", () => {
     await $("//button[text()='Annulla']").click();
 
     const riga = await $("//div[contains(@class,'tree-row')]//span[text()='segreta']");
-    await riga.click({ button: "right" });
-    await $("//div[contains(text(),'Cifra / decifra')]").click();
+    // WebKitWebDriver on Linux turns a right click into a plain click, which opens
+    // the note: fire the event the app listens to, so its real menu still opens.
+    await browser.execute((el) => {
+      const r = el.getBoundingClientRect();
+      el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 }));
+    }, riga);
+    await $("//div[contains(@class,'tree-row')][contains(., 'Cifra / decifra')]").click();
     await $("//button[text()='Conferma']").click();
     await browser.pause(1000);
 

@@ -7,10 +7,12 @@ const GraphView = lazy(() => import("./GraphView"));
 const Canvas = lazy(() => import("./Canvas"));
 const Bases = lazy(() => import("./Bases"));
 const Kanban = lazy(() => import("./Kanban"));
+const Dashboard = lazy(() => import("./Dashboard"));
+const Repos = lazy(() => import("./Repos"));
 import type { GraphNode, GraphLink } from "./GraphView";
 import type { CanvasData } from "./Canvas";
 
-type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban";
+type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
 type GraphMode = "global" | "local";
 
 interface Props {
@@ -18,8 +20,10 @@ interface Props {
   // Graph
   graph: { nodes: GraphNode[]; links: GraphLink[] };
   graphMode: GraphMode;
+  /** Folder shown by the global graph (grouped above 2000 notes). */
+  graphScope: string | null;
   setGraphMode: (m: GraphMode) => void;
-  buildGraph: () => Promise<void>;
+  buildGraph: (folder?: string) => Promise<void>;
   buildLocalGraph: (centerName: string | undefined) => Promise<void>;
   onFitReady: (fit: () => void) => void;
   onFit: () => void;
@@ -32,6 +36,13 @@ interface Props {
   vault: string;
   activeTab: { path: string; name: string; content: string } | null;
   openFile: (path: string) => void | Promise<void>;
+  recent: string[];
+  openDailyNote: () => void;
+  openTerminal: () => void;
+  repoFolders: string[];
+  lifeProps: string[];
+  lifeDays: number;
+  openTerminalAt: (dir: string) => void;
   setCenter: (v: CenterViewKind) => void;
   updateContent: (path: string, content: string) => void;
   writeFile: (path: string, content: string) => Promise<void>;
@@ -49,9 +60,9 @@ function Lazy({ children }: { children: React.ReactNode }) {
 
 export default function CenterView(props: Props) {
   const {
-    center, graph, graphMode, setGraphMode, buildGraph, buildLocalGraph,
+    center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas, mdFiles, vault,
-    activeTab, openFile, setCenter, updateContent, writeFile, notify,
+    activeTab, openFile, recent, openDailyNote, openTerminal, repoFolders, lifeProps, lifeDays, openTerminalAt, setCenter, updateContent, writeFile, notify,
     dark,
   } = props;
 
@@ -70,6 +81,7 @@ export default function CenterView(props: Props) {
               links={graph.links}
               dark={dark}
               onOpen={openFile}
+              onEnter={(folder) => void buildGraph(folder)}
               onFitReady={onFitReady}
             >
               <div className="graph-toggle">
@@ -77,7 +89,7 @@ export default function CenterView(props: Props) {
                   className={graphMode === "global" ? "active" : ""}
                   onClick={() => {
                     setGraphMode("global");
-                    void buildGraph();
+                    void buildGraph(vault);
                   }}
                 >
                   Globale
@@ -91,6 +103,14 @@ export default function CenterView(props: Props) {
                 >
                   Locale
                 </button>
+                {graphMode === "global" && graphScope && graphScope !== vault && (
+                  <button
+                    title="Torna alla cartella sopra"
+                    onClick={() => void buildGraph(graphScope.slice(0, graphScope.lastIndexOf("/")))}
+                  >
+                    ← Su
+                  </button>
+                )}
                 <button title="Adatta il grafo alla vista" onClick={onFit}>
                   Adatta
                 </button>
@@ -176,6 +196,40 @@ export default function CenterView(props: Props) {
                   .catch((e) => notify(`Errore nel salvataggio: ${String(e)}`));
               }}
             />
+          </div>
+        </>
+      </Lazy>
+    );
+  }
+
+  if (center === "dashboard") {
+    return (
+      <Lazy>
+        <>
+          <div className="tabbar">
+            <div className="tab active">
+              <Icon name="list" size={14} /> Dashboard
+            </div>
+          </div>
+          <div className="editor-host">
+            <Dashboard vault={vault} mdFiles={mdFiles} recent={recent} openFile={openFile} openDailyNote={openDailyNote} openTerminal={openTerminal} repoFolders={repoFolders} openRepos={() => setCenter("repos")} lifeProps={lifeProps} lifeDays={lifeDays} />
+          </div>
+        </>
+      </Lazy>
+    );
+  }
+
+  if (center === "repos") {
+    return (
+      <Lazy>
+        <>
+          <div className="tabbar">
+            <div className="tab active">
+              <Icon name="list" size={14} /> Repository
+            </div>
+          </div>
+          <div className="editor-host">
+            <Repos vault={vault} repoFolders={repoFolders} openTerminalAt={openTerminalAt} openFile={openFile} />
           </div>
         </>
       </Lazy>

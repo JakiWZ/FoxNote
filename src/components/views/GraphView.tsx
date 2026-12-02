@@ -14,6 +14,8 @@ export interface GraphNode extends SimulationNodeDatum {
   id: string; // note name (lower-case key)
   label: string;
   path: string;
+  /** Set on folder nodes of a grouped graph: how many notes it holds. */
+  count?: number;
 }
 export interface GraphLink {
   source: string | GraphNode;
@@ -25,6 +27,8 @@ interface Props {
   links: GraphLink[];
   dark: boolean;
   onOpen: (path: string) => void;
+  /** Click on a folder node of a grouped graph. */
+  onEnter?: (folder: string) => void;
   /** Called with a "fit all nodes in view" handler, so the parent can wire a button. */
   onFitReady?: (fit: () => void) => void;
   /** Overlay controls, positioned against the graph host. */
@@ -36,6 +40,8 @@ const MAX_ZOOM = 5;
 /** Pointer travel (screen px) beyond which a mousedown counts as a drag, not a click. */
 const CLICK_SLOP = 4;
 
+const BIG_GRAPH = 2000;
+
 // Canvas force-directed graph of note ↔ [[wikilink]] relationships.
 // Supports wheel zoom, background pan and node dragging, like Obsidian's graph.
 export default function GraphView({
@@ -43,6 +49,7 @@ export default function GraphView({
   links,
   dark,
   onOpen,
+  onEnter,
   onFitReady,
   children,
 }: Props) {
@@ -82,6 +89,10 @@ export default function GraphView({
       // Weak pull toward the origin so orphan nodes don't drift away forever.
       .force("x", forceX(0).strength(0.02))
       .force("y", forceY(0).strength(0.02));
+    // d3 settles in ~300 ticks; on a big vault that was ~9 s of full CPU.
+    // Above BIG_GRAPH nodes it settles in ~100 (a slightly rougher layout).
+    const big = nodes.length > BIG_GRAPH;
+    if (big) sim.alphaDecay(1 - Math.pow(sim.alphaMin(), 1 / 100));
 
     const accent = "#e07b39";
     const nodeColor = dark ? "#9cb4d8" : "#3a6db0";
@@ -130,7 +141,7 @@ export default function GraphView({
         ctx.arc(n.x!, n.y!, r, 0, Math.PI * 2);
         ctx.fillStyle = n === hover ? accent : nodeColor;
         ctx.fill();
-        if (n === hover || nodes.length < 60) {
+        if (n === hover || nodes.length < 60 || n.count !== undefined) {
           ctx.fillStyle = textColor;
           ctx.font = `${11 / k}px -apple-system, sans-serif`;
           ctx.fillText(n.label, n.x! + r + 3 / k, n.y! + 3 / k);
@@ -180,7 +191,7 @@ export default function GraphView({
 
     // Pre-warm the layout so the opening view already frames every node,
     // orphans included, instead of showing them fly in from a corner.
-    sim.tick(150);
+    sim.tick(big ? 50 : 150);
     fitToView();
 
     sim.on("tick", draw);
@@ -275,7 +286,10 @@ export default function GraphView({
         dragNode.fx = null;
         dragNode.fy = null;
         // A press without meaningful movement is a click: open the note.
-        if (!moved) onOpen(dragNode.path);
+        if (!moved) {
+          if (dragNode.count !== undefined) onEnter?.(dragNode.path);
+          else onOpen(dragNode.path);
+        }
         dragNode = null;
       } else if (panning) {
         panning = false;

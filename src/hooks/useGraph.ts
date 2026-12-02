@@ -1,8 +1,9 @@
 // Graph view: builds the node/link set for the force-directed canvas.
 // Two modes: global (the whole vault) and local (the active note + its
 // direct neighbours, in or out).
-import { useCallback, useState } from "react";
-import { listMarkdownFiles, readFile } from "../lib/api";
+import { useCallback, useRef, useState } from "react";
+import { graphLinks, listMarkdownFiles } from "../lib/api";
+import { groupGraph } from "../lib/graphGroups";
 import type { GraphNode, GraphLink } from "../components/views/GraphView";
 
 export type GraphMode = "global" | "local";
@@ -12,33 +13,24 @@ export function useGraph(vault: string | null) {
     { nodes: [], links: [] }
   );
 
-  const buildGlobal = useCallback(async () => {
-    if (!vault) return;
-    const files = await listMarkdownFiles(vault);
-    const nameToId = new Map<string, string>();
-    const nodes: GraphNode[] = files.map(([name, path]) => {
-      const id = name.toLowerCase();
-      nameToId.set(id, id);
-      return { id, label: name, path };
-    });
-    const nodeSet = new Set(nodes.map((n) => n.id));
-    const links: GraphLink[] = [];
-    for (const [, path] of files) {
-      const content = await readFile(vault, path);
-      const from = path.split("/").pop()!.replace(/\.md$/, "").toLowerCase();
-      const re = /\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g;
-      let m: RegExpExecArray | null;
-      const seen = new Set<string>();
-      while ((m = re.exec(content))) {
-        const to = m[1].trim().toLowerCase();
-        if (nodeSet.has(to) && to !== from && !seen.has(to)) {
-          seen.add(to);
-          links.push({ source: from, target: to });
-        }
-      }
-    }
-    setGraph({ nodes, links });
-  }, [vault]);
+  // The folder the global graph shows; big vaults are grouped by folder
+  // (see groupGraph). Null means the vault root.
+  const [scope, setScope] = useState<string | null>(null);
+  const scopeRef = useRef<string | null>(null);
+
+  /** Builds the global graph of `folder`, or of the current folder. */
+  const buildGlobal = useCallback(
+    async (folder?: string) => {
+      if (!vault) return;
+      const inVault = (p: string | null) => (p && p.startsWith(vault + "/") ? p : vault);
+      const target = inVault(folder ?? scopeRef.current);
+      scopeRef.current = target;
+      setScope(target);
+      const [files, pairs] = await Promise.all([listMarkdownFiles(vault), graphLinks(vault)]);
+      setGraph(groupGraph(files, pairs, vault, target));
+    },
+    [vault]
+  );
 
   const buildLocal = useCallback(
     async (centerName: string | undefined) => {
@@ -46,24 +38,16 @@ export function useGraph(vault: string | null) {
         setGraph({ nodes: [], links: [] });
         return;
       }
-      const files = await listMarkdownFiles(vault);
+      const [files, pairs] = await Promise.all([listMarkdownFiles(vault), graphLinks(vault)]);
       const center = centerName.toLowerCase();
       const idToPath = new Map(files.map(([n, p]) => [n.toLowerCase(), p]));
       const nodeSet = new Set<string>([center]);
       const links: GraphLink[] = [];
-      for (const [, path] of files) {
-        const content = await readFile(vault, path);
-        const from = path.split("/").pop()!.replace(/\.md$/, "").toLowerCase();
-        const re = /\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]/g;
-        let m: RegExpExecArray | null;
-        while ((m = re.exec(content))) {
-          const to = m[1].trim().toLowerCase();
-          if (!idToPath.has(to)) continue;
-          if (from === center || to === center) {
-            nodeSet.add(from);
-            nodeSet.add(to);
-            links.push({ source: from, target: to });
-          }
+      for (const [source, target] of pairs) {
+        if (source === center || target === center) {
+          nodeSet.add(source);
+          nodeSet.add(target);
+          links.push({ source, target });
         }
       }
       const nodes: GraphNode[] = [...nodeSet].map((id) => ({
@@ -71,10 +55,10 @@ export function useGraph(vault: string | null) {
         label: id,
         path: idToPath.get(id) || "",
       }));
-      setGraph({ nodes, links: links.filter((l) => l.source !== l.target) });
+      setGraph({ nodes, links });
     },
     [vault]
   );
 
-  return { graph, buildGlobal, buildLocal };
+  return { graph, scope, buildGlobal, buildLocal };
 }

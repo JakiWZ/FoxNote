@@ -383,7 +383,7 @@ fn the_temporary_file_is_hidden_so_the_vault_ignores_it() {
     fs::write(dir.join("vera.md"), "nota vera con girasole").unwrap();
     let root = dir.to_string_lossy().to_string();
 
-    let albero = list_dir(root.clone()).unwrap();
+    let albero = scan_vault(root.clone()).unwrap().tree;
     assert_eq!(albero.len(), 1, "il temporaneo compare nell'albero");
     assert_eq!(albero[0].name, "vera.md");
     assert_eq!(
@@ -537,7 +537,7 @@ fn the_error_messages_are_in_italian() {
     let e = create_file(root.clone(), file.to_string_lossy().into()).unwrap_err();
     assert!(e.contains("Esiste già"), "messaggio non tradotto: {e}");
 
-    let e = list_dir(file.to_string_lossy().into())
+    let e = scan_vault(file.to_string_lossy().into())
         .err()
         .expect("una nota non è una cartella");
     assert!(e.contains("Non è una cartella"), "messaggio non tradotto: {e}");
@@ -868,7 +868,7 @@ fn the_index_never_stores_encrypted_notes_and_ignores_itself() {
     assert_eq!(indexed_tag_rows(&dir, "segreta.md"), 0, "i tag cifrati sono nell'indice");
     // La cartella dell'indice non compare nell'albero né nelle ricerche, e si
     // ignora da sola per git.
-    assert!(list_dir(root.clone()).unwrap().iter().all(|n| n.name != ".foxnote"));
+    assert!(scan_vault(root.clone()).unwrap().tree.iter().all(|n| n.name != ".foxnote"));
     assert_eq!(fs::read_to_string(dir.join(".foxnote/.gitignore")).unwrap(), "*\n");
 }
 
@@ -1616,4 +1616,267 @@ fn every_group_by_foxnote_writes_has_a_direction_because_obsidian_refuses_files_
         }
     }
     let _ = root;
+}
+
+#[test]
+fn backlinks_finds_only_real_wikilinks_to_the_name() {
+    let root = tempdir("backlinks");
+    let note = |name: &str, text: &str| {
+        let p = root.join(format!("{name}.md"));
+        fs::write(&p, text).unwrap();
+        p.to_string_lossy().to_string()
+    };
+    let target = note("Fox", "the note itself links [[Fox]]");
+    let plain = note("plain", "see [[Fox]] here");
+    let alias = note("alias", "see [[fox|the animal]]");
+    let spaced = note("spaced", "see [[ FOX ]]");
+    note("mention", "a Fox without brackets");
+    note("longer", "see [[Fox hunt]]");
+    note("other", "see [[Wolf]]");
+    let keys = crate::crypto::KeySet::new();
+    let mut found = backlinks_keyed(root.to_str().unwrap(), "Fox", &target, &keys).unwrap();
+    found.sort();
+    let mut expected = vec![plain, alias, spaced];
+    expected.sort();
+    assert_eq!(found, expected);
+    assert!(
+        backlinks_keyed(root.to_str().unwrap(), "Nobody", &target, &keys)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn backlinks_handles_short_and_unicode_names_and_an_empty_vault() {
+    let root = tempdir("backlinks_short");
+    let keys = crate::crypto::KeySet::new();
+    assert!(backlinks_keyed(root.to_str().unwrap(), "Ox", "", &keys)
+        .unwrap()
+        .is_empty());
+    let ox = root.join("a.md");
+    fs::write(&ox, "[[ox]] and [[Volpe 🦊]]").unwrap();
+    let ox = ox.to_string_lossy().to_string();
+    // Two letters: the trigram index cannot filter, every note is read.
+    assert_eq!(
+        backlinks_keyed(root.to_str().unwrap(), "Ox", "", &keys).unwrap(),
+        vec![ox.clone()]
+    );
+    assert_eq!(
+        backlinks_keyed(root.to_str().unwrap(), "volpe 🦊", "", &keys).unwrap(),
+        vec![ox]
+    );
+}
+
+#[test]
+fn backlinks_count_links_to_a_heading() {
+    let root = tempdir("backlinks_heading");
+    let a = root.join("a.md");
+    let b = root.join("b.md");
+    fs::write(&a, "see [[Fox#Habitat]]").unwrap();
+    fs::write(&b, "see [[Fox#Habitat|where it lives]]").unwrap();
+    let keys = crate::crypto::KeySet::new();
+    let mut found = backlinks_keyed(root.to_str().unwrap(), "Fox", "", &keys).unwrap();
+    found.sort();
+    let expected = vec![a.to_string_lossy().to_string(), b.to_string_lossy().to_string()];
+    assert_eq!(found, expected, "heading links are links to the note");
+}
+
+#[test]
+fn graph_links_lists_each_link_between_existing_notes_once() {
+    let root = tempdir("graph_links");
+    fs::write(root.join("A.md"), "[[b]] [[B#Top]] [[b|again]] [[a]] [[Missing]]").unwrap();
+    fs::create_dir_all(root.join("sub")).unwrap();
+    fs::write(root.join("sub/B.md"), "[[ A ]] and [[Volpe 🦊|fox]]").unwrap();
+    fs::write(root.join("Volpe 🦊.md"), "no links").unwrap();
+    let keys = crate::crypto::KeySet::new();
+    let links = graph_links_keyed(root.to_str().unwrap(), &keys);
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(links, vec![pair("a", "b"), pair("b", "a"), pair("b", "volpe 🦊")]);
+    let empty = tempdir("graph_links_empty");
+    assert!(graph_links_keyed(empty.to_str().unwrap(), &keys).is_empty());
+}
+
+#[test]
+fn a_watched_index_checks_only_what_changed() {
+    let root = tempdir("dirty_index");
+    let r = root.to_str().unwrap();
+    let found = |word: &str| {
+        let mut v: Vec<String> = index::candidates(r, word, false)
+            .into_iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+            .collect();
+        v.sort();
+        v
+    };
+    fs::write(root.join("a.md"), "quokka one").unwrap();
+    index::watch(r);
+    assert_eq!(found("quokka"), ["a.md"], "the first query checks everything");
+
+    fs::write(root.join("b.md"), "quokka two").unwrap();
+    assert_eq!(found("quokka"), ["a.md"], "an unmarked change is not looked for");
+    index::mark(&root.join("b.md"));
+    assert_eq!(found("quokka"), ["a.md", "b.md"]);
+
+    let keys = crate::crypto::KeySet::new();
+    write_file_keyed(root.join("Volpe 🦊.md").to_str().unwrap(), "quokka three", &keys).unwrap();
+    assert_eq!(found("quokka"), ["Volpe 🦊.md", "a.md", "b.md"], "the app's own save");
+
+    fs::remove_file(root.join("a.md")).unwrap();
+    index::mark(&root.join("a.md"));
+    assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md"], "a deleted note");
+
+    fs::create_dir_all(root.join("sub/deep")).unwrap();
+    fs::write(root.join("sub/deep/c.md"), "quokka four").unwrap();
+    index::mark(&root.join("sub"));
+    assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md", "c.md"], "a new folder");
+    fs::remove_dir_all(root.join("sub")).unwrap();
+    index::mark(&root.join("sub"));
+    assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md"], "a deleted folder");
+
+    fs::write(root.join("d.md"), "quokka five").unwrap();
+    index::mark_event(r, Some(&[PathBuf::from("/elsewhere/d.md")]));
+    assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md", "d.md"], "an event it cannot place");
+    fs::write(root.join("e.md"), "quokka six").unwrap();
+    index::mark_event(r, None);
+    assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md", "d.md", "e.md"], "a watcher that lost track");
+}
+
+#[test]
+fn one_scan_gives_the_same_notes_and_locks_as_the_separate_walks() {
+    let dir = tempdir("scan_vault");
+    let outside = tempdir("scan_vault_outside");
+    fs::create_dir_all(dir.join("Cartella 🦊/sotto")).unwrap();
+    fs::create_dir_all(dir.join(".nascosta")).unwrap();
+    fs::write(dir.join("a.md"), "x").unwrap();
+    fs::write(dir.join("Cartella 🦊/sotto/b.md"), "x").unwrap();
+    fs::write(dir.join(".nascosta/c.md"), "x").unwrap();
+    fs::write(dir.join("immagine.png"), b"\x89PNG").unwrap();
+    write_encrypted(&dir.join("Cartella 🦊/segreta.md"), "contenuto");
+    fs::write(outside.join("fuori.md"), "x").unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("collegata")).unwrap();
+    let root: String = dir.to_string_lossy().into();
+
+    let scan = scan_vault(root.clone()).unwrap();
+    let mut notes = scan.notes.clone();
+    notes.sort();
+    let mut walked = list_markdown_files(root.clone()).unwrap();
+    walked.sort();
+    assert_eq!(notes, walked);
+    assert_eq!(notes.len(), 3, "{notes:?}");
+    assert!(scan.tree.iter().any(|n| n.name == "collegata" && n.is_dir), "a linked folder shows");
+    assert_eq!(scan.tree[0].name, "Cartella 🦊", "folders first");
+    assert_eq!(scan.encrypted, list_encrypted_notes(root.clone()).unwrap());
+    assert_eq!(scan.encrypted.len(), 1);
+    assert!(scan_vault(dir.join("a.md").to_string_lossy().into()).is_err());
+}
+
+#[test]
+fn open_tasks_lists_only_unchecked_tasks_with_their_line() {
+    let root = tempdir("open_tasks");
+    let keys = crate::crypto::KeySet::new();
+    assert!(open_tasks_keyed(root.to_str().unwrap(), &keys).unwrap().is_empty(), "empty vault");
+    let a = root.join("Spesa 🦊.md");
+    fs::write(&a, "# Lista\n- [ ] latte\n- [x] pane\n  * [ ]   uova  \n+ [ ] \n- [ ]\ntext - [ ] not a task\n").unwrap();
+    fs::write(root.join("b.md"), "nothing to do").unwrap();
+    let hits = open_tasks_keyed(root.to_str().unwrap(), &keys).unwrap();
+    let got: Vec<_> = hits.iter().map(|h| (h.name.as_str(), h.line, h.text.as_str())).collect();
+    assert_eq!(got, vec![("Spesa 🦊", 2, "latte"), ("Spesa 🦊", 4, "uova")]);
+    assert_eq!(hits[0].path, a.to_string_lossy());
+}
+
+#[test]
+fn projects_are_notes_typed_as_project_with_their_status() {
+    let root = tempdir("projects");
+    let r = root.to_str().unwrap();
+    assert!(projects(r.into()).unwrap().is_empty(), "empty vault");
+    fs::write(root.join("Casa 🏠.md"), "---\ntype: progetto\nstatus: attivo\n---\nbody").unwrap();
+    fs::write(root.join("App.md"), "---\ntype: Project\n---\n").unwrap();
+    fs::write(root.join("Idea.md"), "---\ntype: idea\nstatus: attivo\n---\n").unwrap();
+    fs::write(root.join("Plain.md"), "type: progetto, but not in frontmatter").unwrap();
+    let got = projects(r.into()).unwrap();
+    let path = |n: &str| root.join(n).to_string_lossy().to_string();
+    assert_eq!(
+        got,
+        vec![
+            Project { path: path("App.md"), name: "App".into(), status: None },
+            Project { path: path("Casa 🏠.md"), name: "Casa 🏠".into(), status: Some("attivo".into()) },
+        ]
+    );
+}
+
+#[test]
+fn repo_notes_link_a_repository_by_any_url_form() {
+    let root = tempdir("repo_notes");
+    let r = root.to_str().unwrap();
+    assert!(repo_notes(r.into()).unwrap().is_empty(), "empty vault");
+    fs::write(root.join("Fox 🦊.md"), "---\nrepo: https://github.com/Me/Fox\n---\n").unwrap();
+    fs::write(root.join("Ossido.md"), "---\nrepo: git@gitlab.com:g/ossido.git\n---\n").unwrap();
+    fs::write(root.join("Bad.md"), "---\nrepo: not a url\n---\n").unwrap();
+    fs::write(root.join("Num.md"), "---\nrepo: 42\n---\n").unwrap();
+    fs::write(root.join("Body.md"), "repo: https://github.com/me/body").unwrap();
+    let got = repo_notes(r.into()).unwrap();
+    let path = |n: &str| root.join(n).to_string_lossy().to_string();
+    assert!(!got.contains_key("github.com/me/body"), "only the frontmatter counts");
+    assert_eq!(got["github.com/me/fox"], path("Fox 🦊.md"));
+    assert_eq!(got["gitlab.com/g/ossido"], path("Ossido.md"));
+}
+
+#[test]
+fn life_data_counts_chosen_properties_and_lists_deadlines() {
+    let root = tempdir("life_data");
+    let r = root.to_str().unwrap();
+    let empty = life_data(r.into(), vec!["umore".into()], 30).unwrap();
+    assert!(empty.counts.is_empty() && empty.deadlines.is_empty(), "empty vault");
+    fs::write(root.join("a.md"), "---\numore: felice\nabitudini: [palestra, lettura, palestra]\n---\n").unwrap();
+    fs::write(root.join("b 🦊.md"), "---\nUmore: ' felice '\nabitudini: palestra\nscadenza: 2026-12-10\n---\n").unwrap();
+    fs::write(root.join("c.md"), "---\numore: triste\nabitudini: []\nscadenza: domani\n---\n").unwrap();
+    fs::write(root.join("d.md"), "---\numore: ''\nenergia: 7\nscadenza: 2026-11-01\n---\n").unwrap();
+    fs::write(root.join("e.md"), "umore: felice, but not in frontmatter").unwrap();
+
+    let got = life_data(r.into(), vec![" umore ".into(), "Abitudini".into(), "energia".into(), "".into(), "assente".into()], 30).unwrap();
+    let counts = |p: &str| got.counts.get(p).cloned().unwrap_or_default().into_iter().collect::<Vec<_>>();
+    assert_eq!(counts("umore"), vec![("felice".into(), 2), ("triste".into(), 1)]);
+    assert_eq!(counts("Abitudini"), vec![("lettura".into(), 1), ("palestra".into(), 2)], "a repeat counts once per note");
+    assert_eq!(counts("energia"), vec![("7".into(), 1)]);
+    assert_eq!(got.notes.get("umore"), Some(&3), "the blank umore of d.md does not count");
+    assert_eq!(got.notes.get("Abitudini"), Some(&2), "the empty list of c.md does not count");
+    assert!(!got.counts.contains_key("assente"));
+    let dates: Vec<_> = got.deadlines.iter().map(|d| (d.name.as_str(), d.date.as_str())).collect();
+    assert_eq!(dates, vec![("d", "2026-11-01"), ("b 🦊", "2026-12-10")], "invalid dates are skipped");
+
+    // An old note leaves the pies but keeps its deadline.
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 86_400);
+    fs::File::options().write(true).open(root.join("a.md")).unwrap().set_modified(old).unwrap();
+    let got = life_data(r.into(), vec!["umore".into()], 30).unwrap();
+    assert_eq!(got.counts["umore"].get("felice"), Some(&1));
+    assert_eq!(got.deadlines.len(), 2);
+    assert_eq!(life_data(r.into(), vec![], 30).unwrap().counts.len(), 0);
+}
+
+#[test]
+fn code_notes_are_dev_tagged_or_hold_a_code_block() {
+    let root = tempdir("code_notes");
+    let r = root.to_str().unwrap();
+    assert!(code_notes(r.into()).unwrap().is_empty(), "empty vault");
+    fs::write(root.join("a tag.md"), "notes #dev here").unwrap();
+    fs::write(root.join("b front.md"), "---\ntags: [Dev, x]\n---\nbody").unwrap();
+    fs::write(root.join("c code 🦊.md"), "text\n  ```rust\nfn main() {}\n```\n").unwrap();
+    fs::write(root.join("d both.md"), "#dev\n```\nx\n```\n").unwrap();
+    fs::write(root.join("e inline.md"), "use ``` inside a sentence").unwrap();
+    fs::write(root.join("f longer.md"), "#development only").unwrap();
+    let got: Vec<_> = code_notes(r.into())
+        .unwrap()
+        .into_iter()
+        .map(|n| (n.name, n.tagged, n.code))
+        .collect();
+    let row = |n: &str, t, c| (n.to_string(), t, c);
+    assert_eq!(
+        got,
+        vec![
+            row("a tag", true, false),
+            row("b front", true, false),
+            row("c code 🦊", false, true),
+            row("d both", true, true),
+        ]
+    );
 }

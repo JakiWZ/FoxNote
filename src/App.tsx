@@ -46,7 +46,7 @@ import { useMenuActions } from "./hooks/useMenuActions";
 import { useVaultTabs } from "./hooks/useVaultTabs";
 import "./styles.css";
 
-type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban";
+type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
 type EditorMode = "live" | "source" | "preview" | "split";
 
 const LS_VAULT = "foxnote.vault";
@@ -221,9 +221,12 @@ export default function App() {
   );
 
   // ---- Graph + derived backlink/outline data ----
-  const { graph, buildGlobal: buildGraph, buildLocal: buildLocalGraph } = useGraph(vault);
-  const backlinks = useBacklinks(vault, activePath, activeTab?.name, mdFiles, refreshKey);
-  const unlinked = useUnlinked(vault, activePath, activeTab?.name, mdFiles);
+  const { graph, scope: graphScope, buildGlobal: buildGraph, buildLocal: buildLocalGraph } = useGraph(vault);
+  // Backlinks and mentions are only drawn under the preview: computing them in
+  // the other modes was work for nothing on every note change.
+  const linksPath = mode === "preview" || mode === "split" ? activePath : null;
+  const backlinks = useBacklinks(vault, linksPath, activeTab?.name, mdFiles, refreshKey);
+  const unlinked = useUnlinked(vault, linksPath, activeTab?.name, mdFiles);
   const outline = useOutline(activeTab?.content);
 
   // ---- Helpers bound to the current vault ----
@@ -779,6 +782,7 @@ export default function App() {
         center={center}
         graph={graph}
         graphMode={graphMode}
+        graphScope={graphScope}
         setGraphMode={setGraphMode}
         buildGraph={buildGraph}
         buildLocalGraph={buildLocalGraph}
@@ -801,6 +805,8 @@ export default function App() {
         onNavBack={navBackClick}
         onNavForward={navForwardClick}
         openFile={openFile}
+        recent={recent}
+        openDailyNote={openDailyNote}
         mode={mode}
         setMode={setMode}
         editorRef={editorRef}
