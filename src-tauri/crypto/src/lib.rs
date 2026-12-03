@@ -25,8 +25,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use argon2::Argon2;
 use base64::Engine;
-use chacha20poly1305::aead::rand_core::RngCore;
-use chacha20poly1305::aead::{Aead, OsRng, Payload};
+use chacha20poly1305::aead::{Aead, Payload};
 use chacha20poly1305::{Key, KeyInit, XChaCha20Poly1305, XNonce};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -109,11 +108,12 @@ pub fn keyfile_path(root: &str) -> PathBuf {
 }
 
 fn random_bytes(buf: &mut [u8]) {
-    OsRng.fill_bytes(buf);
+    // Like the old OsRng: no safe fallback exists if the OS has no randomness.
+    getrandom::fill(buf).expect("OS random source unavailable");
 }
 
 fn cipher(key: &[u8; KEY_LEN]) -> XChaCha20Poly1305 {
-    XChaCha20Poly1305::new(Key::from_slice(key))
+    XChaCha20Poly1305::new(<&Key>::from(key))
 }
 
 /// Cifra `plain` con `key` e `nonce`. Il tag Poly1305 è in coda al ciphertext.
@@ -135,7 +135,7 @@ fn seal_aad(
     aad: &[u8],
 ) -> Result<Vec<u8>, String> {
     cipher(key)
-        .encrypt(XNonce::from_slice(nonce), Payload { msg: plain, aad })
+        .encrypt(<&XNonce>::from(nonce), Payload { msg: plain, aad })
         .map_err(|_| "Cifratura non riuscita".to_string())
 }
 
@@ -146,7 +146,7 @@ fn open_aad(
     aad: &[u8],
 ) -> Result<Vec<u8>, String> {
     cipher(key)
-        .decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad })
+        .decrypt(<&XNonce>::from(nonce), Payload { msg: ct, aad })
         .map_err(|_| "Dati cifrati non validi o password errata".to_string())
 }
 
