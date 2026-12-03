@@ -45,11 +45,18 @@ pub fn list_trash(root: String) -> Result<Vec<TrashEntry>, String> {
         return Ok(vec![]);
     }
     let mut items = Vec::new();
-    for entry in fs::read_dir(&trash).map_err(|e| e.to_string())?.filter_map(|e| e.ok()) {
+    for entry in fs::read_dir(&trash)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+    {
         let fname = entry.file_name().to_string_lossy().to_string();
         let epath = entry.path();
         if epath.is_dir() && is_dup_folder(&epath) {
-            for inner in fs::read_dir(&epath).into_iter().flatten().filter_map(|e| e.ok()) {
+            for inner in fs::read_dir(&epath)
+                .into_iter()
+                .flatten()
+                .filter_map(|e| e.ok())
+            {
                 let iname = inner.file_name().to_string_lossy().to_string();
                 if iname == TRASH_DUP_SENTINEL {
                     continue;
@@ -61,7 +68,10 @@ pub fn list_trash(root: String) -> Result<Vec<TrashEntry>, String> {
             }
             continue;
         }
-        items.push(TrashEntry { name: fname, is_dir: epath.is_dir() });
+        items.push(TrashEntry {
+            name: fname,
+            is_dir: epath.is_dir(),
+        });
     }
     items.sort_by_key(|a| a.name.to_lowercase());
     Ok(items)

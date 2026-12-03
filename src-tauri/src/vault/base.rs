@@ -30,7 +30,11 @@ use super::{assert_within, frontmatter, index};
 enum Stmt {
     InFolder(String),
     HasTag(String),
-    Cmp { key: String, equal: bool, lit: Value },
+    Cmp {
+        key: String,
+        equal: bool,
+        lit: Value,
+    },
 }
 
 enum Filter {
@@ -78,7 +82,11 @@ fn parse_stmt(s: &str) -> Result<Stmt, String> {
             } else {
                 serde_json::from_str(&c[6]).map_err(|e| e.to_string())?
             };
-            return Ok(Stmt::Cmp { key, equal: &c[2] == "==", lit });
+            return Ok(Stmt::Cmp {
+                key,
+                equal: &c[2] == "==",
+                lit,
+            });
         }
     }
     // ponytail: solo inFolder, hasTag e confronti ==/!=. Il linguaggio completo
@@ -94,7 +102,10 @@ fn parse_filter(y: &Yaml) -> Result<Filter, String> {
             let Yaml::Sequence(items) = v else {
                 return Err("Filtro non valido: and/or/not vogliono una lista".into());
             };
-            let items = items.iter().map(parse_filter).collect::<Result<Vec<_>, _>>()?;
+            let items = items
+                .iter()
+                .map(parse_filter)
+                .collect::<Result<Vec<_>, _>>()?;
             match k.as_str() {
                 Some("and") => Ok(Filter::All(items)),
                 Some("or") => Ok(Filter::Any(items)),
@@ -113,9 +124,10 @@ impl Filter {
             Filter::Any(v) => v.iter().any(|f| f.eval(n)),
             Filter::NoneOf(v) => !v.iter().any(|f| f.eval(n)),
             Filter::Stmt(Stmt::InFolder(f)) => f.is_empty() || n.rel.starts_with(&format!("{f}/")),
-            Filter::Stmt(Stmt::HasTag(t)) => {
-                n.tags.iter().any(|x| x == t || x.starts_with(&format!("{t}/")))
-            }
+            Filter::Stmt(Stmt::HasTag(t)) => n
+                .tags
+                .iter()
+                .any(|x| x == t || x.starts_with(&format!("{t}/"))),
             Filter::Stmt(Stmt::Cmp { key, equal, lit }) => {
                 let same = n.props.get(key).is_some_and(|v| match (v, lit) {
                     (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
@@ -196,7 +208,9 @@ fn norm_type(t: &str) -> &'static str {
         "checkbox" => "checkbox",
         "select" => "select",
         "status" => "status",
-        "multi_select" | "multi-select" | "multiselect" | "multitext" | "list" | "tags" => "multi_select",
+        "multi_select" | "multi-select" | "multiselect" | "multitext" | "list" | "tags" => {
+            "multi_select"
+        }
         "relation" => "relation",
         _ => "text",
     }
@@ -221,7 +235,9 @@ fn scalar_text(y: &Yaml) -> Option<String> {
 }
 
 fn parse_options(y: Option<&Yaml>) -> Vec<BaseOption> {
-    let Some(Yaml::Sequence(items)) = y else { return vec![] };
+    let Some(Yaml::Sequence(items)) = y else {
+        return vec![];
+    };
     let mut seen = HashSet::new();
     items
         .iter()
@@ -231,7 +247,11 @@ fn parse_options(y: Option<&Yaml>) -> Vec<BaseOption> {
                 color: o.get("color").and_then(Yaml::as_str).map(String::from),
                 group: o.get("group").and_then(Yaml::as_str).and_then(norm_group),
             }),
-            _ => scalar_text(o).map(|name| BaseOption { name, color: None, group: None }),
+            _ => scalar_text(o).map(|name| BaseOption {
+                name,
+                color: None,
+                group: None,
+            }),
         })
         // Un nome ripetuto conta una volta (vale il primo): le colonne di una
         // board e le chiavi dei menu si identificano per nome.
@@ -240,27 +260,47 @@ fn parse_options(y: Option<&Yaml>) -> Vec<BaseOption> {
 }
 
 fn parse_view(v: &Yaml, fallback: &str) -> Result<ViewDef, String> {
-    let prop_of = |k: &str| v.get(k).and_then(|g| g.get("property")).and_then(Yaml::as_str).map(norm);
+    let prop_of = |k: &str| {
+        v.get(k)
+            .and_then(|g| g.get("property"))
+            .and_then(Yaml::as_str)
+            .map(norm)
+    };
     Ok(ViewDef {
-        name: v.get("name").and_then(Yaml::as_str).map_or_else(|| fallback.to_string(), String::from),
-        ty: v.get("type").and_then(Yaml::as_str).unwrap_or("table").to_string(),
+        name: v
+            .get("name")
+            .and_then(Yaml::as_str)
+            .map_or_else(|| fallback.to_string(), String::from),
+        ty: v
+            .get("type")
+            .and_then(Yaml::as_str)
+            .unwrap_or("table")
+            .to_string(),
         filter: v.get("filters").map(parse_filter).transpose()?,
         order: match v.get("order") {
             Some(Yaml::Sequence(s)) => s.iter().filter_map(Yaml::as_str).map(norm).collect(),
             _ => vec![],
         },
-        sort: v.get("sort").and_then(Yaml::as_sequence).and_then(|s| s.first()).and_then(|s| {
-            let key = norm(s.get("property")?.as_str()?);
-            let desc = s.get("direction").and_then(Yaml::as_str).is_some_and(|d| d.eq_ignore_ascii_case("desc"));
-            Some((key, desc))
-        }),
+        sort: v
+            .get("sort")
+            .and_then(Yaml::as_sequence)
+            .and_then(|s| s.first())
+            .and_then(|s| {
+                let key = norm(s.get("property")?.as_str()?);
+                let desc = s
+                    .get("direction")
+                    .and_then(Yaml::as_str)
+                    .is_some_and(|d| d.eq_ignore_ascii_case("desc"));
+                Some((key, desc))
+            }),
         group_by: prop_of("groupBy"),
         sub_group_by: prop_of("subGroupBy"),
     })
 }
 
 fn parse_def(text: &str, name: &str) -> Result<Def, String> {
-    let y: Yaml = serde_yaml_ng::from_str(text).map_err(|e| format!("File .base non valido: {e}"))?;
+    let y: Yaml =
+        serde_yaml_ng::from_str(text).map_err(|e| format!("File .base non valido: {e}"))?;
     let empty = serde_yaml_ng::Mapping::new();
     let top = match &y {
         Yaml::Mapping(m) => m,
@@ -281,16 +321,26 @@ fn parse_def(text: &str, name: &str) -> Result<Def, String> {
                 key,
                 ty: norm_type(v.get("type").and_then(Yaml::as_str).unwrap_or("")).to_string(),
                 options: parse_options(v.get("options")),
-                label: v.get("displayName").and_then(Yaml::as_str).map(String::from),
+                label: v
+                    .get("displayName")
+                    .and_then(Yaml::as_str)
+                    .map(String::from),
             });
         }
     }
 
     let views = match top.get("views") {
-        Some(Yaml::Sequence(s)) => s.iter().map(|v| parse_view(v, name)).collect::<Result<Vec<_>, _>>()?,
+        Some(Yaml::Sequence(s)) => s
+            .iter()
+            .map(|v| parse_view(v, name))
+            .collect::<Result<Vec<_>, _>>()?,
         _ => vec![],
     };
-    Ok(Def { filter, props, views })
+    Ok(Def {
+        filter,
+        props,
+        views,
+    })
 }
 
 // ---- Risultato ----
@@ -363,7 +413,12 @@ pub struct BaseResult {
 fn file_column(key: &str) -> BaseColumn {
     BaseColumn {
         key: key.into(),
-        label: if key == "file.name" { "Nome" } else { "Cartella" }.into(),
+        label: if key == "file.name" {
+            "Nome"
+        } else {
+            "Cartella"
+        }
+        .into(),
         ty: "text".into(),
         options: vec![],
         declared: false,
@@ -374,14 +429,22 @@ fn frontmatter_tags(props: &Map<String, Value>) -> Vec<String> {
     let norm = |s: &str| s.trim().trim_start_matches('#').to_lowercase();
     match props.get("tags") {
         Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(norm).collect(),
-        Some(Value::String(s)) => s.split([',', ' ']).map(norm).filter(|t| !t.is_empty()).collect(),
+        Some(Value::String(s)) => s
+            .split([',', ' '])
+            .map(norm)
+            .filter(|t| !t.is_empty())
+            .collect(),
         _ => vec![],
     }
 }
 
 /// La prima vista: la scorciatoia dei test.
 #[cfg(test)]
-pub fn query_base_keyed(root: &str, base_path: Option<&str>, keys: &KeySet) -> Result<BaseResult, String> {
+pub fn query_base_keyed(
+    root: &str,
+    base_path: Option<&str>,
+    keys: &KeySet,
+) -> Result<BaseResult, String> {
     query_base_view_keyed(root, base_path, 0, keys)
 }
 
@@ -402,12 +465,27 @@ pub fn query_base_view_keyed(
     };
     let (def, base_name) = match base_path {
         Some(p) => {
-            let stem = Path::new(p).file_stem().and_then(|s| s.to_str()).unwrap_or("Base").to_string();
+            let stem = Path::new(p)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Base")
+                .to_string();
             (parse_def(&read_file_keyed(p, keys)?, &stem)?, stem)
         }
-        None => (Def { filter: None, props: vec![], views: vec![] }, "Tutte le note".to_string()),
+        None => (
+            Def {
+                filter: None,
+                props: vec![],
+                views: vec![],
+            },
+            "Tutte le note".to_string(),
+        ),
     };
-    let views = if def.views.is_empty() { vec![blank(&base_name)] } else { def.views };
+    let views = if def.views.is_empty() {
+        vec![blank(&base_name)]
+    } else {
+        def.views
+    };
     let view_index = view.min(views.len() - 1);
     let vdef = &views[view_index];
     let is_board = vdef.ty == "board";
@@ -420,11 +498,17 @@ pub fn query_base_view_keyed(
     let mut rows = Vec::new();
     let mut discovered = BTreeSet::new();
     for n in notes {
-        let rel = Path::new(&n.path).strip_prefix(root).unwrap_or(Path::new(&n.path));
+        let rel = Path::new(&n.path)
+            .strip_prefix(root)
+            .unwrap_or(Path::new(&n.path));
         let rel_s = rel.to_string_lossy().to_string();
         let mut tags: HashSet<String> = n.tags.iter().map(|t| t.to_lowercase()).collect();
         tags.extend(frontmatter_tags(&n.props));
-        let rec = NoteRec { rel: rel_s.clone(), props: n.props, tags };
+        let rec = NoteRec {
+            rel: rel_s.clone(),
+            props: n.props,
+            tags,
+        };
         let ok = def.filter.as_ref().is_none_or(|f| f.eval(&rec))
             && vdef.filter.as_ref().is_none_or(|f| f.eval(&rec));
         if !ok {
@@ -437,11 +521,20 @@ pub fn query_base_view_keyed(
     // Colonne: l'ordine della vista; altrimenti titolo + proprietà dichiarate;
     // senza `.base`, titolo + cartella + tutto quello che si trova.
     let mut keys_in_order: Vec<String> = if !vdef.order.is_empty() {
-        vdef.order.iter().filter(|k| !k.starts_with("file.") || *k == "file.name" || *k == "file.folder").cloned().collect()
+        vdef.order
+            .iter()
+            .filter(|k| !k.starts_with("file.") || *k == "file.name" || *k == "file.folder")
+            .cloned()
+            .collect()
     } else if base_path.is_some() {
-        std::iter::once("file.name".to_string()).chain(def.props.iter().map(|p| p.key.clone())).collect()
+        std::iter::once("file.name".to_string())
+            .chain(def.props.iter().map(|p| p.key.clone()))
+            .collect()
     } else {
-        ["file.name".to_string(), "file.folder".to_string()].into_iter().chain(discovered).collect()
+        ["file.name".to_string(), "file.folder".to_string()]
+            .into_iter()
+            .chain(discovered)
+            .collect()
     };
     // La board raggruppa per proprietà che possono non essere tra le carte.
     if is_board {
@@ -466,7 +559,13 @@ pub fn query_base_view_keyed(
                     options: p.options.clone(),
                     declared: true,
                 },
-                None => BaseColumn { key: k.clone(), label: k.clone(), ty: "text".into(), options: vec![], declared: false },
+                None => BaseColumn {
+                    key: k.clone(),
+                    label: k.clone(),
+                    ty: "text".into(),
+                    options: vec![],
+                    declared: false,
+                },
             }
         })
         .collect();
@@ -474,7 +573,9 @@ pub fn query_base_view_keyed(
     let notice = if is_board {
         let bad = |k: &Option<String>| match k {
             None => false,
-            Some(k) => !columns.iter().any(|c| &c.key == k && c.declared && ["select", "status"].contains(&c.ty.as_str())),
+            Some(k) => !columns.iter().any(|c| {
+                &c.key == k && c.declared && ["select", "status"].contains(&c.ty.as_str())
+            }),
         };
         if vdef.group_by.is_none() {
             Some("La board non ha una proprietà di raggruppamento (groupBy).".to_string())
@@ -492,7 +593,11 @@ pub fn query_base_view_keyed(
         .map(|(path, rel, props)| {
             let p = Path::new(&rel);
             BaseRow {
-                name: p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string(),
+                name: p
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_string(),
                 folder: p
                     .parent()
                     .map(|d| d.to_string_lossy().to_string())
@@ -508,10 +613,20 @@ pub fn query_base_view_keyed(
         })
         .collect();
 
-    let new_folder = def.filter.as_ref().and_then(Filter::folder).or_else(|| vdef.filter.as_ref().and_then(Filter::folder));
+    let new_folder = def
+        .filter
+        .as_ref()
+        .and_then(Filter::folder)
+        .or_else(|| vdef.filter.as_ref().and_then(Filter::folder));
     Ok(BaseResult {
         name: vdef.name.clone(),
-        views: views.iter().map(|v| BaseViewInfo { name: v.name.clone(), ty: v.ty.clone() }).collect(),
+        views: views
+            .iter()
+            .map(|v| BaseViewInfo {
+                name: v.name.clone(),
+                ty: v.ty.clone(),
+            })
+            .collect(),
         view: view_index,
         view_type: vdef.ty.clone(),
         columns,
@@ -524,7 +639,10 @@ pub fn query_base_view_keyed(
             .props
             .iter()
             .filter(|p| p.ty == "select" || p.ty == "status")
-            .map(|p| BaseGroupable { key: p.key.clone(), label: p.label.clone().unwrap_or_else(|| p.key.clone()) })
+            .map(|p| BaseGroupable {
+                key: p.key.clone(),
+                label: p.label.clone().unwrap_or_else(|| p.key.clone()),
+            })
             .collect(),
         notice,
     })
@@ -542,7 +660,9 @@ pub fn list_bases(root: String) -> Result<Vec<String>, String> {
         .map(|e| e.into_path())
         .filter(|p| {
             p.extension().and_then(|e| e.to_str()) == Some("base")
-                && !p.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+                && !p
+                    .components()
+                    .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
         })
         .map(|p| p.to_string_lossy().to_string())
         .collect();
@@ -565,7 +685,12 @@ pub fn query_base(
     if let Some(p) = &base_path {
         assert_within(Path::new(&root), Path::new(p))?;
     }
-    query_base_view_keyed(&root, base_path.as_deref(), view.unwrap_or(0), &state.keys())
+    query_base_view_keyed(
+        &root,
+        base_path.as_deref(),
+        view.unwrap_or(0),
+        &state.keys(),
+    )
 }
 
 /// Scrive una proprietà nel frontmatter della nota (cella modificata in tabella).
@@ -580,7 +705,13 @@ pub fn set_property(
     set_property_keyed(&root, &path, &key, &value, &state.keys())
 }
 
-pub fn set_property_keyed(root: &str, path: &str, key: &str, value: &Value, keys: &KeySet) -> Result<(), String> {
+pub fn set_property_keyed(
+    root: &str,
+    path: &str,
+    key: &str,
+    value: &Value,
+    keys: &KeySet,
+) -> Result<(), String> {
     assert_within(Path::new(root), Path::new(path))?;
     if Path::new(path).extension().and_then(|e| e.to_str()) != Some("md") {
         return Err("Le proprietà si scrivono solo nelle note Markdown".into());
@@ -609,12 +740,21 @@ fn ymap(pairs: Vec<(&str, Yaml)>) -> Yaml {
 
 fn load_base_yaml(base_path: &str, keys: &KeySet) -> Result<Yaml, String> {
     let text = read_file_keyed(base_path, keys)?;
-    let y: Yaml = serde_yaml_ng::from_str(&text).map_err(|e| format!("File .base non valido: {e}"))?;
-    Ok(if y.is_null() { Yaml::Mapping(Default::default()) } else { y })
+    let y: Yaml =
+        serde_yaml_ng::from_str(&text).map_err(|e| format!("File .base non valido: {e}"))?;
+    Ok(if y.is_null() {
+        Yaml::Mapping(Default::default())
+    } else {
+        y
+    })
 }
 
 fn save_base_yaml(base_path: &str, y: &Yaml, keys: &KeySet) -> Result<(), String> {
-    write_file_keyed(base_path, &serde_yaml_ng::to_string(y).map_err(|e| e.to_string())?, keys)
+    write_file_keyed(
+        base_path,
+        &serde_yaml_ng::to_string(y).map_err(|e| e.to_string())?,
+        keys,
+    )
 }
 
 fn views_of(y: &mut Yaml) -> Result<&mut Vec<Yaml>, String> {
@@ -684,7 +824,12 @@ pub fn add_base_view(
     add_base_view_keyed(&base_path, &name, &kind, &state.keys())
 }
 
-pub fn add_base_view_keyed(base_path: &str, name: &str, kind: &str, keys: &KeySet) -> Result<usize, String> {
+pub fn add_base_view_keyed(
+    base_path: &str,
+    name: &str,
+    kind: &str,
+    keys: &KeySet,
+) -> Result<usize, String> {
     let name = name.trim();
     if name.is_empty() {
         return Err("La vista ha bisogno di un nome".into());
@@ -710,7 +855,10 @@ pub fn add_base_view_keyed(base_path: &str, name: &str, kind: &str, keys: &KeySe
         order.retain(|o| o.as_str() != Some(&prop_ref(&group.key)));
         fields.push((
             "groupBy",
-            ymap(vec![("property", prop_ref(&group.key).into()), ("direction", "ASC".into())]),
+            ymap(vec![
+                ("property", prop_ref(&group.key).into()),
+                ("direction", "ASC".into()),
+            ]),
         ));
     }
     fields.push(("order", Yaml::Sequence(order)));
@@ -732,7 +880,13 @@ pub fn save_base_group(
     state: State<'_, CryptoState>,
 ) -> Result<(), String> {
     assert_within(Path::new(&root), Path::new(&base_path))?;
-    save_base_group_keyed(&base_path, view, group.as_deref(), sub.as_deref(), &state.keys())
+    save_base_group_keyed(
+        &base_path,
+        view,
+        group.as_deref(),
+        sub.as_deref(),
+        &state.keys(),
+    )
 }
 
 pub fn save_base_group_keyed(
@@ -752,7 +906,10 @@ pub fn save_base_group_keyed(
             Some(k) => {
                 v.insert(
                     field.into(),
-                    ymap(vec![("property", prop_ref(k).into()), ("direction", "ASC".into())]),
+                    ymap(vec![
+                        ("property", prop_ref(k).into()),
+                        ("direction", "ASC".into()),
+                    ]),
                 );
             }
         }
@@ -773,7 +930,12 @@ pub fn add_base_option(
     add_base_option_keyed(&base_path, &key, &name, &state.keys())
 }
 
-pub fn add_base_option_keyed(base_path: &str, key: &str, name: &str, keys: &KeySet) -> Result<(), String> {
+pub fn add_base_option_keyed(
+    base_path: &str,
+    key: &str,
+    name: &str,
+    keys: &KeySet,
+) -> Result<(), String> {
     let name = name.trim();
     if name.is_empty() {
         return Err("L'opzione ha bisogno di un nome".into());
@@ -782,12 +944,17 @@ pub fn add_base_option_keyed(base_path: &str, key: &str, name: &str, keys: &KeyS
     let def = y
         .get_mut("properties")
         .and_then(Yaml::as_mapping_mut)
-        .and_then(|m| m.iter_mut().find(|(k, _)| k.as_str().map(norm).as_deref() == Some(key)))
+        .and_then(|m| {
+            m.iter_mut()
+                .find(|(k, _)| k.as_str().map(norm).as_deref() == Some(key))
+        })
         .map(|(_, v)| v)
         .ok_or_else(|| format!("La proprietà «{key}» non è dichiarata nel .base"))?;
     let ty = norm_type(def.get("type").and_then(Yaml::as_str).unwrap_or(""));
     if !["select", "multi_select", "status"].contains(&ty) {
-        return Err(format!("«{key}» non ha opzioni: non è select, multi-select o status"));
+        return Err(format!(
+            "«{key}» non ha opzioni: non è select, multi-select o status"
+        ));
     }
     let options = def
         .as_mapping_mut()

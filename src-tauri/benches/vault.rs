@@ -18,10 +18,7 @@ use std::path::PathBuf;
 /// wikilink, un tag e la parola "ago" da qualche parte. Il contenuto è
 /// volutamente omogeneo per non inquinare il tempo con casi speciali.
 fn vault_with_notes(n: usize) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "foxnote_bench_{n}_{}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("foxnote_bench_{n}_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
 

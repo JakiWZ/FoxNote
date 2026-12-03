@@ -34,7 +34,9 @@ pub struct SearchHit {
 /// to walk the vault three times. Notes behind a symlinked folder show in the
 /// tree but are not collected, as `list_markdown_files` never followed links.
 fn build_tree(dir: &Path, notes: &mut Vec<(String, String)>, linked: bool) -> Vec<FileNode> {
-    let Ok(read) = fs::read_dir(dir) else { return vec![] };
+    let Ok(read) = fs::read_dir(dir) else {
+        return vec![];
+    };
     // The entry's own type comes with the directory listing: no stat per
     // comparison while sorting, only for symlinks.
     let mut entries: Vec<_> = read
@@ -56,9 +58,17 @@ fn build_tree(dir: &Path, notes: &mut Vec<(String, String)>, linked: bool) -> Ve
 
     let mut nodes = Vec::new();
     for (name, path, is_dir, link) in entries {
-        let children = if is_dir { build_tree(&path, notes, linked || link) } else { vec![] };
+        let children = if is_dir {
+            build_tree(&path, notes, linked || link)
+        } else {
+            vec![]
+        };
         if !is_dir && !linked && path.extension().and_then(|e| e.to_str()) == Some("md") {
-            let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+            let stem = path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
             notes.push((stem, path.to_string_lossy().to_string()));
         }
         nodes.push(FileNode {
@@ -104,9 +114,7 @@ pub fn allow_vault_assets(app: tauri::AppHandle, root: String) -> Result<(), Str
         }
         *prev = Some(dir.clone());
     }
-    scope
-        .allow_directory(&dir, true)
-        .map_err(|e| e.to_string())
+    scope.allow_directory(&dir, true).map_err(|e| e.to_string())
 }
 
 /// True when the path is an existing directory. Used by the startup picker so a
@@ -136,9 +144,12 @@ pub fn scan_vault(root: String) -> Result<VaultScan, String> {
         Some(paths) => paths,
         None => list_encrypted_notes(root)?,
     };
-    Ok(VaultScan { tree, notes, encrypted })
+    Ok(VaultScan {
+        tree,
+        notes,
+        encrypted,
+    })
 }
-
 
 /// All Markdown files as (name-without-ext, full-path) pairs — used for the
 /// graph view and [[wikilink]] resolution.
@@ -147,11 +158,18 @@ pub fn list_markdown_files(root: String) -> Result<Vec<(String, String)>, String
     let mut files = Vec::new();
     for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
         let path = entry.path();
-        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+        if path
+            .components()
+            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+        {
             continue;
         }
         if path.extension().and_then(|e| e.to_str()) == Some("md") {
-            let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+            let stem = path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
             files.push((stem, path.to_string_lossy().to_string()));
         }
     }
@@ -169,7 +187,10 @@ pub fn list_encrypted_notes(root: String) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
         let path = entry.path();
-        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+        if path
+            .components()
+            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+        {
             continue;
         }
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
@@ -214,7 +235,11 @@ pub fn search_vault_keyed(
                 if line.to_lowercase().contains(&query_lc) {
                     hits.push(SearchHit {
                         path: path.to_string_lossy().to_string(),
-                        name: path.file_name().unwrap_or_default().to_string_lossy().to_string(),
+                        name: path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string(),
                         line: i + 1,
                         text: line.trim().chars().take(200).collect(),
                     });
@@ -238,10 +263,7 @@ pub fn collect_tags(
     collect_tags_keyed(&root, &state.keys())
 }
 
-pub fn collect_tags_keyed(
-    root: &str,
-    keys: &KeySet,
-) -> Result<Vec<(String, usize)>, String> {
+pub fn collect_tags_keyed(root: &str, keys: &KeySet) -> Result<Vec<(String, usize)>, String> {
     use std::collections::HashMap;
     let mut counts: HashMap<String, usize> = HashMap::new();
     // Dall'indice i conteggi delle note in chiaro; le cifrate si leggono dal
@@ -249,7 +271,11 @@ pub fn collect_tags_keyed(
     let live = match index::cached_tags(root) {
         Some((cached, encrypted)) => {
             counts.extend(cached);
-            if keys.is_empty() { vec![] } else { encrypted }
+            if keys.is_empty() {
+                vec![]
+            } else {
+                encrypted
+            }
         }
         None => index::note_files(root),
     };
@@ -274,8 +300,14 @@ pub fn graph_links(root: String, state: State<'_, CryptoState>) -> Vec<(String, 
 }
 
 pub(crate) fn graph_links_keyed(root: &str, keys: &KeySet) -> Vec<(String, String)> {
-    let link_re = regex::Regex::new(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]+)?\]\]").expect("valid regex");
-    let stem = |p: &Path| p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+    let link_re =
+        regex::Regex::new(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]+)?\]\]").expect("valid regex");
+    let stem = |p: &Path| {
+        p.file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase()
+    };
     let files = index::note_files(root);
     let names: std::collections::HashSet<String> = files.iter().map(|p| stem(p)).collect();
     let mut links = std::collections::BTreeSet::new();
@@ -312,8 +344,8 @@ pub(crate) fn backlinks_keyed(
     exclude: &str,
     keys: &KeySet,
 ) -> Result<Vec<String>, String> {
-    let link_re =
-        regex::Regex::new(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]+)?\]\]").map_err(|e| e.to_string())?;
+    let link_re = regex::Regex::new(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]+)?\]\]")
+        .map_err(|e| e.to_string())?;
     let target = name.trim().to_lowercase();
     let mut found = Vec::new();
     for path in index::candidates(root, &target, !keys.is_empty()) {
@@ -345,14 +377,21 @@ pub struct Project {
 #[tauri::command(async)]
 pub fn projects(root: String) -> Result<Vec<Project>, String> {
     let notes = index::notes_with_props(&root).ok_or("Indice non disponibile")?;
-    let text = |v: Option<&serde_json::Value>| v.and_then(|v| v.as_str()).map(|s| s.trim().to_string());
+    let text =
+        |v: Option<&serde_json::Value>| v.and_then(|v| v.as_str()).map(|s| s.trim().to_string());
     Ok(notes
         .into_iter()
         .filter(|n| {
-            text(n.props.get("type")).is_some_and(|t| t.eq_ignore_ascii_case("progetto") || t.eq_ignore_ascii_case("project"))
+            text(n.props.get("type")).is_some_and(|t| {
+                t.eq_ignore_ascii_case("progetto") || t.eq_ignore_ascii_case("project")
+            })
         })
         .map(|n| Project {
-            name: Path::new(&n.path).file_stem().unwrap_or_default().to_string_lossy().to_string(),
+            name: Path::new(&n.path)
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string(),
             status: text(n.props.get("status")).filter(|s| !s.is_empty()),
             path: n.path,
         })
@@ -366,7 +405,12 @@ pub fn repo_notes(root: String) -> Result<std::collections::HashMap<String, Stri
     let notes = index::notes_with_props(&root).ok_or("Indice non disponibile")?;
     let mut out = std::collections::HashMap::new();
     for n in notes {
-        if let Some(key) = n.props.get("repo").and_then(|v| v.as_str()).map(crate::repos::repo_key) {
+        if let Some(key) = n
+            .props
+            .get("repo")
+            .and_then(|v| v.as_str())
+            .map(crate::repos::repo_key)
+        {
             // Paths come sorted: the first note wins, the same one every time.
             out.entry(key).or_insert(n.path);
         }
@@ -415,7 +459,9 @@ fn is_date(s: &str) -> bool {
     b.len() == 10
         && b[4] == b'-'
         && b[7] == b'-'
-        && b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
 }
 
 /// Data of the dashboard's «Vita» tile: value counts of the chosen properties
@@ -440,7 +486,11 @@ pub fn life_data(root: String, props: Vec<String>, days: u32) -> Result<LifeData
             if key == "scadenza" {
                 if let Some(date) = value.as_str().map(str::trim).filter(|d| is_date(d)) {
                     data.deadlines.push(Deadline {
-                        name: Path::new(&n.path).file_stem().unwrap_or_default().to_string_lossy().to_string(),
+                        name: Path::new(&n.path)
+                            .file_stem()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string(),
                         path: n.path.clone(),
                         date: date.to_string(),
                     });
@@ -462,7 +512,8 @@ pub fn life_data(root: String, props: Vec<String>, days: u32) -> Result<LifeData
             }
         }
     }
-    data.deadlines.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.path.cmp(&b.path)));
+    data.deadlines
+        .sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.path.cmp(&b.path)));
     Ok(data)
 }
 
@@ -492,13 +543,19 @@ pub fn code_notes(root: String) -> Result<Vec<CodeNote>, String> {
     Ok(notes
         .into_iter()
         .filter_map(|n| {
-            let front = n.props.get("tags").and_then(|v| v.as_array()).is_some_and(|a| {
-                a.iter().any(|t| t.as_str().is_some_and(is_dev))
-            });
+            let front = n
+                .props
+                .get("tags")
+                .and_then(|v| v.as_array())
+                .is_some_and(|a| a.iter().any(|t| t.as_str().is_some_and(is_dev)));
             let tagged = front || n.tags.iter().any(|t| is_dev(t));
             let code = with_code.contains(&n.path);
             (tagged || code).then(|| CodeNote {
-                name: Path::new(&n.path).file_stem().unwrap_or_default().to_string_lossy().to_string(),
+                name: Path::new(&n.path)
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string(),
                 path: n.path,
                 tagged,
                 code,
@@ -523,7 +580,11 @@ pub(crate) fn open_tasks_keyed(root: &str, keys: &KeySet) -> Result<Vec<SearchHi
                 if let Some(c) = task_re.captures(line) {
                     hits.push(SearchHit {
                         path: path.to_string_lossy().to_string(),
-                        name: path.file_stem().unwrap_or_default().to_string_lossy().to_string(),
+                        name: path
+                            .file_stem()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string(),
                         line: i + 1,
                         text: c[1].trim().chars().take(200).collect(),
                     });
@@ -552,18 +613,26 @@ fn unlinked_mentions_keyed(
     exclude: &str,
     keys: &KeySet,
 ) -> Result<Vec<SearchHit>, String> {
-    let word_re = regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(name))).map_err(|e| e.to_string())?;
-    let link_re = regex::Regex::new(&format!(r"(?i)\[\[[^\]]*{}[^\]]*\]\]", regex::escape(name))).map_err(|e| e.to_string())?;
+    let word_re = regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(name)))
+        .map_err(|e| e.to_string())?;
+    let link_re = regex::Regex::new(&format!(r"(?i)\[\[[^\]]*{}[^\]]*\]\]", regex::escape(name)))
+        .map_err(|e| e.to_string())?;
     let mut hits = Vec::new();
     for path in index::candidates(root, &name.to_lowercase(), !keys.is_empty()) {
         let path = path.as_path();
-        if path.to_string_lossy() == exclude { continue; }
+        if path.to_string_lossy() == exclude {
+            continue;
+        }
         if let Some((content, _)) = read_note(path, keys) {
             for (i, line) in content.lines().enumerate() {
                 if word_re.is_match(line) && !link_re.is_match(line) {
                     hits.push(SearchHit {
                         path: path.to_string_lossy().to_string(),
-                        name: path.file_name().unwrap_or_default().to_string_lossy().to_string(),
+                        name: path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string(),
                         line: i + 1,
                         text: line.trim().chars().take(200).collect(),
                     });

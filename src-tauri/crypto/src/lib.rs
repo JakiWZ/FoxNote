@@ -171,12 +171,18 @@ fn default_params() -> (u32, u32, u32) {
 pub fn key_set(keys: &HashMap<String, Zeroizing<[u8; KEY_LEN]>>, active: &str) -> KeySet {
     let mut out = KeySet::new();
     if let Some(k) = keys.get(active) {
-        out.push(SessionKey { id: id_bytes(active), key: k.clone() });
+        out.push(SessionKey {
+            id: id_bytes(active),
+            key: k.clone(),
+        });
     }
     out.extend(
         keys.iter()
             .filter(|(id, _)| id.as_str() != active)
-            .map(|(id, k)| SessionKey { id: id_bytes(id), key: k.clone() }),
+            .map(|(id, k)| SessionKey {
+                id: id_bytes(id),
+                key: k.clone(),
+            }),
     );
     out
 }
@@ -304,7 +310,10 @@ pub fn encrypt_text(sk: &SessionKey, text: &str) -> Result<Vec<u8>, String> {
             chunk,
             &block_aad(&sk.id, i, total),
         )?;
-        let len: u32 = ct.len().try_into().map_err(|_| "Blocco troppo grande".to_string())?;
+        let len: u32 = ct
+            .len()
+            .try_into()
+            .map_err(|_| "Blocco troppo grande".to_string())?;
         out.extend_from_slice(&len.to_be_bytes());
         out.extend_from_slice(&ct);
     }
@@ -362,7 +371,10 @@ fn parse_v2(bytes: &[u8]) -> Result<BustaV2, String> {
         if pos + len > bytes.len() {
             return Err("Nota cifrata troncata".into());
         }
-        blocks.push(Block { index, ct: bytes[pos..pos + len].to_vec() });
+        blocks.push(Block {
+            index,
+            ct: bytes[pos..pos + len].to_vec(),
+        });
         pos += len;
         index += 1;
     }
@@ -517,7 +529,6 @@ pub fn keyfile_key_count(raw: &str) -> Result<usize, String> {
 /// riceve contenuto non fidato, ed è quella che si vuole poter mettere alla
 /// prova senza passare dal disco.
 fn parse_keyfile(raw: &str) -> Result<KeyFile, String> {
-
     // v2: l'elenco di chiavi.
     if let Ok(kf) = serde_json::from_str::<KeyFile>(raw) {
         if kf.v == 2 && kf.kdf == "argon2id" {
@@ -583,10 +594,7 @@ fn wrap_key(
 }
 
 /// Apre una chiave avvolta. `Ok(None)` = password errata, senza altri dettagli.
-fn unwrap_key(
-    wk: &WrappedKey,
-    password: &str,
-) -> Result<Option<Zeroizing<[u8; KEY_LEN]>>, String> {
+fn unwrap_key(wk: &WrappedKey, password: &str) -> Result<Option<Zeroizing<[u8; KEY_LEN]>>, String> {
     let salt = unb64(&wk.salt)?;
     let nonce_raw = unb64(&wk.nonce)?;
     let wrapped = unb64(&wk.wrapped)?;
@@ -649,10 +657,7 @@ pub fn init_keyfile(root: &str, password: &str) -> Result<(), String> {
 /// Apre **tutte** le chiavi del vault con la password. `Ok(None)` = password
 /// errata. Le chiavi vecchie servono a leggere le note cifrate prima di una
 /// rotazione: è per questo che non si buttano via.
-pub fn unwrap_all(
-    root: &str,
-    password: &str,
-) -> Result<Option<ChiaviAperte>, String> {
+pub fn unwrap_all(root: &str, password: &str) -> Result<Option<ChiaviAperte>, String> {
     let kf = read_keyfile(root)?;
     let mut keys = HashMap::new();
     for wk in &kf.keys {
@@ -673,10 +678,7 @@ pub fn unwrap_all(
 }
 
 #[cfg(test)]
-pub fn unwrap_all_for_test(
-    root: &str,
-    password: &str,
-) -> Result<Option<ChiaviAperte>, String> {
+pub fn unwrap_all_for_test(root: &str, password: &str) -> Result<Option<ChiaviAperte>, String> {
     unwrap_all(root, password)
 }
 
@@ -710,7 +712,15 @@ pub fn rewrap(root: &str, old_password: &str, new_password: &str) -> Result<(), 
     let (m, t, p) = default_params();
     write_keyfile(
         root,
-        &KeyFile { v: 2, kdf: "argon2id".into(), m, t, p, active, keys: wrapped },
+        &KeyFile {
+            v: 2,
+            kdf: "argon2id".into(),
+            m,
+            t,
+            p,
+            active,
+            keys: wrapped,
+        },
     )
 }
 
@@ -755,7 +765,8 @@ mod tests {
     use super::*;
 
     fn tempdir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("foxnote_crypto_{name}_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("foxnote_crypto_{name}_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -775,7 +786,10 @@ mod tests {
 
     /// Impacchetta una chiave grezza nella forma che serve per cifrare.
     fn sk(key: [u8; KEY_LEN]) -> SessionKey {
-        SessionKey { id: TEST_ID, key: Zeroizing::new(key) }
+        SessionKey {
+            id: TEST_ID,
+            key: Zeroizing::new(key),
+        }
     }
 
     fn key_of(root: &str, password: &str) -> [u8; KEY_LEN] {
@@ -862,7 +876,10 @@ mod tests {
         let mut body = sealed.clone();
         let mid = HEADER_LEN + NONCE_LEN + 2;
         body[mid] ^= 0x01;
-        assert!(decrypt_text(&key, &body).is_err(), "corpo manomesso accettato");
+        assert!(
+            decrypt_text(&key, &body).is_err(),
+            "corpo manomesso accettato"
+        );
 
         let mut tag = sealed.clone();
         let last = tag.len() - 1;
@@ -871,7 +888,10 @@ mod tests {
 
         let mut nonce = sealed.clone();
         nonce[HEADER_LEN] ^= 0x01;
-        assert!(decrypt_text(&key, &nonce).is_err(), "nonce manomesso accettato");
+        assert!(
+            decrypt_text(&key, &nonce).is_err(),
+            "nonce manomesso accettato"
+        );
     }
 
     #[test]
@@ -907,7 +927,10 @@ mod tests {
         // testo. Se `is_encrypted` la rifiutasse, `write_note` la scriverebbe in
         // chiaro sopra e la distruggerebbe.
         let futura = b"FOXENC\x7f qualunque cosa venga dopo";
-        assert!(is_encrypted(futura), "una busta futura non è stata riconosciuta");
+        assert!(
+            is_encrypted(futura),
+            "una busta futura non è stata riconosciuta"
+        );
 
         let err = decrypt_text(&[0u8; KEY_LEN], futura).unwrap_err();
         assert!(
@@ -947,7 +970,10 @@ mod tests {
 
         // Il keyfile su disco non deve contenere né la password né la chiave.
         let raw = fs::read_to_string(keyfile_path(&root)).unwrap();
-        assert!(!raw.contains("quella giusta"), "la password è finita nel keyfile");
+        assert!(
+            !raw.contains("quella giusta"),
+            "la password è finita nel keyfile"
+        );
         let master = key_of(&root, "quella giusta");
         assert!(
             !raw.contains(&b64(&master)),
@@ -989,16 +1015,20 @@ mod tests {
         );
     }
 
-
     // ---- Formato v2 a blocchi ----
 
     /// Un testo abbastanza lungo da occupare più di un blocco da 64 KB.
     fn testo_multiblocco() -> String {
         let mut s = String::new();
         for i in 0..4000 {
-            s.push_str(&format!("Riga {i} con accenti àèì ed emoji 🦊 per fare volume.\n"));
+            s.push_str(&format!(
+                "Riga {i} con accenti àèì ed emoji 🦊 per fare volume.\n"
+            ));
         }
-        assert!(s.len() > CHUNK_SIZE * 2, "il fixture non riempie due blocchi");
+        assert!(
+            s.len() > CHUNK_SIZE * 2,
+            "il fixture non riempie due blocchi"
+        );
         s
     }
 
@@ -1083,7 +1113,10 @@ mod tests {
 
         // Con la chiave giusta si apre, con un'altra il vault dice che non ce l'ha.
         assert_eq!(decrypt_any(&vec![k.clone()], &busta).unwrap(), "roba");
-        let altra = SessionKey { id: [0xCD; KEY_ID_LEN], key: Zeroizing::new([13u8; KEY_LEN]) };
+        let altra = SessionKey {
+            id: [0xCD; KEY_ID_LEN],
+            key: Zeroizing::new([13u8; KEY_LEN]),
+        };
         let err = decrypt_any(&vec![altra], &busta).unwrap_err();
         assert!(err.contains("non è in questo vault"), "{err}");
     }
@@ -1126,7 +1159,10 @@ mod tests {
             tronca.extend_from_slice(&(b.ct.len() as u32).to_be_bytes());
             tronca.extend_from_slice(&b.ct);
         }
-        assert!(decrypt_text(&k.key, &tronca).is_err(), "nota troncata accettata");
+        assert!(
+            decrypt_text(&k.key, &tronca).is_err(),
+            "nota troncata accettata"
+        );
     }
 
     #[test]
@@ -1184,7 +1220,10 @@ mod tests {
 
         // Il recupero esplicito invece restituisce tutto il resto.
         let recuperato = recover_text(&vec![k.clone()], &busta).unwrap();
-        assert!(recuperato.contains("blocco 1 illeggibile"), "buco non segnalato");
+        assert!(
+            recuperato.contains("blocco 1 illeggibile"),
+            "buco non segnalato"
+        );
         assert!(
             recuperato.contains("Riga 3999"),
             "i blocchi integri non sono stati recuperati"
@@ -1212,7 +1251,10 @@ mod tests {
         assert!(err.contains("v2"), "errore poco chiaro: {err}");
 
         // E su una nota cifrata con una chiave che non abbiamo, idem.
-        let altra = SessionKey { id: [7u8; KEY_ID_LEN], key: Zeroizing::new([8u8; KEY_LEN]) };
+        let altra = SessionKey {
+            id: [7u8; KEY_ID_LEN],
+            key: Zeroizing::new([8u8; KEY_LEN]),
+        };
         let busta = encrypt_text(&altra, "roba").unwrap();
         assert!(recover_text(&vec![k], &busta).is_err());
     }
@@ -1223,10 +1265,6 @@ mod tests {
         let busta = encrypt_text(&k, "").unwrap();
         assert_eq!(decrypt_text(&k.key, &busta).unwrap(), "");
     }
-
-
-
-
 
     // ---- Più chiavi e rotazione ----
 
@@ -1308,7 +1346,10 @@ mod tests {
         let root = dir.to_string_lossy().to_string();
         let (keys, active) = unwrap_all(&root, "password-del-fixture").unwrap().unwrap();
         assert_eq!(keys.len(), 1);
-        assert_eq!(active, LEGACY_KEY_ID, "la chiave v1 non ha l'id convenzionale");
+        assert_eq!(
+            active, LEGACY_KEY_ID,
+            "la chiave v1 non ha l'id convenzionale"
+        );
 
         let bytes = fs::read(dir.join("nota-v1.bin")).unwrap();
         let set = key_set(&keys, &active);
@@ -1339,7 +1380,10 @@ mod tests {
     fn the_master_key_is_random_for_every_vault() {
         let a = tempdir("random_a");
         let b = tempdir("random_b");
-        let (ra, rb) = (a.to_string_lossy().to_string(), b.to_string_lossy().to_string());
+        let (ra, rb) = (
+            a.to_string_lossy().to_string(),
+            b.to_string_lossy().to_string(),
+        );
         init_keyfile(&ra, "stessa password").unwrap();
         init_keyfile(&rb, "stessa password").unwrap();
         assert_ne!(
@@ -1376,7 +1420,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod proprieta {
     //! Proprietà verificate su input generati a caso.
@@ -1391,7 +1434,10 @@ mod proprieta {
     use proptest::prelude::*;
 
     fn chiave(seme: u8) -> SessionKey {
-        SessionKey { id: [seme; KEY_ID_LEN], key: Zeroizing::new([seme; KEY_LEN]) }
+        SessionKey {
+            id: [seme; KEY_ID_LEN],
+            key: Zeroizing::new([seme; KEY_LEN]),
+        }
     }
     fn chiavi() -> KeySet {
         vec![chiave(1), chiave(2)]

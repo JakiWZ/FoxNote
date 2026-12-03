@@ -135,7 +135,12 @@ pub fn terminal_create(
                 Err(_) => break,
             }
         }
-        let _ = app_reader.emit("terminal_exit", TerminalExit { id: read_id.clone() });
+        let _ = app_reader.emit(
+            "terminal_exit",
+            TerminalExit {
+                id: read_id.clone(),
+            },
+        );
     });
 
     // Wait thread: reap the child so it doesn't linger as a zombie.
@@ -209,7 +214,10 @@ mod tests {
     fn closing_a_session_that_is_not_there_is_not_an_error() {
         // La UI può chiudere una scheda il cui processo è già uscito.
         let m = TerminalManager::default();
-        assert!(!m.drop_session("inesistente"), "ha detto di averne chiusa una");
+        assert!(
+            !m.drop_session("inesistente"),
+            "ha detto di averne chiusa una"
+        );
         assert_eq!(m.open_count(), 0);
         assert!(!m.has("inesistente"));
     }
@@ -220,7 +228,10 @@ mod tests {
         // tasti fossero arrivati alla shell. Un comando che non fa nulla deve
         // dirlo, altrimenti il difetto resta invisibile.
         let msg = no_such_session("abc");
-        assert!(msg.contains("abc"), "l'errore non dice quale sessione: {msg}");
+        assert!(
+            msg.contains("abc"),
+            "l'errore non dice quale sessione: {msg}"
+        );
         assert!(
             msg.starts_with("Nessuna sessione"),
             "messaggio non in italiano: {msg}"

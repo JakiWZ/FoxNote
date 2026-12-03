@@ -183,14 +183,21 @@ pub fn git_branch(root: String) -> Result<GitBranch, String> {
         .map(|s| s.trim().to_string());
     let (mut ahead, mut behind) = (0, 0);
     if upstream.is_some() {
-        if let Ok(counts) = run(&root, &["rev-list", "--left-right", "--count", "@{upstream}...HEAD"])
-        {
+        if let Ok(counts) = run(
+            &root,
+            &["rev-list", "--left-right", "--count", "@{upstream}...HEAD"],
+        ) {
             let mut it = counts.split_whitespace();
             behind = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
             ahead = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
         }
     }
-    Ok(GitBranch { name, ahead, behind, upstream })
+    Ok(GitBranch {
+        name,
+        ahead,
+        behind,
+        upstream,
+    })
 }
 
 #[tauri::command]
@@ -284,7 +291,9 @@ pub(crate) fn parse_graph(raw: &str) -> Vec<GraphCommit> {
     raw.split('\u{1e}')
         .filter_map(|record| {
             let f: Vec<&str> = record.trim_start_matches('\n').split('\u{1f}').collect();
-            let [hash, parents, refs, author, date, message] = f[..] else { return None };
+            let [hash, parents, refs, author, date, message] = f[..] else {
+                return None;
+            };
             Some(GraphCommit {
                 hash: hash.to_string(),
                 parents: parents.split_whitespace().map(str::to_string).collect(),
@@ -304,7 +313,11 @@ pub(crate) fn parse_graph(raw: &str) -> Vec<GraphCommit> {
 
 /// Commits of every branch, or of one, children before parents, as `git log --graph` orders them.
 #[tauri::command(async)]
-pub fn git_graph(root: String, limit: u32, branch: Option<String>) -> Result<Vec<GraphCommit>, String> {
+pub fn git_graph(
+    root: String,
+    limit: u32,
+    branch: Option<String>,
+) -> Result<Vec<GraphCommit>, String> {
     let n = format!("-{limit}");
     let fmt = "--pretty=format:%h\u{1f}%p\u{1f}%D\u{1f}%an\u{1f}%as\u{1f}%s\u{1e}";
     let mut args = vec!["log", "--topo-order", &n, fmt];
@@ -327,7 +340,15 @@ pub(crate) fn parse_branches(raw: &str) -> Vec<String> {
 
 #[tauri::command(async)]
 pub fn git_branches(root: String) -> Result<Vec<String>, String> {
-    let raw = run(&root, &["for-each-ref", "--format=%(refname)\u{1f}%(refname:short)", "refs/heads", "refs/remotes"])?;
+    let raw = run(
+        &root,
+        &[
+            "for-each-ref",
+            "--format=%(refname)\u{1f}%(refname:short)",
+            "refs/heads",
+            "refs/remotes",
+        ],
+    )?;
     Ok(parse_branches(&raw))
 }
 
@@ -349,9 +370,17 @@ pub(crate) fn parse_name_status(raw: &str) -> Vec<ChangedFile> {
         let Some(first) = parts.next() else { break };
         if status == "R" || status == "C" {
             let Some(to) = parts.next() else { break };
-            out.push(ChangedFile { status, path: to.into(), from: Some(first.into()) });
+            out.push(ChangedFile {
+                status,
+                path: to.into(),
+                from: Some(first.into()),
+            });
         } else {
-            out.push(ChangedFile { status, path: first.into(), from: None });
+            out.push(ChangedFile {
+                status,
+                path: first.into(),
+                from: None,
+            });
         }
     }
     out
@@ -363,14 +392,30 @@ fn is_hash(s: &str) -> bool {
 
 /// Files a commit changed against its first parent, like IntelliJ's log; a root commit against nothing.
 #[tauri::command(async)]
-pub fn git_commit_files(root: String, hash: String, parent: Option<String>) -> Result<Vec<ChangedFile>, String> {
+pub fn git_commit_files(
+    root: String,
+    hash: String,
+    parent: Option<String>,
+) -> Result<Vec<ChangedFile>, String> {
     // Only hex hashes reach git: nothing that could be read as an option.
     if !is_hash(&hash) || parent.as_deref().is_some_and(|p| !is_hash(p)) {
         return Err("Commit non valido".into());
     }
     let raw = match &parent {
         Some(p) => run(&root, &["diff", "--name-status", "-M", "-z", p, &hash])?,
-        None => run(&root, &["diff-tree", "--root", "-r", "--no-commit-id", "--name-status", "-M", "-z", &hash])?,
+        None => run(
+            &root,
+            &[
+                "diff-tree",
+                "--root",
+                "-r",
+                "--no-commit-id",
+                "--name-status",
+                "-M",
+                "-z",
+                &hash,
+            ],
+        )?,
     };
     Ok(parse_name_status(&raw))
 }
@@ -437,8 +482,22 @@ mod tests {
         let raw = "M\0src/a b.rs\0R087\0old.rs\0new 🦊.rs\0A\0x\0D\0y\0";
         let f = parse_name_status(raw);
         assert_eq!(f.len(), 4);
-        assert_eq!(f[0], ChangedFile { status: "M".into(), path: "src/a b.rs".into(), from: None });
-        assert_eq!(f[1], ChangedFile { status: "R".into(), path: "new 🦊.rs".into(), from: Some("old.rs".into()) });
+        assert_eq!(
+            f[0],
+            ChangedFile {
+                status: "M".into(),
+                path: "src/a b.rs".into(),
+                from: None
+            }
+        );
+        assert_eq!(
+            f[1],
+            ChangedFile {
+                status: "R".into(),
+                path: "new 🦊.rs".into(),
+                from: Some("old.rs".into())
+            }
+        );
         assert_eq!((f[2].status.as_str(), f[3].status.as_str()), ("A", "D"));
         assert!(parse_name_status("").is_empty());
         assert!(parse_name_status("R100\0only-old\0").is_empty());
@@ -474,16 +533,40 @@ mod tests {
         git(&["init", "-q"]);
         std::fs::write(dir.join("a 🦊.txt"), "uno\ndue\ntre\nquattro\n").unwrap();
         git(&["add", "."]);
-        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first"]);
+        git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "first",
+        ]);
         let first = git(&["rev-parse", "HEAD"]).trim().to_string();
-        let d = git_commit_diff(root.clone(), first.clone(), None, "a 🦊.txt".into(), None).unwrap();
+        let d =
+            git_commit_diff(root.clone(), first.clone(), None, "a 🦊.txt".into(), None).unwrap();
         assert!(d.contains("+uno"));
         git(&["mv", "a 🦊.txt", "b.txt"]);
         std::fs::write(dir.join("b.txt"), "uno\ndue\ntre\ncinque\n").unwrap();
         git(&["add", "."]);
-        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "second"]);
+        git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "second",
+        ]);
         let second = git(&["rev-parse", "HEAD"]).trim().to_string();
-        let d = git_commit_diff(root.clone(), second, Some(first), "b.txt".into(), Some("a 🦊.txt".into())).unwrap();
+        let d = git_commit_diff(
+            root.clone(),
+            second,
+            Some(first),
+            "b.txt".into(),
+            Some("a 🦊.txt".into()),
+        )
+        .unwrap();
         assert!(d.contains("-quattro") && d.contains("+cinque"), "{d}");
         assert!(git_commit_diff(root, "--output=x".into(), None, "b.txt".into(), None).is_err());
         std::fs::remove_dir_all(&dir).ok();
@@ -507,7 +590,11 @@ mod tests {
         assert_eq!(g[0].message, "Merge | feat");
         assert!(g[1].parents.is_empty() && g[1].refs.is_empty() && g[1].message.is_empty());
         assert!(parse_graph("").is_empty());
-        assert!(parse_graph("x\u{1f}\u{1f}HEAD\u{1f}a\u{1f}d\u{1f}m\u{1e}")[0].refs.is_empty());
+        assert!(
+            parse_graph("x\u{1f}\u{1f}HEAD\u{1f}a\u{1f}d\u{1f}m\u{1e}")[0]
+                .refs
+                .is_empty()
+        );
     }
 
     #[test]

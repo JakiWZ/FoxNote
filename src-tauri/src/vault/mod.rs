@@ -119,7 +119,12 @@ pub(crate) fn note_state(path: &Path) -> NoteState {
 /// E una busta di versione sconosciuta non va riscritta **affatto** — nemmeno
 /// ricifrandola nel formato che conosciamo, perché il contenuto originale
 /// andrebbe perso lo stesso. Meglio rifiutare il salvataggio e dirlo.
-pub(crate) fn write_note(path: &Path, text: &str, state: NoteState, keys: &KeySet) -> Result<(), String> {
+pub(crate) fn write_note(
+    path: &Path,
+    text: &str,
+    state: NoteState,
+    keys: &KeySet,
+) -> Result<(), String> {
     match state {
         NoteState::UnknownVersion => Err("Questa nota è stata scritta da una versione più \
              recente di FoxNote: aggiorna l'app invece di sovrascriverla."
@@ -248,7 +253,8 @@ pub(crate) fn notes_under(dir: &str) -> Vec<PathBuf> {
         .filter_map(|e| e.ok())
         .map(|e| e.path().to_path_buf())
         .filter(|p| {
-            !p.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+            !p.components()
+                .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
                 && p.extension().and_then(|e| e.to_str()) == Some("md")
         })
         .collect()

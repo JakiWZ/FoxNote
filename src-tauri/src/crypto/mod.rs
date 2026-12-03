@@ -46,7 +46,8 @@ pub struct CryptoState {
 /// panico a metà aggiornamento non lascia invarianti rotte da cui non si possa
 /// leggere. **Chiudere l'utente fuori dalle proprie note è il danno peggiore.**
 pub(crate) fn lock_or_recover<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|avvelenato| avvelenato.into_inner())
+    m.lock()
+        .unwrap_or_else(|avvelenato| avvelenato.into_inner())
 }
 
 #[derive(Default)]
@@ -56,8 +57,6 @@ struct Session {
     /// L'id con cui cifrare le note nuove.
     active: Option<String>,
 }
-
-
 
 // ---- Stato di sessione ----
 
@@ -213,7 +212,9 @@ pub fn crypto_encrypt_folder(
         if is_encrypted(&bytes) {
             continue;
         }
-        let Ok(text) = String::from_utf8(bytes) else { continue };
+        let Ok(text) = String::from_utf8(bytes) else {
+            continue;
+        };
         // Si procede nota per nota: se una fallisce, le altre restano fatte e
         // nessuna resta a metà, perché la scrittura è atomica.
         if crate::vault::write_atomic(&p, &encrypt_text(sk, &text)?).is_ok() {
@@ -246,7 +247,9 @@ pub fn crypto_decrypt_folder(
             continue;
         }
         // Una nota che non si decifra viene saltata, non distrutta.
-        let Ok(text) = decrypt_any(&keys, &bytes) else { continue };
+        let Ok(text) = decrypt_any(&keys, &bytes) else {
+            continue;
+        };
         if crate::vault::write_atomic(&p, text.as_bytes()).is_ok() {
             fatte += 1;
         }
@@ -333,7 +336,6 @@ pub fn crypto_decrypt_note(
     let text = decrypt_any(&keys, &bytes)?;
     crate::vault::write_atomic(Path::new(&path), text.as_bytes())
 }
-
 
 #[cfg(test)]
 mod tests;

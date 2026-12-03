@@ -127,7 +127,10 @@ pub(crate) fn set(text: &str, key: &str, value: &Value) -> Result<String, String
         i += 1;
         while let Some(next) = lines.get(i) {
             let blank_inside = next.trim().is_empty()
-                && lines[i..].iter().find(|l| !l.trim().is_empty()).is_some_and(|l| continues(l));
+                && lines[i..]
+                    .iter()
+                    .find(|l| !l.trim().is_empty())
+                    .is_some_and(|l| continues(l));
             if !(continues(next) || blank_inside) {
                 break;
             }
