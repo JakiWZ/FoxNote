@@ -1,0 +1,3 @@
+# Formatting-only commits, skipped by git blame (GitHub reads this file too).
+# cargo fmt on the whole Rust code
+cb95be4150e2e8c2c03af233e51d6cbde34acc2d
