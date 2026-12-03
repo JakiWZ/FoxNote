@@ -13,8 +13,8 @@ use tauri::State;
 use crate::crypto::{CryptoState, KeySet};
 
 use super::{
-    assert_parent_within, assert_within, note_state, read_note, reject_traversal,
-    safe_name, write_atomic, write_note, RenameResult,
+    assert_parent_within, assert_within, note_state, read_note, reject_traversal, safe_name,
+    write_atomic, write_note, RenameResult,
 };
 
 /// Read a note as text, transparently decrypting it when it is an encrypted
@@ -60,7 +60,12 @@ pub fn write_file(
 
 pub(crate) fn write_file_keyed(path: &str, content: &str, keys: &KeySet) -> Result<(), String> {
     reject_traversal(path)?;
-    safe_name(Path::new(path).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
+    safe_name(
+        Path::new(path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(""),
+    )?;
     let p = Path::new(path);
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -74,7 +79,12 @@ pub(crate) fn write_file_keyed(path: &str, content: &str, keys: &KeySet) -> Resu
 pub fn create_file(root: String, path: String) -> Result<(), String> {
     assert_parent_within(Path::new(&root), Path::new(&path))?;
     reject_traversal(&path)?;
-    safe_name(Path::new(&path).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
+    safe_name(
+        Path::new(&path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(""),
+    )?;
     if Path::new(&path).exists() {
         return Err("Esiste già un file con questo nome".into());
     }
@@ -88,7 +98,12 @@ pub fn create_file(root: String, path: String) -> Result<(), String> {
 pub fn create_folder(root: String, path: String) -> Result<(), String> {
     assert_parent_within(Path::new(&root), Path::new(&path))?;
     reject_traversal(&path)?;
-    safe_name(Path::new(&path).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
+    safe_name(
+        Path::new(&path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(""),
+    )?;
     fs::create_dir_all(&path).map_err(|e| e.to_string())
 }
 
@@ -119,7 +134,12 @@ pub(crate) fn rename_path_keyed(
     // l'ultimo segmento, quindi un `from` o un `to` fuori dal vault passavano.
     assert_within(base, Path::new(from))?;
     assert_parent_within(base, Path::new(to))?;
-    safe_name(Path::new(to).file_name().and_then(|s| s.to_str()).unwrap_or(""))?;
+    safe_name(
+        Path::new(to)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(""),
+    )?;
     if Path::new(to).exists() {
         return Err("Esiste già un elemento con questo nome".into());
     }
@@ -129,14 +149,22 @@ pub(crate) fn rename_path_keyed(
     super::index::mark(Path::new(to));
 
     if !was_dir {
-        return Ok(RenameResult { path: to.to_string(), unresolved_links: vec![], skipped_locked_notes: 0 });
+        return Ok(RenameResult {
+            path: to.to_string(),
+            unresolved_links: vec![],
+            skipped_locked_notes: 0,
+        });
     }
 
     let old_rel = relative_to_root(base, Path::new(from));
     let new_rel = relative_to_root(base, Path::new(to));
     let (unresolved_links, skipped_locked_notes) =
         rewrite_folder_path_links(base, &old_rel, &new_rel, keys);
-    Ok(RenameResult { path: to.to_string(), unresolved_links, skipped_locked_notes })
+    Ok(RenameResult {
+        path: to.to_string(),
+        unresolved_links,
+        skipped_locked_notes,
+    })
 }
 
 fn relative_to_root(root: &Path, p: &Path) -> String {
@@ -166,9 +194,15 @@ fn rewrite_folder_path_links(
         Ok(re) => re,
         Err(_) => return (unresolved_links, skipped_locked_notes),
     };
-    for entry in walkdir::WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
+    for entry in walkdir::WalkDir::new(root)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
         let path = entry.path();
-        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+        if path
+            .components()
+            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+        {
             continue;
         }
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
@@ -205,7 +239,11 @@ pub fn delete_path(root: String, path: String) -> Result<(), String> {
     let trash = Path::new(&root).join(".trash");
     fs::create_dir_all(&trash).map_err(|e| e.to_string())?;
 
-    let name = p.file_name().ok_or("Nome non valido")?.to_string_lossy().to_string();
+    let name = p
+        .file_name()
+        .ok_or("Nome non valido")?
+        .to_string_lossy()
+        .to_string();
     // Avoid clobbering an existing trashed item with the same name by nesting
     // it inside a numbered subfolder instead of mangling the filename with a
     // "N_" prefix: a real file already named e.g. "1_report.md" used to be
@@ -227,8 +265,7 @@ pub fn delete_path(root: String, path: String) -> Result<(), String> {
             // must tell the two apart by this file's presence, not by name,
             // or a real folder called e.g. "_dup1" gets silently unpacked
             // and its structure lost on restore (bug fix).
-            fs::write(parent.join(super::TRASH_DUP_SENTINEL), b"")
-                .map_err(|e| e.to_string())?;
+            fs::write(parent.join(super::TRASH_DUP_SENTINEL), b"").map_err(|e| e.to_string())?;
         }
     }
     fs::rename(p, &dest).map_err(|e| e.to_string())?;
@@ -239,9 +276,18 @@ pub fn delete_path(root: String, path: String) -> Result<(), String> {
 /// Save a pasted/dropped image (base64-encoded bytes) into the vault next to
 /// the note that received the paste. Returns the relative filename to embed.
 #[tauri::command]
-pub fn save_pasted_image(root: String, dir: String, ext: String, data_base64: String) -> Result<String, String> {
+pub fn save_pasted_image(
+    root: String,
+    dir: String,
+    ext: String,
+    data_base64: String,
+) -> Result<String, String> {
     use base64::Engine;
-    let ext = if ext.is_empty() { "png".to_string() } else { ext };
+    let ext = if ext.is_empty() {
+        "png".to_string()
+    } else {
+        ext
+    };
     safe_name(&format!("x.{ext}"))?;
     assert_within(Path::new(&root), Path::new(&dir))?;
     let bytes = base64::engine::general_purpose::STANDARD
@@ -285,7 +331,9 @@ pub(crate) fn rename_note_keyed(
         .ok_or("Nome del file non valido")?
         .to_string();
     let new_stem = new_name.trim_end_matches(".md").to_string();
-    let parent = from_path.parent().ok_or("La nota non ha una cartella superiore")?;
+    let parent = from_path
+        .parent()
+        .ok_or("La nota non ha una cartella superiore")?;
     let to_path = parent.join(format!("{new_stem}.md"));
     if to_path.exists() {
         return Err("Esiste già un elemento con questo nome".into());
@@ -303,9 +351,15 @@ pub(crate) fn rename_note_keyed(
     // happens to link to the renamed one.
     let mut unresolved_links = Vec::new();
     let mut skipped_locked_notes = 0usize;
-    for entry in walkdir::WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
+    for entry in walkdir::WalkDir::new(root)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
         let path = entry.path();
-        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+        if path
+            .components()
+            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+        {
             continue;
         }
         if path.extension().and_then(|e| e.to_str()) != Some("md") {
@@ -365,8 +419,14 @@ pub(crate) fn rename_file_keyed(
 ) -> Result<RenameResult, String> {
     safe_name(new_name)?;
     let from_path = Path::new(&from);
-    let old_full = from_path.file_name().and_then(|s| s.to_str()).ok_or("Nome non valido")?.to_string();
-    let parent = from_path.parent().ok_or("Il file non ha una cartella superiore")?;
+    let old_full = from_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("Nome non valido")?
+        .to_string();
+    let parent = from_path
+        .parent()
+        .ok_or("Il file non ha una cartella superiore")?;
     let to_path = parent.join(new_name);
     if to_path.exists() {
         return Err("Esiste già un elemento con questo nome".into());
@@ -376,13 +436,21 @@ pub(crate) fn rename_file_keyed(
     super::index::mark(&to_path);
 
     let esc = regex::escape(&old_full);
-    let embed_re = regex::Regex::new(&format!(r"(?i)(!?\[\[){}(\]\]|\|)", esc)).map_err(|e| e.to_string())?;
-    let md_re = regex::Regex::new(&format!(r"(?i)(\]\()([^)]*/)?{}(\))", esc)).map_err(|e| e.to_string())?;
+    let embed_re =
+        regex::Regex::new(&format!(r"(?i)(!?\[\[){}(\]\]|\|)", esc)).map_err(|e| e.to_string())?;
+    let md_re = regex::Regex::new(&format!(r"(?i)(\]\()([^)]*/)?{}(\))", esc))
+        .map_err(|e| e.to_string())?;
     let mut unresolved_links = Vec::new();
     let mut skipped_locked_notes = 0usize;
-    for entry in walkdir::WalkDir::new(root).into_iter().filter_map(|e| e.ok()) {
+    for entry in walkdir::WalkDir::new(root)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
         let path = entry.path();
-        if path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+        if path
+            .components()
+            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+        {
             continue;
         }
         if path.extension().and_then(|e| e.to_str()) != Some("md") {

@@ -50,7 +50,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
 
 /// Una nota è un `.md` fuori dalle cartelle nascoste (`.git`, `.trash`, ...).
 pub(crate) fn is_note_path(path: &Path) -> bool {
-    !path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+    !path
+        .components()
+        .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
         && path.extension().and_then(|e| e.to_str()) == Some("md")
 }
 
@@ -165,7 +167,10 @@ fn index_note(
     )?;
     if let Some(text) = text {
         let id = tx.last_insert_rowid();
-        tx.execute("INSERT INTO docs(rowid, text) VALUES(?1, ?2)", params![id, text])?;
+        tx.execute(
+            "INSERT INTO docs(rowid, text) VALUES(?1, ?2)",
+            params![id, text],
+        )?;
         for (key, value) in super::frontmatter::parse(text) {
             tx.execute(
                 "INSERT INTO props(note_id, key, value) VALUES(?1, ?2, ?3)",
@@ -173,7 +178,10 @@ fn index_note(
             )?;
         }
         for (tag, n) in note_tags(text) {
-            tx.execute("INSERT INTO tags(note_id, tag, n) VALUES(?1, ?2, ?3)", params![id, tag, n as i64])?;
+            tx.execute(
+                "INSERT INTO tags(note_id, tag, n) VALUES(?1, ?2, ?3)",
+                params![id, tag, n as i64],
+            )?;
         }
     }
     // Una nota che c'era e ora è cifrata: il suo testo in chiaro è nei segmenti FTS.
@@ -195,7 +203,9 @@ static DIRTY: Mutex<Option<HashMap<String, Dirty>>> = Mutex::new(None);
 
 /// The watcher started on `root`: the next query checks everything once.
 pub(crate) fn watch(root: &str) {
-    lock_or_recover(&DIRTY).get_or_insert_with(HashMap::new).insert(root.to_string(), Dirty::All);
+    lock_or_recover(&DIRTY)
+        .get_or_insert_with(HashMap::new)
+        .insert(root.to_string(), Dirty::All);
 }
 
 /// Something changed at `path` (written, renamed, moved, deleted). Paths in
@@ -203,8 +213,13 @@ pub(crate) fn watch(root: &str) {
 pub(crate) fn mark(path: &Path) {
     let mut map = lock_or_recover(&DIRTY);
     for (root, dirty) in map.get_or_insert_with(HashMap::new).iter_mut() {
-        let Ok(rel) = path.strip_prefix(root) else { continue };
-        if rel.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+        let Ok(rel) = path.strip_prefix(root) else {
+            continue;
+        };
+        if rel
+            .components()
+            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+        {
             continue;
         }
         if let Dirty::Paths(set) = dirty {
@@ -250,9 +265,17 @@ fn refresh_paths(conn: &mut Connection, paths: &HashSet<PathBuf>) -> rusqlite::R
             files.push(p.clone());
         }
     }
-    let scopes: Vec<String> = paths.iter().map(|p| p.to_string_lossy().to_string()).collect();
+    let scopes: Vec<String> = paths
+        .iter()
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
     refresh_scope(conn, files, |key| {
-        scopes.iter().any(|s| key == s || key.strip_prefix(s.as_str()).is_some_and(|r| r.starts_with('/')))
+        scopes.iter().any(|s| {
+            key == s
+                || key
+                    .strip_prefix(s.as_str())
+                    .is_some_and(|r| r.starts_with('/'))
+        })
     })
 }
 
@@ -323,15 +346,26 @@ fn synced(root: &str) -> Option<Connection> {
 
 fn paths(conn: &Connection, sql: &str, args: &[&str]) -> Option<Vec<PathBuf>> {
     let mut st = conn.prepare(sql).ok()?;
-    let rows = st.query_map(rusqlite::params_from_iter(args), |r| r.get::<_, String>(0)).ok()?;
+    let rows = st
+        .query_map(rusqlite::params_from_iter(args), |r| r.get::<_, String>(0))
+        .ok()?;
     Some(rows.filter_map(Result::ok).map(PathBuf::from).collect())
 }
 
 /// The encrypted notes, from the index; None when there is no index.
 pub(crate) fn encrypted_paths(root: &str) -> Option<Vec<String>> {
     let conn = synced(root)?;
-    let found = paths(&conn, "SELECT path FROM notes WHERE encrypted=1 ORDER BY path", &[])?;
-    Some(found.into_iter().map(|p| p.to_string_lossy().to_string()).collect())
+    let found = paths(
+        &conn,
+        "SELECT path FROM notes WHERE encrypted=1 ORDER BY path",
+        &[],
+    )?;
+    Some(
+        found
+            .into_iter()
+            .map(|p| p.to_string_lossy().to_string())
+            .collect(),
+    )
 }
 
 /// Le note da leggere per trovare `needle_lc` (già minuscola): quelle che la
@@ -350,10 +384,18 @@ pub(crate) fn candidates(root: &str, needle_lc: &str, include_encrypted: bool) -
         } else {
             // ponytail: sotto i 3 caratteri il trigram non filtra, si leggono
             // tutte le note in chiaro. Cresce col vault: solo se pesa davvero.
-            paths(&conn, "SELECT path FROM notes WHERE encrypted=0 ORDER BY path", &[])?
+            paths(
+                &conn,
+                "SELECT path FROM notes WHERE encrypted=0 ORDER BY path",
+                &[],
+            )?
         };
         if include_encrypted {
-            out.extend(paths(&conn, "SELECT path FROM notes WHERE encrypted=1 ORDER BY path", &[])?);
+            out.extend(paths(
+                &conn,
+                "SELECT path FROM notes WHERE encrypted=1 ORDER BY path",
+                &[],
+            )?);
         }
         Some(out)
     };
@@ -366,9 +408,13 @@ type CachedTags = (Vec<(String, usize)>, Vec<PathBuf>);
 /// leggere dal vivo. `None` se l'indice non è disponibile.
 pub(crate) fn cached_tags(root: &str) -> Option<CachedTags> {
     let conn = synced(root)?;
-    let mut st = conn.prepare("SELECT tag, SUM(n) FROM tags GROUP BY tag").ok()?;
+    let mut st = conn
+        .prepare("SELECT tag, SUM(n) FROM tags GROUP BY tag")
+        .ok()?;
     let tags = st
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize)))
+        .query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize))
+        })
         .ok()?
         .filter_map(Result::ok)
         .collect();
@@ -392,19 +438,41 @@ pub(crate) fn notes_with_props(root: &str) -> Option<Vec<IndexedNote>> {
     let mut by_id: HashMap<i64, IndexedNote> = HashMap::new();
     let mut order = Vec::new();
     {
-        let mut st = conn.prepare("SELECT id, path, mtime FROM notes WHERE encrypted=0 ORDER BY path").ok()?;
+        let mut st = conn
+            .prepare("SELECT id, path, mtime FROM notes WHERE encrypted=0 ORDER BY path")
+            .ok()?;
         let rows = st
-            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })
             .ok()?;
         for (id, path, mtime) in rows.filter_map(Result::ok) {
             order.push(id);
-            by_id.insert(id, IndexedNote { path, props: Default::default(), tags: vec![], mtime });
+            by_id.insert(
+                id,
+                IndexedNote {
+                    path,
+                    props: Default::default(),
+                    tags: vec![],
+                    mtime,
+                },
+            );
         }
     }
     {
         let mut st = conn.prepare("SELECT note_id, key, value FROM props").ok()?;
         let rows = st
-            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
             .ok()?;
         for (id, key, value) in rows.filter_map(Result::ok) {
             if let (Some(n), Ok(v)) = (by_id.get_mut(&id), serde_json::from_str(&value)) {
@@ -414,12 +482,19 @@ pub(crate) fn notes_with_props(root: &str) -> Option<Vec<IndexedNote>> {
     }
     {
         let mut st = conn.prepare("SELECT note_id, tag FROM tags").ok()?;
-        let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).ok()?;
+        let rows = st
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+            .ok()?;
         for (id, tag) in rows.filter_map(Result::ok) {
             if let Some(n) = by_id.get_mut(&id) {
                 n.tags.push(tag);
             }
         }
     }
-    Some(order.into_iter().filter_map(|id| by_id.remove(&id)).collect())
+    Some(
+        order
+            .into_iter()
+            .filter_map(|id| by_id.remove(&id))
+            .collect(),
+    )
 }

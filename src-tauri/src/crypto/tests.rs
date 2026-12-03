@@ -63,11 +63,8 @@ fn vault_misto(nome: &str) -> (PathBuf, KeySet) {
 #[test]
 fn counting_tells_the_user_how_many_notes_will_change() {
     let (dir, _) = vault_misto("conteggio");
-    let (chiare, cifrate) = crypto_count_notes(
-        dir.to_string_lossy().into(),
-        dir.to_string_lossy().into(),
-    )
-    .unwrap();
+    let (chiare, cifrate) =
+        crypto_count_notes(dir.to_string_lossy().into(), dir.to_string_lossy().into()).unwrap();
     assert_eq!((chiare, cifrate), (2, 1), "il conteggio non torna");
 }
 
@@ -111,7 +108,11 @@ fn a_note_that_cannot_be_decrypted_is_skipped_not_destroyed() {
         id: [0x99; KEY_ID_LEN],
         key: Zeroizing::new([7u8; KEY_LEN]),
     };
-    fs::write(&estranea, encrypt_text(&altra, "roba di un altro vault").unwrap()).unwrap();
+    fs::write(
+        &estranea,
+        encrypt_text(&altra, "roba di un altro vault").unwrap(),
+    )
+    .unwrap();
     let prima = fs::read(&estranea).unwrap();
 
     let mut fatte = 0;
@@ -120,7 +121,9 @@ fn a_note_that_cannot_be_decrypted_is_skipped_not_destroyed() {
         if !is_encrypted(&b) {
             continue;
         }
-        let Ok(t) = decrypt_any(&set, &b) else { continue };
+        let Ok(t) = decrypt_any(&set, &b) else {
+            continue;
+        };
         crate::vault::write_atomic(&p, t.as_bytes()).unwrap();
         fatte += 1;
     }

@@ -78,7 +78,11 @@ fn trash_roundtrip() {
     let root = tempdir("trash_roundtrip");
     let file = root.join("note.md");
     fs::write(&file, "hi").unwrap();
-    delete_path(root.to_string_lossy().to_string(), file.to_string_lossy().to_string()).unwrap();
+    delete_path(
+        root.to_string_lossy().to_string(),
+        file.to_string_lossy().to_string(),
+    )
+    .unwrap();
     assert!(!file.exists());
     let items = list_trash(root.to_string_lossy().to_string()).unwrap();
     assert_eq!(items.len(), 1);
@@ -95,12 +99,19 @@ fn trashing_a_file_whose_name_starts_with_a_digit_keeps_its_real_name_on_restore
     let root = tempdir("trash_digit_name");
     let file = root.join("1_backup.md");
     fs::write(&file, "contenuto originale").unwrap();
-    delete_path(root.to_string_lossy().to_string(), file.to_string_lossy().to_string()).unwrap();
+    delete_path(
+        root.to_string_lossy().to_string(),
+        file.to_string_lossy().to_string(),
+    )
+    .unwrap();
     assert!(!file.exists());
 
     let items = list_trash(root.to_string_lossy().to_string()).unwrap();
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0].name, "1_backup.md", "il nome non deve essere alterato senza collisione");
+    assert_eq!(
+        items[0].name, "1_backup.md",
+        "il nome non deve essere alterato senza collisione"
+    );
 
     restore_trash(root.to_string_lossy().to_string(), items[0].name.clone()).unwrap();
     assert!(file.exists(), "il file deve tornare con il suo nome esatto");
@@ -118,11 +129,19 @@ fn trashing_a_real_folder_named_like_the_collision_scheme_survives_intact() {
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("dentro.md"), "contenuto").unwrap();
 
-    delete_path(root.to_string_lossy().to_string(), folder.to_string_lossy().to_string()).unwrap();
+    delete_path(
+        root.to_string_lossy().to_string(),
+        folder.to_string_lossy().to_string(),
+    )
+    .unwrap();
     assert!(!folder.exists());
 
     let items = list_trash(root.to_string_lossy().to_string()).unwrap();
-    assert_eq!(items.len(), 1, "la cartella deve comparire come UNA sola voce, non spacchettata");
+    assert_eq!(
+        items.len(),
+        1,
+        "la cartella deve comparire come UNA sola voce, non spacchettata"
+    );
     assert_eq!(items[0].name, "_dup1");
     assert!(items[0].is_dir);
 
@@ -140,11 +159,19 @@ fn trashing_two_items_with_the_same_name_nests_the_second_and_restores_both() {
     let root = tempdir("trash_collision");
     let file1 = root.join("nota.md");
     fs::write(&file1, "prima versione").unwrap();
-    delete_path(root.to_string_lossy().to_string(), file1.to_string_lossy().to_string()).unwrap();
+    delete_path(
+        root.to_string_lossy().to_string(),
+        file1.to_string_lossy().to_string(),
+    )
+    .unwrap();
 
     let file2 = root.join("nota.md");
     fs::write(&file2, "seconda versione").unwrap();
-    delete_path(root.to_string_lossy().to_string(), file2.to_string_lossy().to_string()).unwrap();
+    delete_path(
+        root.to_string_lossy().to_string(),
+        file2.to_string_lossy().to_string(),
+    )
+    .unwrap();
 
     let mut items = list_trash(root.to_string_lossy().to_string()).unwrap();
     assert_eq!(items.len(), 2);
@@ -156,7 +183,10 @@ fn trashing_two_items_with_the_same_name_nests_the_second_and_restores_both() {
     restore_trash(root.to_string_lossy().to_string(), "nota.md".to_string()).unwrap();
     assert_eq!(fs::read_to_string(&file1).unwrap(), "prima versione");
 
-    let e = restore_trash(root.to_string_lossy().to_string(), "_dup1/nota.md".to_string());
+    let e = restore_trash(
+        root.to_string_lossy().to_string(),
+        "_dup1/nota.md".to_string(),
+    );
     assert!(
         e.is_err(),
         "restituire la seconda ora collide con la prima già ripristinata"
@@ -253,7 +283,12 @@ fn writing_creates_the_file_without_touching_its_neighbours() {
     let keep = dir.join("intatta.md");
     fs::write(&keep, "non toccarmi").unwrap();
 
-    write_file_keyed(&dir.join("nuova.md").to_string_lossy(), "contenuto", &no_keys()).unwrap();
+    write_file_keyed(
+        &dir.join("nuova.md").to_string_lossy(),
+        "contenuto",
+        &no_keys(),
+    )
+    .unwrap();
 
     assert_eq!(fs::read_to_string(&keep).unwrap(), "non toccarmi");
 }
@@ -387,7 +422,9 @@ fn the_temporary_file_is_hidden_so_the_vault_ignores_it() {
     assert_eq!(albero.len(), 1, "il temporaneo compare nell'albero");
     assert_eq!(albero[0].name, "vera.md");
     assert_eq!(
-        search_vault_keyed(&root, "girasole", &no_keys()).unwrap().len(),
+        search_vault_keyed(&root, "girasole", &no_keys())
+            .unwrap()
+            .len(),
         1,
         "la ricerca legge dentro il temporaneo"
     );
@@ -540,7 +577,10 @@ fn the_error_messages_are_in_italian() {
     let e = scan_vault(file.to_string_lossy().into())
         .err()
         .expect("una nota non è una cartella");
-    assert!(e.contains("Non è una cartella"), "messaggio non tradotto: {e}");
+    assert!(
+        e.contains("Non è una cartella"),
+        "messaggio non tradotto: {e}"
+    );
 
     let altra = dir.join("altra.md");
     fs::write(&altra, "y").unwrap();
@@ -570,7 +610,10 @@ fn the_encrypted_notes_are_listed_without_unlocking_the_vault() {
     elenco.sort();
     assert_eq!(elenco.len(), 2, "elenco sbagliato: {elenco:?}");
     assert!(elenco.iter().all(|p| p.ends_with(".md")));
-    assert!(elenco.iter().any(|p| p.ends_with("annidata.md")), "salta le sottocartelle");
+    assert!(
+        elenco.iter().any(|p| p.ends_with("annidata.md")),
+        "salta le sottocartelle"
+    );
     assert!(
         !elenco.iter().any(|p| p.ends_with("chiara.md")),
         "una nota in chiaro è stata segnata come cifrata"
@@ -615,14 +658,24 @@ fn saving_an_encrypted_note_while_locked_fails_instead_of_clobbering_it() {
 #[test]
 fn search_and_tags_cover_encrypted_notes_only_when_unlocked() {
     let dir = tempdir("enc_search");
-    write_encrypted(&dir.join("segreta.md"), "riga con ago nel pagliaio\n#riservato\n");
+    write_encrypted(
+        &dir.join("segreta.md"),
+        "riga con ago nel pagliaio\n#riservato\n",
+    );
     fs::write(dir.join("chiara.md"), "nessun ago qui, ma #pubblico\n").unwrap();
     let root = dir.to_string_lossy().to_string();
 
     let locked = search_vault_keyed(&root, "ago nel pagliaio", &no_keys()).unwrap();
-    assert!(locked.is_empty(), "la ricerca legge le note cifrate da bloccata");
+    assert!(
+        locked.is_empty(),
+        "la ricerca legge le note cifrate da bloccata"
+    );
     let unlocked = search_vault_keyed(&root, "ago nel pagliaio", &test_keys()).unwrap();
-    assert_eq!(unlocked.len(), 1, "la ricerca non trova la nota cifrata da sbloccata");
+    assert_eq!(
+        unlocked.len(),
+        1,
+        "la ricerca non trova la nota cifrata da sbloccata"
+    );
 
     let tags_locked = collect_tags_keyed(&root, &no_keys()).unwrap();
     assert!(!tags_locked.iter().any(|(t, _)| t == "riservato"));
@@ -651,7 +704,10 @@ fn renaming_a_note_does_not_decrypt_the_notes_that_link_to_it() {
     .unwrap();
 
     let raw = fs::read(&linker).unwrap();
-    assert!(crypto::is_encrypted(&raw), "la nota collegata è stata decifrata");
+    assert!(
+        crypto::is_encrypted(&raw),
+        "la nota collegata è stata decifrata"
+    );
     assert_eq!(
         crypto::decrypt_any(&test_keys(), &raw).unwrap(),
         "vedi [[nuovo bersaglio]] per i dettagli\n",
@@ -676,7 +732,11 @@ fn renaming_while_locked_leaves_encrypted_notes_untouched() {
     )
     .unwrap();
 
-    assert_eq!(fs::read(&linker).unwrap(), before, "la nota cifrata è stata alterata");
+    assert_eq!(
+        fs::read(&linker).unwrap(),
+        before,
+        "la nota cifrata è stata alterata"
+    );
     // Bug fix: prima questo caso passava sotto silenzio. Ora deve essere
     // segnalato al chiamante invece di apparire come una rename pulita.
     assert_eq!(
@@ -835,8 +895,12 @@ fn short_queries_and_quotes_still_match() {
 /// Quante note l'indice trova per `word`, interrogando FTS5 e non i byte del file.
 fn indexed_matches(dir: &Path, word: &str) -> i64 {
     let db = rusqlite::Connection::open(dir.join(".foxnote/index.db")).unwrap();
-    db.query_row("SELECT count(*) FROM docs WHERE docs MATCH ?1", [format!("\"{word}\"")], |r| r.get(0))
-        .unwrap()
+    db.query_row(
+        "SELECT count(*) FROM docs WHERE docs MATCH ?1",
+        [format!("\"{word}\"")],
+        |r| r.get(0),
+    )
+    .unwrap()
 }
 
 /// Righe di tag che l'indice tiene per la nota il cui percorso finisce per `name`.
@@ -853,23 +917,50 @@ fn indexed_tag_rows(dir: &Path, name: &str) -> i64 {
 #[test]
 fn the_index_never_stores_encrypted_notes_and_ignores_itself() {
     let dir = tempdir("index_no_secrets");
-    write_encrypted(&dir.join("segreta.md"), "il codice è pagliaio-segretissimo #riservato\n");
+    write_encrypted(
+        &dir.join("segreta.md"),
+        "il codice è pagliaio-segretissimo #riservato\n",
+    );
     fs::write(dir.join("chiara.md"), "una nota in chiaro #pubblico\n").unwrap();
     let root = dir.to_string_lossy().to_string();
 
     // Sbloccata la nota si trova (lettura dal vivo), ma l'indice non la contiene.
-    assert_eq!(search_vault_keyed(&root, "segretissimo", &test_keys()).unwrap().len(), 1);
+    assert_eq!(
+        search_vault_keyed(&root, "segretissimo", &test_keys())
+            .unwrap()
+            .len(),
+        1
+    );
     collect_tags_keyed(&root, &test_keys()).unwrap();
     // FTS5 salva trigrammi, non il testo: i byte del file non dicono niente.
     // Si interroga l'indice, con un controllo positivo sulla nota in chiaro
     // che prova che la query saprebbe trovare qualcosa.
-    assert_eq!(indexed_matches(&dir, "segretissimo"), 0, "il testo cifrato è nell'indice");
-    assert_eq!(indexed_matches(&dir, "chiaro"), 1, "la nota in chiaro non è nell'indice");
-    assert_eq!(indexed_tag_rows(&dir, "segreta.md"), 0, "i tag cifrati sono nell'indice");
+    assert_eq!(
+        indexed_matches(&dir, "segretissimo"),
+        0,
+        "il testo cifrato è nell'indice"
+    );
+    assert_eq!(
+        indexed_matches(&dir, "chiaro"),
+        1,
+        "la nota in chiaro non è nell'indice"
+    );
+    assert_eq!(
+        indexed_tag_rows(&dir, "segreta.md"),
+        0,
+        "i tag cifrati sono nell'indice"
+    );
     // La cartella dell'indice non compare nell'albero né nelle ricerche, e si
     // ignora da sola per git.
-    assert!(scan_vault(root.clone()).unwrap().tree.iter().all(|n| n.name != ".foxnote"));
-    assert_eq!(fs::read_to_string(dir.join(".foxnote/.gitignore")).unwrap(), "*\n");
+    assert!(scan_vault(root.clone())
+        .unwrap()
+        .tree
+        .iter()
+        .all(|n| n.name != ".foxnote"));
+    assert_eq!(
+        fs::read_to_string(dir.join(".foxnote/.gitignore")).unwrap(),
+        "*\n"
+    );
 }
 
 #[test]
@@ -878,7 +969,11 @@ fn a_corrupt_index_is_rebuilt_not_fatal() {
     fs::write(dir.join("a.md"), "il girasole\n").unwrap();
     let root = dir.to_string_lossy().to_string();
     assert_eq!(hits(&root, "girasole"), ["a.md"]);
-    fs::write(dir.join(".foxnote/index.db"), b"questo non e' sqlite, ma lunghetto abbastanza da provarci").unwrap();
+    fs::write(
+        dir.join(".foxnote/index.db"),
+        b"questo non e' sqlite, ma lunghetto abbastanza da provarci",
+    )
+    .unwrap();
     assert_eq!(hits(&root, "girasole"), ["a.md"]);
 }
 
@@ -890,7 +985,10 @@ fn tag_counts_come_from_the_index_and_follow_changes() {
     let t = collect_tags_keyed(&root, &no_keys()).unwrap();
     assert_eq!(t, [("uno".to_string(), 2), ("due".to_string(), 1)]);
     fs::write(dir.join("a.md"), "#tre e basta\n").unwrap();
-    assert_eq!(collect_tags_keyed(&root, &no_keys()).unwrap(), [("tre".to_string(), 1)]);
+    assert_eq!(
+        collect_tags_keyed(&root, &no_keys()).unwrap(),
+        [("tre".to_string(), 1)]
+    );
 }
 
 #[test]
@@ -904,12 +1002,23 @@ fn a_note_that_becomes_encrypted_leaves_the_index() {
     assert_eq!(indexed_matches(&dir, "parolasegreta"), 1);
 
     write_encrypted(&dir.join("a.md"), "dentro c'è parolasegreta e #riservato\n");
-    assert!(hits(&root, "parolasegreta").is_empty(), "bloccata, la nota cifrata si trova");
-    assert_eq!(indexed_matches(&dir, "parolasegreta"), 0, "il testo è rimasto nell'indice");
+    assert!(
+        hits(&root, "parolasegreta").is_empty(),
+        "bloccata, la nota cifrata si trova"
+    );
+    assert_eq!(
+        indexed_matches(&dir, "parolasegreta"),
+        0,
+        "il testo è rimasto nell'indice"
+    );
     assert_eq!(indexed_tag_rows(&dir, "a.md"), 0);
     let db = rusqlite::Connection::open(dir.join(".foxnote/index.db")).unwrap();
     let encrypted: i64 = db
-        .query_row("SELECT encrypted FROM notes WHERE path LIKE '%a.md'", [], |r| r.get(0))
+        .query_row(
+            "SELECT encrypted FROM notes WHERE path LIKE '%a.md'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(encrypted, 1);
 }
@@ -924,7 +1033,11 @@ fn fm_set(text: &str, key: &str, value: serde_json::Value) -> String {
 fn frontmatter_set_changes_only_the_key_it_is_asked_to() {
     let text = "---\n# nota mia\nstato: todo\ndue: 2026-10-21\ntags:\n  - a\n  - b\ndone: false\n---\nCorpo\nstato: no\n";
     let out = fm_set(text, "stato", serde_json::json!("doing"));
-    assert_eq!(out, text.replace("stato: todo", "stato: doing"), "toccato altro che la chiave");
+    assert_eq!(
+        out,
+        text.replace("stato: todo", "stato: doing"),
+        "toccato altro che la chiave"
+    );
     // Una lista si rimpiazza intera, senza lasciare righe orfane.
     let out = fm_set(text, "tags", serde_json::json!(["x"]));
     assert_eq!(out, text.replace("tags:\n  - a\n  - b\n", "tags:\n  - x\n"));
@@ -933,19 +1046,39 @@ fn frontmatter_set_changes_only_the_key_it_is_asked_to() {
     let out = fm_set(text, "n", serde_json::json!(3));
     assert!(out.contains("done: false\nn: 3\n---\nCorpo"), "{out}");
     let out = fm_set(text, "codice", serde_json::json!("007"));
-    assert!(out.contains("codice: '007'\n") || out.contains("codice: \"007\"\n"), "{out}");
+    assert!(
+        out.contains("codice: '007'\n") || out.contains("codice: \"007\"\n"),
+        "{out}"
+    );
     let out = fm_set(text, "scadenza", serde_json::json!("2026-11-02"));
     assert!(out.contains("scadenza: 2026-11-02\n"), "{out}");
 }
 
 #[test]
 fn frontmatter_set_creates_and_clears() {
-    assert_eq!(fm_set("Solo corpo\n", "stato", serde_json::json!("todo")), "---\nstato: todo\n---\nSolo corpo\n");
+    assert_eq!(
+        fm_set("Solo corpo\n", "stato", serde_json::json!("todo")),
+        "---\nstato: todo\n---\nSolo corpo\n"
+    );
     // Cella svuotata = chiave tolta; su una nota senza frontmatter non cambia niente.
-    assert_eq!(fm_set("---\nstato: todo\nx: 1\n---\nC\n", "stato", serde_json::Value::Null), "---\nx: 1\n---\nC\n");
-    assert_eq!(fm_set("Solo corpo\n", "stato", serde_json::Value::Null), "Solo corpo\n");
+    assert_eq!(
+        fm_set(
+            "---\nstato: todo\nx: 1\n---\nC\n",
+            "stato",
+            serde_json::Value::Null
+        ),
+        "---\nx: 1\n---\nC\n"
+    );
+    assert_eq!(
+        fm_set("Solo corpo\n", "stato", serde_json::Value::Null),
+        "Solo corpo\n"
+    );
     // Blocco `|` con riga vuota dentro: se ne va tutto, non resta niente di orfano.
-    let out = fm_set("---\nnota: |\n  a\n\n  b\nz: 1\n---\n", "nota", serde_json::json!("ok"));
+    let out = fm_set(
+        "---\nnota: |\n  a\n\n  b\nz: 1\n---\n",
+        "nota",
+        serde_json::json!("ok"),
+    );
     assert_eq!(out, "---\nnota: ok\nz: 1\n---\n");
     assert!(frontmatter::set("---\n---\n", "a: b", &serde_json::json!(1)).is_err());
     assert!(frontmatter::set("---\n---\n", "a", &serde_json::json!({"x": 1})).is_err());
@@ -953,7 +1086,9 @@ fn frontmatter_set_creates_and_clears() {
 
 #[test]
 fn frontmatter_parse_reads_typed_values() {
-    let m = frontmatter::parse("---\nn: 3\nok: true\nd: 2026-10-21\nl:\n  - a\n  - '[[b]]'\n---\ncorpo");
+    let m = frontmatter::parse(
+        "---\nn: 3\nok: true\nd: 2026-10-21\nl:\n  - a\n  - '[[b]]'\n---\ncorpo",
+    );
     assert_eq!(m["n"], 3);
     assert_eq!(m["ok"], true);
     assert_eq!(m["d"], "2026-10-21");
@@ -966,7 +1101,14 @@ fn task_vault(name: &str) -> (PathBuf, String) {
     let dir = tempdir(name);
     fs::create_dir_all(dir.join("Tasks")).unwrap();
     fs::create_dir_all(dir.join("Altro")).unwrap();
-    for (i, (stato, due, done)) in [("todo", "2026-10-21", false), ("doing", "2026-10-22", false), ("done", "2026-10-23", true)].iter().enumerate() {
+    for (i, (stato, due, done)) in [
+        ("todo", "2026-10-21", false),
+        ("doing", "2026-10-22", false),
+        ("done", "2026-10-23", true),
+    ]
+    .iter()
+    .enumerate()
+    {
         fs::write(
             dir.join(format!("Tasks/compito-{}.md", i + 1)),
             format!("---\nstatus: {stato}\ndue: {due}\ndone: {done}\ntags: [lavoro]\n---\nCorpo #cosa\n"),
@@ -986,18 +1128,46 @@ fn task_vault(name: &str) -> (PathBuf, String) {
 #[test]
 fn a_base_file_selects_rows_and_types_columns() {
     let (dir, root) = task_vault("base_query");
-    let r = query_base_keyed(&root, Some(&dir.join("Tasks.base").to_string_lossy()), &no_keys()).unwrap();
+    let r = query_base_keyed(
+        &root,
+        Some(&dir.join("Tasks.base").to_string_lossy()),
+        &no_keys(),
+    )
+    .unwrap();
     // inFolder + != "done": due righe, nessuna da Altro/.
     let mut names: Vec<&str> = r.rows.iter().map(|x| x.name.as_str()).collect();
     names.sort();
     assert_eq!(names, ["compito-1", "compito-2"]);
-    let cols: Vec<(&str, &str, bool)> = r.columns.iter().map(|c| (c.key.as_str(), c.ty.as_str(), c.declared)).collect();
-    assert_eq!(cols, [("file.name", "text", false), ("status", "select", true), ("due", "date", true), ("done", "checkbox", true), ("extra", "text", false)]);
+    let cols: Vec<(&str, &str, bool)> = r
+        .columns
+        .iter()
+        .map(|c| (c.key.as_str(), c.ty.as_str(), c.declared))
+        .collect();
+    assert_eq!(
+        cols,
+        [
+            ("file.name", "text", false),
+            ("status", "select", true),
+            ("due", "date", true),
+            ("done", "checkbox", true),
+            ("extra", "text", false)
+        ]
+    );
     assert_eq!(r.columns[1].label, "Stato");
-    assert_eq!(r.columns[1].options.iter().map(|o| o.name.as_str()).collect::<Vec<_>>(), ["todo", "doing", "done"]);
+    assert_eq!(
+        r.columns[1]
+            .options
+            .iter()
+            .map(|o| o.name.as_str())
+            .collect::<Vec<_>>(),
+        ["todo", "doing", "done"]
+    );
     assert_eq!(r.rows[0].values["status"], "todo");
     assert_eq!(r.rows[0].values["done"], false);
-    assert_eq!(r.sort.as_ref().map(|s| (s.key.as_str(), s.desc)), Some(("due", true)));
+    assert_eq!(
+        r.sort.as_ref().map(|s| (s.key.as_str(), s.desc)),
+        Some(("due", true))
+    );
     assert_eq!(r.new_folder.as_deref(), Some("Tasks"));
     assert_eq!(r.name, "Tabella");
 }
@@ -1008,8 +1178,14 @@ fn the_default_base_lists_every_note_with_what_it_finds() {
     let r = query_base_keyed(&root, None, &no_keys()).unwrap();
     assert_eq!(r.rows.len(), 4);
     let keys: Vec<&str> = r.columns.iter().map(|c| c.key.as_str()).collect();
-    assert_eq!(keys, ["file.name", "file.folder", "done", "due", "status", "tags"]);
-    assert!(r.columns.iter().all(|c| !c.declared), "senza .base nessuna cella è modificabile");
+    assert_eq!(
+        keys,
+        ["file.name", "file.folder", "done", "due", "status", "tags"]
+    );
+    assert!(
+        r.columns.iter().all(|c| !c.declared),
+        "senza .base nessuna cella è modificabile"
+    );
 }
 
 #[test]
@@ -1017,13 +1193,38 @@ fn base_filters_support_tags_and_or_not_and_reject_the_rest() {
     let (dir, root) = task_vault("base_filters");
     let q = |filters: &str| {
         fs::write(dir.join("F.base"), format!("filters:\n{filters}\n")).unwrap();
-        query_base_keyed(&root, Some(&dir.join("F.base").to_string_lossy()), &no_keys())
+        query_base_keyed(
+            &root,
+            Some(&dir.join("F.base").to_string_lossy()),
+            &no_keys(),
+        )
     };
     // hasTag guarda sia i tag nel corpo sia la proprietà `tags`.
-    assert_eq!(q("  and:\n    - file.hasTag(\"cosa\")").unwrap().rows.len(), 3);
-    assert_eq!(q("  and:\n    - file.hasTag(\"lavoro\")").unwrap().rows.len(), 3);
-    assert_eq!(q("  or:\n    - status == \"todo\"\n    - done == true").unwrap().rows.len(), 3);
-    assert_eq!(q("  not:\n    - file.inFolder(\"Tasks\")").unwrap().rows.len(), 1);
+    assert_eq!(
+        q("  and:\n    - file.hasTag(\"cosa\")").unwrap().rows.len(),
+        3
+    );
+    assert_eq!(
+        q("  and:\n    - file.hasTag(\"lavoro\")")
+            .unwrap()
+            .rows
+            .len(),
+        3
+    );
+    assert_eq!(
+        q("  or:\n    - status == \"todo\"\n    - done == true")
+            .unwrap()
+            .rows
+            .len(),
+        3
+    );
+    assert_eq!(
+        q("  not:\n    - file.inFolder(\"Tasks\")")
+            .unwrap()
+            .rows
+            .len(),
+        1
+    );
     let err = q("  and:\n    - 'file.mtime > now()'").err().unwrap();
     assert!(err.contains("Filtro non supportato"), "{err}");
 }
@@ -1031,26 +1232,65 @@ fn base_filters_support_tags_and_or_not_and_reject_the_rest() {
 #[test]
 fn encrypted_notes_never_appear_in_a_base() {
     let (dir, root) = task_vault("base_encrypted");
-    write_encrypted(&dir.join("Tasks/segreto.md"), "---\nstatus: todo\n---\ncorpo\n");
+    write_encrypted(
+        &dir.join("Tasks/segreto.md"),
+        "---\nstatus: todo\n---\ncorpo\n",
+    );
     let r = query_base_keyed(&root, None, &test_keys()).unwrap();
-    assert!(r.rows.iter().all(|x| x.name != "segreto"), "una nota cifrata è finita in tabella");
+    assert!(
+        r.rows.iter().all(|x| x.name != "segreto"),
+        "una nota cifrata è finita in tabella"
+    );
 }
 
 #[test]
 fn set_property_edits_the_note_and_the_table_follows() {
     let (dir, root) = task_vault("base_set");
     let note = dir.join("Tasks/compito-1.md").to_string_lossy().to_string();
-    set_property_keyed(&root, &note, "status", &serde_json::json!("done"), &no_keys()).unwrap();
+    set_property_keyed(
+        &root,
+        &note,
+        "status",
+        &serde_json::json!("done"),
+        &no_keys(),
+    )
+    .unwrap();
     let text = fs::read_to_string(&note).unwrap();
-    assert!(text.contains("status: done\n") && text.contains("Corpo #cosa"), "{text}");
-    let r = query_base_keyed(&root, Some(&dir.join("Tasks.base").to_string_lossy()), &no_keys()).unwrap();
+    assert!(
+        text.contains("status: done\n") && text.contains("Corpo #cosa"),
+        "{text}"
+    );
+    let r = query_base_keyed(
+        &root,
+        Some(&dir.join("Tasks.base").to_string_lossy()),
+        &no_keys(),
+    )
+    .unwrap();
     let names: Vec<&str> = r.rows.iter().map(|x| x.name.as_str()).collect();
-    assert_eq!(names, ["compito-2"], "la riga non è uscita dal filtro dopo la modifica");
+    assert_eq!(
+        names,
+        ["compito-2"],
+        "la riga non è uscita dal filtro dopo la modifica"
+    );
     // Fuori dal vault e fuori dalle note Markdown: no.
     let other = tempdir("base_set_outside");
     fs::write(other.join("x.md"), "x").unwrap();
-    assert!(set_property_keyed(&root, &other.join("x.md").to_string_lossy(), "a", &serde_json::json!(1), &no_keys()).is_err());
-    assert!(set_property_keyed(&root, &dir.join("Tasks.base").to_string_lossy(), "a", &serde_json::json!(1), &no_keys()).is_err());
+    assert!(set_property_keyed(
+        &root,
+        &other.join("x.md").to_string_lossy(),
+        "a",
+        &serde_json::json!(1),
+        &no_keys()
+    )
+    .is_err());
+    assert!(set_property_keyed(
+        &root,
+        &dir.join("Tasks.base").to_string_lossy(),
+        "a",
+        &serde_json::json!(1),
+        &no_keys()
+    )
+    .is_err());
 }
 
 #[test]
@@ -1061,12 +1301,31 @@ fn set_property_keeps_an_encrypted_note_encrypted() {
     let root = dir.to_string_lossy().to_string();
     // Bloccato: rifiuta, e il file non si tocca.
     let before = fs::read(&note).unwrap();
-    assert!(set_property_keyed(&root, &note.to_string_lossy(), "status", &serde_json::json!("done"), &no_keys()).is_err());
+    assert!(set_property_keyed(
+        &root,
+        &note.to_string_lossy(),
+        "status",
+        &serde_json::json!("done"),
+        &no_keys()
+    )
+    .is_err());
     assert_eq!(fs::read(&note).unwrap(), before);
     // Sbloccato: scrive, e resta cifrata.
-    set_property_keyed(&root, &note.to_string_lossy(), "status", &serde_json::json!("done"), &test_keys()).unwrap();
-    assert!(crypto::is_encrypted(&fs::read(&note).unwrap()), "la nota è tornata in chiaro");
-    assert!(read_file_keyed(&note.to_string_lossy(), &test_keys()).unwrap().contains("status: done"));
+    set_property_keyed(
+        &root,
+        &note.to_string_lossy(),
+        "status",
+        &serde_json::json!("done"),
+        &test_keys(),
+    )
+    .unwrap();
+    assert!(
+        crypto::is_encrypted(&fs::read(&note).unwrap()),
+        "la nota è tornata in chiaro"
+    );
+    assert!(read_file_keyed(&note.to_string_lossy(), &test_keys())
+        .unwrap()
+        .contains("status: done"));
 }
 
 #[test]
@@ -1081,7 +1340,12 @@ fn saving_a_base_sort_keeps_types_and_options() {
     };
     save_base_sort_keyed(&base, 0, Some("status"), false, &no_keys()).unwrap();
     let text = fs::read_to_string(&base).unwrap();
-    assert!(text.contains("note.status") && text.contains("type: select") && text.contains("displayName: Stato"), "{text}");
+    assert!(
+        text.contains("note.status")
+            && text.contains("type: select")
+            && text.contains("displayName: Stato"),
+        "{text}"
+    );
     assert_eq!(sort(), Some(("status".into(), false)));
     save_base_sort_keyed(&base, 0, Some("file.name"), true, &no_keys()).unwrap();
     assert_eq!(sort(), Some(("file.name".into(), true)));
@@ -1104,8 +1368,20 @@ fn list_bases_skips_hidden_folders() {
 fn board_vault(name: &str) -> (PathBuf, String, String) {
     let dir = tempdir(name);
     fs::create_dir_all(dir.join("Tasks")).unwrap();
-    for (i, (stato, prio)) in [("todo", "Alta"), ("doing", "Alta"), ("done", "Bassa"), ("todo", "")].iter().enumerate() {
-        let prio_line = if prio.is_empty() { String::new() } else { format!("prio: {prio}\n") };
+    for (i, (stato, prio)) in [
+        ("todo", "Alta"),
+        ("doing", "Alta"),
+        ("done", "Bassa"),
+        ("todo", ""),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let prio_line = if prio.is_empty() {
+            String::new()
+        } else {
+            format!("prio: {prio}\n")
+        };
         fs::write(
             dir.join(format!("Tasks/c{}.md", i + 1)),
             format!("---\nstatus: {stato}\n{prio_line}---\ncorpo\n"),
@@ -1128,27 +1404,47 @@ fn options_can_carry_color_and_status_group() {
     let r = query_base_view_keyed(&root, Some(&base), 0, &no_keys()).unwrap();
     let status = r.columns.iter().find(|c| c.key == "status").unwrap();
     assert_eq!(status.ty, "status");
-    let opts: Vec<(&str, Option<&str>, Option<&str>)> =
-        status.options.iter().map(|o| (o.name.as_str(), o.color.as_deref(), o.group.as_deref())).collect();
+    let opts: Vec<(&str, Option<&str>, Option<&str>)> = status
+        .options
+        .iter()
+        .map(|o| (o.name.as_str(), o.color.as_deref(), o.group.as_deref()))
+        .collect();
     assert_eq!(
         opts,
-        [("todo", Some("gray"), Some("todo")), ("doing", Some("blue"), Some("in_progress")), ("done", Some("green"), Some("complete"))]
+        [
+            ("todo", Some("gray"), Some("todo")),
+            ("doing", Some("blue"), Some("in_progress")),
+            ("done", Some("green"), Some("complete"))
+        ]
     );
     // Una select con opzioni semplici resta com'era: nome senza colore.
     let prio = r.columns.iter().find(|c| c.key == "prio").unwrap();
-    assert!(prio.options.iter().all(|o| o.color.is_none() && o.group.is_none()));
+    assert!(prio
+        .options
+        .iter()
+        .all(|o| o.color.is_none() && o.group.is_none()));
 }
 
 #[test]
 fn a_base_exposes_all_its_views_and_picks_one() {
     let (_dir, root, base) = board_vault("views_pick");
     let table = query_base_view_keyed(&root, Some(&base), 0, &no_keys()).unwrap();
-    assert_eq!(table.views.iter().map(|v| (v.name.as_str(), v.ty.as_str())).collect::<Vec<_>>(), [("Tabella", "table"), ("Board", "board")]);
+    assert_eq!(
+        table
+            .views
+            .iter()
+            .map(|v| (v.name.as_str(), v.ty.as_str()))
+            .collect::<Vec<_>>(),
+        [("Tabella", "table"), ("Board", "board")]
+    );
     assert_eq!((table.view, table.view_type.as_str()), (0, "table"));
     assert!(table.notice.is_none());
 
     let board = query_base_view_keyed(&root, Some(&base), 1, &no_keys()).unwrap();
-    assert_eq!((board.view, board.view_type.as_str(), board.name.as_str()), (1, "board", "Board"));
+    assert_eq!(
+        (board.view, board.view_type.as_str(), board.name.as_str()),
+        (1, "board", "Board")
+    );
     assert_eq!(board.group_by.as_deref(), Some("status"));
     assert_eq!(board.sub_group_by.as_deref(), Some("prio"));
     // Colonne e corsie ci sono anche se non sono tra le carte.
@@ -1159,7 +1455,12 @@ fn a_base_exposes_all_its_views_and_picks_one() {
     assert!(board.notice.is_none());
 
     // Un indice fuori misura ricade sull'ultima vista invece di fallire.
-    assert_eq!(query_base_view_keyed(&root, Some(&base), 99, &no_keys()).unwrap().view, 1);
+    assert_eq!(
+        query_base_view_keyed(&root, Some(&base), 99, &no_keys())
+            .unwrap()
+            .view,
+        1
+    );
 }
 
 #[test]
@@ -1167,11 +1468,22 @@ fn a_board_without_a_valid_group_property_says_so() {
     let (dir, root, base) = board_vault("board_notice");
     let broken = |view: &str| {
         fs::write(dir.join("B.base"), format!("properties:\n  note.status:\n    type: status\n  note.titolo:\n    type: text\nviews:\n  - type: board\n    name: B\n{view}")).unwrap();
-        query_base_view_keyed(&root, Some(&dir.join("B.base").to_string_lossy()), 0, &no_keys()).unwrap()
+        query_base_view_keyed(
+            &root,
+            Some(&dir.join("B.base").to_string_lossy()),
+            0,
+            &no_keys(),
+        )
+        .unwrap()
     };
     assert!(broken("").notice.unwrap().contains("raggruppamento"));
-    assert!(broken("    groupBy:\n      property: note.titolo\n").notice.unwrap().contains("select o status"));
-    assert!(broken("    groupBy:\n      property: note.status\n").notice.is_none());
+    assert!(broken("    groupBy:\n      property: note.titolo\n")
+        .notice
+        .unwrap()
+        .contains("select o status"));
+    assert!(broken("    groupBy:\n      property: note.status\n")
+        .notice
+        .is_none());
     let _ = base;
 }
 
@@ -1192,8 +1504,14 @@ fn a_view_of_an_unknown_type_is_kept_not_rewritten() {
 fn sort_is_saved_on_the_view_asked_for() {
     let (_dir, root, base) = board_vault("sort_view");
     save_base_sort_keyed(&base, 1, Some("prio"), true, &no_keys()).unwrap();
-    assert!(query_base_view_keyed(&root, Some(&base), 0, &no_keys()).unwrap().sort.is_none());
-    let s = query_base_view_keyed(&root, Some(&base), 1, &no_keys()).unwrap().sort.unwrap();
+    assert!(query_base_view_keyed(&root, Some(&base), 0, &no_keys())
+        .unwrap()
+        .sort
+        .is_none());
+    let s = query_base_view_keyed(&root, Some(&base), 1, &no_keys())
+        .unwrap()
+        .sort
+        .unwrap();
     assert_eq!((s.key.as_str(), s.desc), ("prio", true));
     assert!(save_base_sort_keyed(&base, 7, Some("prio"), true, &no_keys()).is_err());
 }
@@ -1208,17 +1526,36 @@ fn adding_a_view_writes_it_and_keeps_the_rest() {
     let after = fs::read_to_string(&base).unwrap();
     // La board nuova raggruppa per la prima proprietà status, e questa non si ripete tra le carte.
     let r = query_base_view_keyed(&root, Some(&base), i, &no_keys()).unwrap();
-    assert_eq!((r.view_type.as_str(), r.name.as_str(), r.group_by.as_deref()), ("board", "Per stato", Some("status")));
+    assert_eq!(
+        (r.view_type.as_str(), r.name.as_str(), r.group_by.as_deref()),
+        ("board", "Per stato", Some("status"))
+    );
     assert!(r.notice.is_none());
     let yaml: serde_yaml_ng::Value = serde_yaml_ng::from_str(&after).unwrap();
-    let order: Vec<&str> = yaml["views"][2]["order"].as_sequence().unwrap().iter().filter_map(|o| o.as_str()).collect();
-    assert_eq!(order, ["file.name", "note.prio", "note.titolo"], "la proprietà di raggruppamento è tra le carte");
+    let order: Vec<&str> = yaml["views"][2]["order"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .filter_map(|o| o.as_str())
+        .collect();
+    assert_eq!(
+        order,
+        ["file.name", "note.prio", "note.titolo"],
+        "la proprietà di raggruppamento è tra le carte"
+    );
     // Tipi, opzioni e viste di prima restano.
-    assert!(after.contains("type: status") && after.contains("color: green") && after.contains("name: Tabella"));
+    assert!(
+        after.contains("type: status")
+            && after.contains("color: green")
+            && after.contains("name: Tabella")
+    );
 
     let t = add_base_view_keyed(&base, "Tutto", "table", &no_keys()).unwrap();
     let r = query_base_view_keyed(&root, Some(&base), t, &no_keys()).unwrap();
-    assert_eq!(r.columns.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(), ["file.name", "status", "prio", "titolo"]);
+    assert_eq!(
+        r.columns.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(),
+        ["file.name", "status", "prio", "titolo"]
+    );
 
     // Una board senza proprietà select o status non si crea; un nome vuoto o un tipo strano neppure.
     let plain = dir.join("P.base");
@@ -1230,7 +1567,10 @@ fn adding_a_view_writes_it_and_keeps_the_rest() {
     // Su un file vuoto la prima vista si crea.
     let empty = dir.join("E.base");
     fs::write(&empty, "").unwrap();
-    assert_eq!(add_base_view_keyed(&empty.to_string_lossy(), "Prima", "table", &no_keys()).unwrap(), 0);
+    assert_eq!(
+        add_base_view_keyed(&empty.to_string_lossy(), "Prima", "table", &no_keys()).unwrap(),
+        0
+    );
 }
 
 #[test]
@@ -1238,10 +1578,16 @@ fn board_grouping_is_saved_in_the_view() {
     let (_dir, root, base) = board_vault("group_save");
     save_base_group_keyed(&base, 1, Some("prio"), None, &no_keys()).unwrap();
     let r = query_base_view_keyed(&root, Some(&base), 1, &no_keys()).unwrap();
-    assert_eq!((r.group_by.as_deref(), r.sub_group_by.as_deref()), (Some("prio"), None));
+    assert_eq!(
+        (r.group_by.as_deref(), r.sub_group_by.as_deref()),
+        (Some("prio"), None)
+    );
     save_base_group_keyed(&base, 1, Some("status"), Some("prio"), &no_keys()).unwrap();
     let r = query_base_view_keyed(&root, Some(&base), 1, &no_keys()).unwrap();
-    assert_eq!((r.group_by.as_deref(), r.sub_group_by.as_deref()), (Some("status"), Some("prio")));
+    assert_eq!(
+        (r.group_by.as_deref(), r.sub_group_by.as_deref()),
+        (Some("status"), Some("prio"))
+    );
 }
 
 #[test]
@@ -1251,12 +1597,24 @@ fn a_new_option_is_added_once_and_only_to_option_properties() {
     add_base_option_keyed(&base, "prio", "Media", &no_keys()).unwrap();
     add_base_option_keyed(&base, "status", "doing", &no_keys()).unwrap(); // già c'è, in forma di oggetto
     let r = query_base_view_keyed(&root, Some(&base), 0, &no_keys()).unwrap();
-    let names = |k: &str| r.columns.iter().find(|c| c.key == k).unwrap().options.iter().map(|o| o.name.clone()).collect::<Vec<_>>();
+    let names = |k: &str| {
+        r.columns
+            .iter()
+            .find(|c| c.key == k)
+            .unwrap()
+            .options
+            .iter()
+            .map(|o| o.name.clone())
+            .collect::<Vec<_>>()
+    };
     assert_eq!(names("prio"), ["Alta", "Bassa", "Media"]);
     assert_eq!(names("status"), ["todo", "doing", "done"]);
     // Il colore delle opzioni di prima non si perde.
     assert!(fs::read_to_string(&base).unwrap().contains("color: blue"));
-    assert!(add_base_option_keyed(&base, "titolo", "x", &no_keys()).is_err(), "un testo non ha opzioni");
+    assert!(
+        add_base_option_keyed(&base, "titolo", "x", &no_keys()).is_err(),
+        "un testo non ha opzioni"
+    );
     assert!(add_base_option_keyed(&base, "inesistente", "x", &no_keys()).is_err());
     assert!(add_base_option_keyed(&base, "prio", "  ", &no_keys()).is_err());
 }
@@ -1267,7 +1625,11 @@ fn a_new_option_is_added_once_and_only_to_option_properties() {
 fn an_index_from_the_previous_schema_is_rebuilt_without_losing_anything() {
     // Un utente della 0.2.4 ha già un index.db di schema v1 (senza `props`).
     let dir = tempdir("index_v1_upgrade");
-    fs::write(dir.join("a.md"), "---\nstatus: todo\n---\nil girasole #fiore\n").unwrap();
+    fs::write(
+        dir.join("a.md"),
+        "---\nstatus: todo\n---\nil girasole #fiore\n",
+    )
+    .unwrap();
     fs::create_dir_all(dir.join(".foxnote")).unwrap();
     {
         let old = rusqlite::Connection::open(dir.join(".foxnote/index.db")).unwrap();
@@ -1284,14 +1646,30 @@ fn an_index_from_the_previous_schema_is_rebuilt_without_losing_anything() {
     let root = dir.to_string_lossy().to_string();
     assert_eq!(hits(&root, "girasole"), ["a.md"]);
     let tags = collect_tags_keyed(&root, &no_keys()).unwrap();
-    assert_eq!(tags, [("fiore".to_string(), 1)], "un tag del vecchio indice è sopravvissuto");
+    assert_eq!(
+        tags,
+        [("fiore".to_string(), 1)],
+        "un tag del vecchio indice è sopravvissuto"
+    );
     let db = rusqlite::Connection::open(dir.join(".foxnote/index.db")).unwrap();
-    let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    let version: i64 = db
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(version, 2);
-    let ghosts: i64 = db.query_row("SELECT count(*) FROM notes WHERE path LIKE '%fantasma%'", [], |r| r.get(0)).unwrap();
+    let ghosts: i64 = db
+        .query_row(
+            "SELECT count(*) FROM notes WHERE path LIKE '%fantasma%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert_eq!(ghosts, 0);
     // E le proprietà, che il vecchio indice non aveva, ci sono.
-    let props: i64 = db.query_row("SELECT count(*) FROM props WHERE key='status'", [], |r| r.get(0)).unwrap();
+    let props: i64 = db
+        .query_row("SELECT count(*) FROM props WHERE key='status'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
     assert_eq!(props, 1);
 }
 
@@ -1300,7 +1678,10 @@ fn hostile_yaml_in_a_note_cannot_freeze_the_index() {
     // "Bomba dei miliardi di risate": ogni livello ripete il precedente 9 volte.
     let mut y = String::from("a0: &a0 [x,x,x,x,x,x,x,x,x]\n");
     for i in 1..10 {
-        y.push_str(&format!("a{i}: &a{i} [*a{p},*a{p},*a{p},*a{p},*a{p},*a{p},*a{p},*a{p},*a{p}]\n", p = i - 1));
+        y.push_str(&format!(
+            "a{i}: &a{i} [*a{p},*a{p},*a{p},*a{p},*a{p},*a{p},*a{p},*a{p},*a{p}]\n",
+            p = i - 1
+        ));
     }
     let text = format!("---\n{y}---\ncorpo\n");
     let (tx, rx) = std::sync::mpsc::channel();
@@ -1308,7 +1689,8 @@ fn hostile_yaml_in_a_note_cannot_freeze_the_index() {
         let _ = tx.send(frontmatter::parse(&text).len());
     });
     // Se si pianta o esaurisce la memoria, il test fallisce per scadenza.
-    rx.recv_timeout(std::time::Duration::from_secs(5)).expect("il parser non finisce: bomba di alias");
+    rx.recv_timeout(std::time::Duration::from_secs(5))
+        .expect("il parser non finisce: bomba di alias");
 }
 
 #[test]
@@ -1318,8 +1700,16 @@ fn an_enormous_or_hostile_note_does_not_break_the_vault_scan() {
     // Frontmatter non valido, binario con estensione .md, chiave enorme, valori annidati profondi.
     fs::write(dir.join("rotta.md"), "---\n: : [ {\n---\ncorpo\n").unwrap();
     fs::write(dir.join("bin.md"), [0xff, 0xfe, 0x00, 0x01]).unwrap();
-    fs::write(dir.join("chiave.md"), format!("---\n{}: x\n---\n", "k".repeat(200_000))).unwrap();
-    fs::write(dir.join("annidata.md"), format!("---\nx: {}1{}\n---\n", "[".repeat(5_000), "]".repeat(5_000))).unwrap();
+    fs::write(
+        dir.join("chiave.md"),
+        format!("---\n{}: x\n---\n", "k".repeat(200_000)),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("annidata.md"),
+        format!("---\nx: {}1{}\n---\n", "[".repeat(5_000), "]".repeat(5_000)),
+    )
+    .unwrap();
     let root = dir.to_string_lossy().to_string();
     let r = query_base_view_keyed(&root, None, 0, &no_keys()).unwrap();
     assert!(r.rows.iter().any(|x| x.name == "ok"));
@@ -1337,17 +1727,30 @@ fn malformed_base_files_give_errors_or_defaults_never_panics() {
     assert!(q("").is_ok(), "file vuoto");
     assert!(q("# solo un commento\n").is_ok(), "solo commenti");
     assert!(q("views: 3\n").is_ok(), "views non è una lista");
-    assert!(q("properties: [a, b]\n").is_ok(), "properties non è una mappa");
+    assert!(
+        q("properties: [a, b]\n").is_ok(),
+        "properties non è una mappa"
+    );
     assert!(q("filters: 5\n").is_err(), "filtro senza senso");
     assert!(q("filters:\n  and: 5\n").is_err());
-    assert!(q("- solo\n- una lista\n").is_err(), "la radice non è una mappa");
-    assert!(q("views:\n  - 3\n  - {type: board}\n").is_ok(), "viste che non sono mappe");
+    assert!(
+        q("- solo\n- una lista\n").is_err(),
+        "la radice non è una mappa"
+    );
+    assert!(
+        q("views:\n  - 3\n  - {type: board}\n").is_ok(),
+        "viste che non sono mappe"
+    );
     assert!(q("\u{0}\u{1}non yaml: [").is_err());
     // Le scritture su un file così non devono corromperlo né andare in panico.
     let p = dir.join("H.base").to_string_lossy().to_string();
     fs::write(&p, "views: 3\n").unwrap();
     assert!(add_base_view_keyed(&p, "X", "table", &no_keys()).is_err());
-    assert_eq!(fs::read_to_string(&p).unwrap(), "views: 3\n", "un errore ha toccato il file");
+    assert_eq!(
+        fs::read_to_string(&p).unwrap(),
+        "views: 3\n",
+        "un errore ha toccato il file"
+    );
     fs::write(&p, "- una\n- lista\n").unwrap();
     assert!(save_base_sort_keyed(&p, 0, Some("a"), false, &no_keys()).is_err());
     assert!(save_base_group_keyed(&p, 0, Some("a"), None, &no_keys()).is_err());
@@ -1361,7 +1764,15 @@ fn duplicate_options_are_shown_once() {
     let p = dir.join("D.base");
     fs::write(&p, "properties:\n  note.status:\n    type: status\n    options: [todo, todo, {name: todo, color: red}, doing]\nviews:\n  - type: board\n    groupBy:\n      property: note.status\n").unwrap();
     let r = query_base_view_keyed(&root, Some(&p.to_string_lossy()), 0, &no_keys()).unwrap();
-    let names: Vec<&str> = r.columns.iter().find(|c| c.key == "status").unwrap().options.iter().map(|o| o.name.as_str()).collect();
+    let names: Vec<&str> = r
+        .columns
+        .iter()
+        .find(|c| c.key == "status")
+        .unwrap()
+        .options
+        .iter()
+        .map(|o| o.name.as_str())
+        .collect();
     assert_eq!(names, ["todo", "doing"]);
 }
 
@@ -1370,14 +1781,38 @@ fn strange_property_names_round_trip_or_are_refused_cleanly() {
     let (dir, root, _b) = board_vault("prop_names");
     let note = dir.join("Tasks/c1.md").to_string_lossy().to_string();
     // Con spazi e accenti sì; con due punti, cancelletto, virgolette, a capo no, e la nota non cambia.
-    set_property_keyed(&root, &note, "data di scadenza", &serde_json::json!("2026-11-02"), &no_keys()).unwrap();
-    set_property_keyed(&root, &note, "priorità", &serde_json::json!("alta"), &no_keys()).unwrap();
+    set_property_keyed(
+        &root,
+        &note,
+        "data di scadenza",
+        &serde_json::json!("2026-11-02"),
+        &no_keys(),
+    )
+    .unwrap();
+    set_property_keyed(
+        &root,
+        &note,
+        "priorità",
+        &serde_json::json!("alta"),
+        &no_keys(),
+    )
+    .unwrap();
     let ok = fs::read_to_string(&note).unwrap();
-    assert!(ok.contains("data di scadenza: 2026-11-02") && ok.contains("priorità: alta"), "{ok}");
+    assert!(
+        ok.contains("data di scadenza: 2026-11-02") && ok.contains("priorità: alta"),
+        "{ok}"
+    );
     for bad in ["a:b", "a#b", "a\"b", "a\nb", " a", "-a", "", "[a]"] {
-        assert!(set_property_keyed(&root, &note, bad, &serde_json::json!("x"), &no_keys()).is_err(), "accettato «{bad}»");
+        assert!(
+            set_property_keyed(&root, &note, bad, &serde_json::json!("x"), &no_keys()).is_err(),
+            "accettato «{bad}»"
+        );
     }
-    assert_eq!(fs::read_to_string(&note).unwrap(), ok, "una chiave rifiutata ha modificato la nota");
+    assert_eq!(
+        fs::read_to_string(&note).unwrap(),
+        ok,
+        "una chiave rifiutata ha modificato la nota"
+    );
     let m = frontmatter::parse(&ok);
     assert_eq!(m["data di scadenza"], "2026-11-02");
 }
@@ -1396,16 +1831,38 @@ fn frontmatter_set_survives_awkward_files() {
     assert!(out.starts_with("---\nstatus: todo\n---\n") && out.ends_with(open));
     // Chiave ripetuta: ne resta una sola.
     let dup = "---\na: 1\nb: 2\na: 3\n---\n";
-    assert_eq!(fm_set(dup, "a", serde_json::json!(9)), "---\na: 9\nb: 2\n---\n");
+    assert_eq!(
+        fm_set(dup, "a", serde_json::json!(9)),
+        "---\na: 9\nb: 2\n---\n"
+    );
     // Lista inline, blocco `|`, valore con # e :, data con ora: si leggono.
-    let m = frontmatter::parse("---\nl: [a, b]\nt: |\n  riga\n  due\nu: \"http://x.it/#a\"\nd: 2026-10-23T15:30:00\n---\n");
+    let m = frontmatter::parse(
+        "---\nl: [a, b]\nt: |\n  riga\n  due\nu: \"http://x.it/#a\"\nd: 2026-10-23T15:30:00\n---\n",
+    );
     assert_eq!(m["l"], serde_json::json!(["a", "b"]));
     assert_eq!(m["u"], "http://x.it/#a");
     assert_eq!(m["d"], "2026-10-23T15:30:00");
     // Una stringa che sembra un'altra cosa si scrive tra apici e si rilegge uguale.
-    for v in ["true", "123", "null", "~", "2026-10-23", "a: b", "# c", "- d", "'x'", "\"y\"", " spazi ", "multi\nriga"] {
+    for v in [
+        "true",
+        "123",
+        "null",
+        "~",
+        "2026-10-23",
+        "a: b",
+        "# c",
+        "- d",
+        "'x'",
+        "\"y\"",
+        " spazi ",
+        "multi\nriga",
+    ] {
         let out = fm_set("corpo\n", "k", serde_json::json!(v));
-        assert_eq!(frontmatter::parse(&out)["k"], v, "«{v}» non torna uguale: {out}");
+        assert_eq!(
+            frontmatter::parse(&out)["k"],
+            v,
+            "«{v}» non torna uguale: {out}"
+        );
     }
 }
 
@@ -1430,17 +1887,31 @@ fn base_on_a_big_vault() {
     let b = base.to_string_lossy().to_string();
     let t = Instant::now();
     let r = query_base_view_keyed(&root, Some(&b), 0, &no_keys()).unwrap();
-    println!("prima query (indice da costruire), {n} note: {:?}, righe {}", t.elapsed(), r.rows.len());
+    println!(
+        "prima query (indice da costruire), {n} note: {:?}, righe {}",
+        t.elapsed(),
+        r.rows.len()
+    );
     let t = Instant::now();
     query_base_view_keyed(&root, Some(&b), 0, &no_keys()).unwrap();
     println!("query a indice caldo: {:?}", t.elapsed());
     let note = dir.join("Tasks/n00042.md").to_string_lossy().to_string();
     let t = Instant::now();
-    set_property_keyed(&root, &note, "status", &serde_json::json!("done"), &no_keys()).unwrap();
+    set_property_keyed(
+        &root,
+        &note,
+        "status",
+        &serde_json::json!("done"),
+        &no_keys(),
+    )
+    .unwrap();
     println!("set_property: {:?}", t.elapsed());
     let t = Instant::now();
     query_base_view_keyed(&root, Some(&b), 0, &no_keys()).unwrap();
-    println!("query dopo una modifica (reindicizza 1 nota): {:?}", t.elapsed());
+    println!(
+        "query dopo una modifica (reindicizza 1 nota): {:?}",
+        t.elapsed()
+    );
     let out = serde_json::to_string(&r.rows).unwrap();
     println!("payload JSON verso la webview: {} KB", out.len() / 1024);
 }
@@ -1451,7 +1922,10 @@ fn a_cards_view_keeps_its_declared_columns() {
     let p = dir.join("C.base");
     fs::write(&p, "properties:\n  note.status:\n    type: status\nviews:\n  - type: cards\n    name: Schede\n    order: [file.name, note.status]\n").unwrap();
     let r = query_base_view_keyed(&root, Some(&p.to_string_lossy()), 0, &no_keys()).unwrap();
-    assert_eq!(r.columns.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(), ["file.name", "status"]);
+    assert_eq!(
+        r.columns.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(),
+        ["file.name", "status"]
+    );
 }
 
 // ---- Dalla revisione di sicurezza ----
@@ -1472,10 +1946,18 @@ fn a_symlinked_index_never_writes_outside_the_vault() {
     fs::write(a.join("n.md"), "il girasole\n").unwrap();
     fs::create_dir_all(a.join(".foxnote")).unwrap();
     symlink(&foreign, a.join(".foxnote/index.db")).unwrap();
-    assert_eq!(hits(&a.to_string_lossy(), "girasole"), ["n.md"], "la ricerca deve funzionare comunque");
+    assert_eq!(
+        hits(&a.to_string_lossy(), "girasole"),
+        ["n.md"],
+        "la ricerca deve funzionare comunque"
+    );
     let c = rusqlite::Connection::open(&foreign).unwrap();
-    let rows: i64 = c.query_row("SELECT count(*) FROM notes", [], |r| r.get(0)).unwrap();
-    let ver: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    let rows: i64 = c
+        .query_row("SELECT count(*) FROM notes", [], |r| r.get(0))
+        .unwrap();
+    let ver: i64 = c
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
     assert_eq!((rows, ver), (1, 7), "un file altrui è stato toccato");
     // 2) .foxnote è un link a una cartella fuori dal vault: lì non si scrive niente.
     let b = tempdir("idx_symlink_b");
@@ -1483,7 +1965,11 @@ fn a_symlinked_index_never_writes_outside_the_vault() {
     let target = tempdir("idx_symlink_b_target");
     symlink(&target, b.join(".foxnote")).unwrap();
     assert_eq!(hits(&b.to_string_lossy(), "girasole"), ["n.md"]);
-    assert_eq!(fs::read_dir(&target).unwrap().count(), 0, "scritto fuori dal vault");
+    assert_eq!(
+        fs::read_dir(&target).unwrap().count(),
+        0,
+        "scritto fuori dal vault"
+    );
     // 3) il .gitignore è un link che punta nel vuoto: non si crea il bersaglio.
     let d = tempdir("idx_symlink_d");
     fs::write(d.join("n.md"), "il girasole\n").unwrap();
@@ -1491,7 +1977,10 @@ fn a_symlinked_index_never_writes_outside_the_vault() {
     let ghost = outside.join("non-deve-esistere");
     symlink(&ghost, d.join(".foxnote/.gitignore")).unwrap();
     assert_eq!(hits(&d.to_string_lossy(), "girasole"), ["n.md"]);
-    assert!(!ghost.exists(), "il link del .gitignore ha creato un file fuori dal vault");
+    assert!(
+        !ghost.exists(),
+        "il link del .gitignore ha creato un file fuori dal vault"
+    );
 }
 
 #[test]
@@ -1504,10 +1993,16 @@ fn a_note_that_becomes_encrypted_leaves_no_trace_in_the_index_file() {
     assert_eq!(hits(&root, "qjxzvwk"), ["a.md"]);
     let raw = |d: &Path| fs::read(d.join(".foxnote/index.db")).unwrap();
     let has = |bytes: &[u8], t: &str| bytes.windows(t.len()).any(|w| w == t.as_bytes());
-    assert!(has(&raw(&dir), "qjx"), "il controllo non vedrebbe nulla: il trigramma non è nel file");
+    assert!(
+        has(&raw(&dir), "qjx"),
+        "il controllo non vedrebbe nulla: il trigramma non è nel file"
+    );
     write_encrypted(&note, "dentro c'è qjxzvwk e basta\n");
     assert!(hits(&root, "qjxzvwk").is_empty());
-    assert!(!has(&raw(&dir), "qjx"), "il testo in chiaro è rimasto nel file dell'indice");
+    assert!(
+        !has(&raw(&dir), "qjx"),
+        "il testo in chiaro è rimasto nel file dell'indice"
+    );
 }
 
 #[test]
@@ -1531,7 +2026,10 @@ fn a_list_value_with_a_line_break_is_refused() {
     let text = "---\na: 1\n---\n";
     assert!(frontmatter::set(text, "tag", &serde_json::json!(["ok", "a\nb"])).is_err());
     let out = fm_set(text, "tag", serde_json::json!(["ok", "due parole"]));
-    assert_eq!(frontmatter::parse(&out)["tag"], serde_json::json!(["ok", "due parole"]));
+    assert_eq!(
+        frontmatter::parse(&out)["tag"],
+        serde_json::json!(["ok", "due parole"])
+    );
 }
 
 #[test]
@@ -1541,7 +2039,9 @@ fn a_base_as_obsidian_rewrote_it_reads_the_same() {
     // le opzioni a blocchi e tiene tutto il resto, comprese le viste che non conosce.
     let (dir, root, _b) = board_vault("obsidian_rewrite");
     let p = dir.join("O.base");
-    fs::write(&p, r#"filters:
+    fs::write(
+        &p,
+        r#"filters:
   and:
     - file.inFolder("Tasks")
 properties:
@@ -1585,22 +2085,52 @@ views:
       - prio
     subGroupBy:
       property: note.prio
-"#).unwrap();
+"#,
+    )
+    .unwrap();
     let b = p.to_string_lossy().to_string();
     let t = query_base_view_keyed(&root, Some(&b), 0, &no_keys()).unwrap();
-    assert_eq!(t.columns.iter().map(|c| (c.key.as_str(), c.ty.as_str(), c.label.as_str())).collect::<Vec<_>>(),
-        [("file.name", "text", "Nome"), ("status", "status", "Stato"), ("prio", "select", "Priorità")]);
-    assert_eq!(t.sort.as_ref().map(|s| (s.key.as_str(), s.desc)), Some(("file.name", true)));
+    assert_eq!(
+        t.columns
+            .iter()
+            .map(|c| (c.key.as_str(), c.ty.as_str(), c.label.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("file.name", "text", "Nome"),
+            ("status", "status", "Stato"),
+            ("prio", "select", "Priorità")
+        ]
+    );
+    assert_eq!(
+        t.sort.as_ref().map(|s| (s.key.as_str(), s.desc)),
+        Some(("file.name", true))
+    );
     let s = &t.columns[1].options;
-    assert_eq!(s.iter().map(|o| (o.name.as_str(), o.group.as_deref())).collect::<Vec<_>>(),
-        [("todo", Some("todo")), ("doing", Some("in_progress")), ("done", Some("complete"))]);
+    assert_eq!(
+        s.iter()
+            .map(|o| (o.name.as_str(), o.group.as_deref()))
+            .collect::<Vec<_>>(),
+        [
+            ("todo", Some("todo")),
+            ("doing", Some("in_progress")),
+            ("done", Some("complete"))
+        ]
+    );
     let board = query_base_view_keyed(&root, Some(&b), 1, &no_keys()).unwrap();
-    assert_eq!((board.group_by.as_deref(), board.sub_group_by.as_deref()), (Some("status"), Some("prio")));
+    assert_eq!(
+        (board.group_by.as_deref(), board.sub_group_by.as_deref()),
+        (Some("status"), Some("prio"))
+    );
     assert!(board.notice.is_none());
     // Scrivere su questo file non perde niente di quello che Obsidian ha tenuto.
     save_base_sort_keyed(&b, 0, Some("status"), false, &no_keys()).unwrap();
     let after = fs::read_to_string(&b).unwrap();
-    assert!(after.contains("type: board") && after.contains("subGroupBy") && after.contains("group: in_progress"), "{after}");
+    assert!(
+        after.contains("type: board")
+            && after.contains("subGroupBy")
+            && after.contains("group: in_progress"),
+        "{after}"
+    );
 }
 
 #[test]
@@ -1609,10 +2139,14 @@ fn every_group_by_foxnote_writes_has_a_direction_because_obsidian_refuses_files_
     let (_dir, root, base) = board_vault("groupby_direction");
     add_base_view_keyed(&base, "Nuova", "board", &no_keys()).unwrap();
     save_base_group_keyed(&base, 1, Some("prio"), Some("status"), &no_keys()).unwrap();
-    let y: serde_yaml_ng::Value = serde_yaml_ng::from_str(&fs::read_to_string(&base).unwrap()).unwrap();
+    let y: serde_yaml_ng::Value =
+        serde_yaml_ng::from_str(&fs::read_to_string(&base).unwrap()).unwrap();
     for (i, v) in y["views"].as_sequence().unwrap().iter().enumerate() {
         if let Some(g) = v.get("groupBy") {
-            assert!(g.get("direction").is_some(), "la vista {i} ha un groupBy senza direction");
+            assert!(
+                g.get("direction").is_some(),
+                "la vista {i} ha un groupBy senza direction"
+            );
         }
     }
     let _ = root;
@@ -1677,21 +2211,31 @@ fn backlinks_count_links_to_a_heading() {
     let keys = crate::crypto::KeySet::new();
     let mut found = backlinks_keyed(root.to_str().unwrap(), "Fox", "", &keys).unwrap();
     found.sort();
-    let expected = vec![a.to_string_lossy().to_string(), b.to_string_lossy().to_string()];
+    let expected = vec![
+        a.to_string_lossy().to_string(),
+        b.to_string_lossy().to_string(),
+    ];
     assert_eq!(found, expected, "heading links are links to the note");
 }
 
 #[test]
 fn graph_links_lists_each_link_between_existing_notes_once() {
     let root = tempdir("graph_links");
-    fs::write(root.join("A.md"), "[[b]] [[B#Top]] [[b|again]] [[a]] [[Missing]]").unwrap();
+    fs::write(
+        root.join("A.md"),
+        "[[b]] [[B#Top]] [[b|again]] [[a]] [[Missing]]",
+    )
+    .unwrap();
     fs::create_dir_all(root.join("sub")).unwrap();
     fs::write(root.join("sub/B.md"), "[[ A ]] and [[Volpe 🦊|fox]]").unwrap();
     fs::write(root.join("Volpe 🦊.md"), "no links").unwrap();
     let keys = crate::crypto::KeySet::new();
     let links = graph_links_keyed(root.to_str().unwrap(), &keys);
     let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
-    assert_eq!(links, vec![pair("a", "b"), pair("b", "a"), pair("b", "volpe 🦊")]);
+    assert_eq!(
+        links,
+        vec![pair("a", "b"), pair("b", "a"), pair("b", "volpe 🦊")]
+    );
     let empty = tempdir("graph_links_empty");
     assert!(graph_links_keyed(empty.to_str().unwrap(), &keys).is_empty());
 }
@@ -1710,16 +2254,33 @@ fn a_watched_index_checks_only_what_changed() {
     };
     fs::write(root.join("a.md"), "quokka one").unwrap();
     index::watch(r);
-    assert_eq!(found("quokka"), ["a.md"], "the first query checks everything");
+    assert_eq!(
+        found("quokka"),
+        ["a.md"],
+        "the first query checks everything"
+    );
 
     fs::write(root.join("b.md"), "quokka two").unwrap();
-    assert_eq!(found("quokka"), ["a.md"], "an unmarked change is not looked for");
+    assert_eq!(
+        found("quokka"),
+        ["a.md"],
+        "an unmarked change is not looked for"
+    );
     index::mark(&root.join("b.md"));
     assert_eq!(found("quokka"), ["a.md", "b.md"]);
 
     let keys = crate::crypto::KeySet::new();
-    write_file_keyed(root.join("Volpe 🦊.md").to_str().unwrap(), "quokka three", &keys).unwrap();
-    assert_eq!(found("quokka"), ["Volpe 🦊.md", "a.md", "b.md"], "the app's own save");
+    write_file_keyed(
+        root.join("Volpe 🦊.md").to_str().unwrap(),
+        "quokka three",
+        &keys,
+    )
+    .unwrap();
+    assert_eq!(
+        found("quokka"),
+        ["Volpe 🦊.md", "a.md", "b.md"],
+        "the app's own save"
+    );
 
     fs::remove_file(root.join("a.md")).unwrap();
     index::mark(&root.join("a.md"));
@@ -1728,17 +2289,29 @@ fn a_watched_index_checks_only_what_changed() {
     fs::create_dir_all(root.join("sub/deep")).unwrap();
     fs::write(root.join("sub/deep/c.md"), "quokka four").unwrap();
     index::mark(&root.join("sub"));
-    assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md", "c.md"], "a new folder");
+    assert_eq!(
+        found("quokka"),
+        ["Volpe 🦊.md", "b.md", "c.md"],
+        "a new folder"
+    );
     fs::remove_dir_all(root.join("sub")).unwrap();
     index::mark(&root.join("sub"));
     assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md"], "a deleted folder");
 
     fs::write(root.join("d.md"), "quokka five").unwrap();
     index::mark_event(r, Some(&[PathBuf::from("/elsewhere/d.md")]));
-    assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md", "d.md"], "an event it cannot place");
+    assert_eq!(
+        found("quokka"),
+        ["Volpe 🦊.md", "b.md", "d.md"],
+        "an event it cannot place"
+    );
     fs::write(root.join("e.md"), "quokka six").unwrap();
     index::mark_event(r, None);
-    assert_eq!(found("quokka"), ["Volpe 🦊.md", "b.md", "d.md", "e.md"], "a watcher that lost track");
+    assert_eq!(
+        found("quokka"),
+        ["Volpe 🦊.md", "b.md", "d.md", "e.md"],
+        "a watcher that lost track"
+    );
 }
 
 #[test]
@@ -1763,7 +2336,10 @@ fn one_scan_gives_the_same_notes_and_locks_as_the_separate_walks() {
     walked.sort();
     assert_eq!(notes, walked);
     assert_eq!(notes.len(), 3, "{notes:?}");
-    assert!(scan.tree.iter().any(|n| n.name == "collegata" && n.is_dir), "a linked folder shows");
+    assert!(
+        scan.tree.iter().any(|n| n.name == "collegata" && n.is_dir),
+        "a linked folder shows"
+    );
     assert_eq!(scan.tree[0].name, "Cartella 🦊", "folders first");
     assert_eq!(scan.encrypted, list_encrypted_notes(root.clone()).unwrap());
     assert_eq!(scan.encrypted.len(), 1);
@@ -1774,12 +2350,20 @@ fn one_scan_gives_the_same_notes_and_locks_as_the_separate_walks() {
 fn open_tasks_lists_only_unchecked_tasks_with_their_line() {
     let root = tempdir("open_tasks");
     let keys = crate::crypto::KeySet::new();
-    assert!(open_tasks_keyed(root.to_str().unwrap(), &keys).unwrap().is_empty(), "empty vault");
+    assert!(
+        open_tasks_keyed(root.to_str().unwrap(), &keys)
+            .unwrap()
+            .is_empty(),
+        "empty vault"
+    );
     let a = root.join("Spesa 🦊.md");
     fs::write(&a, "# Lista\n- [ ] latte\n- [x] pane\n  * [ ]   uova  \n+ [ ] \n- [ ]\ntext - [ ] not a task\n").unwrap();
     fs::write(root.join("b.md"), "nothing to do").unwrap();
     let hits = open_tasks_keyed(root.to_str().unwrap(), &keys).unwrap();
-    let got: Vec<_> = hits.iter().map(|h| (h.name.as_str(), h.line, h.text.as_str())).collect();
+    let got: Vec<_> = hits
+        .iter()
+        .map(|h| (h.name.as_str(), h.line, h.text.as_str()))
+        .collect();
     assert_eq!(got, vec![("Spesa 🦊", 2, "latte"), ("Spesa 🦊", 4, "uova")]);
     assert_eq!(hits[0].path, a.to_string_lossy());
 }
@@ -1789,17 +2373,37 @@ fn projects_are_notes_typed_as_project_with_their_status() {
     let root = tempdir("projects");
     let r = root.to_str().unwrap();
     assert!(projects(r.into()).unwrap().is_empty(), "empty vault");
-    fs::write(root.join("Casa 🏠.md"), "---\ntype: progetto\nstatus: attivo\n---\nbody").unwrap();
+    fs::write(
+        root.join("Casa 🏠.md"),
+        "---\ntype: progetto\nstatus: attivo\n---\nbody",
+    )
+    .unwrap();
     fs::write(root.join("App.md"), "---\ntype: Project\n---\n").unwrap();
-    fs::write(root.join("Idea.md"), "---\ntype: idea\nstatus: attivo\n---\n").unwrap();
-    fs::write(root.join("Plain.md"), "type: progetto, but not in frontmatter").unwrap();
+    fs::write(
+        root.join("Idea.md"),
+        "---\ntype: idea\nstatus: attivo\n---\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("Plain.md"),
+        "type: progetto, but not in frontmatter",
+    )
+    .unwrap();
     let got = projects(r.into()).unwrap();
     let path = |n: &str| root.join(n).to_string_lossy().to_string();
     assert_eq!(
         got,
         vec![
-            Project { path: path("App.md"), name: "App".into(), status: None },
-            Project { path: path("Casa 🏠.md"), name: "Casa 🏠".into(), status: Some("attivo".into()) },
+            Project {
+                path: path("App.md"),
+                name: "App".into(),
+                status: None
+            },
+            Project {
+                path: path("Casa 🏠.md"),
+                name: "Casa 🏠".into(),
+                status: Some("attivo".into())
+            },
         ]
     );
 }
@@ -1809,14 +2413,25 @@ fn repo_notes_link_a_repository_by_any_url_form() {
     let root = tempdir("repo_notes");
     let r = root.to_str().unwrap();
     assert!(repo_notes(r.into()).unwrap().is_empty(), "empty vault");
-    fs::write(root.join("Fox 🦊.md"), "---\nrepo: https://github.com/Me/Fox\n---\n").unwrap();
-    fs::write(root.join("Ossido.md"), "---\nrepo: git@gitlab.com:g/ossido.git\n---\n").unwrap();
+    fs::write(
+        root.join("Fox 🦊.md"),
+        "---\nrepo: https://github.com/Me/Fox\n---\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("Ossido.md"),
+        "---\nrepo: git@gitlab.com:g/ossido.git\n---\n",
+    )
+    .unwrap();
     fs::write(root.join("Bad.md"), "---\nrepo: not a url\n---\n").unwrap();
     fs::write(root.join("Num.md"), "---\nrepo: 42\n---\n").unwrap();
     fs::write(root.join("Body.md"), "repo: https://github.com/me/body").unwrap();
     let got = repo_notes(r.into()).unwrap();
     let path = |n: &str| root.join(n).to_string_lossy().to_string();
-    assert!(!got.contains_key("github.com/me/body"), "only the frontmatter counts");
+    assert!(
+        !got.contains_key("github.com/me/body"),
+        "only the frontmatter counts"
+    );
     assert_eq!(got["github.com/me/fox"], path("Fox 🦊.md"));
     assert_eq!(got["gitlab.com/g/ossido"], path("Ossido.md"));
 }
@@ -1826,27 +2441,92 @@ fn life_data_counts_chosen_properties_and_lists_deadlines() {
     let root = tempdir("life_data");
     let r = root.to_str().unwrap();
     let empty = life_data(r.into(), vec!["umore".into()], 30).unwrap();
-    assert!(empty.counts.is_empty() && empty.deadlines.is_empty(), "empty vault");
-    fs::write(root.join("a.md"), "---\numore: felice\nabitudini: [palestra, lettura, palestra]\n---\n").unwrap();
-    fs::write(root.join("b 🦊.md"), "---\nUmore: ' felice '\nabitudini: palestra\nscadenza: 2026-12-10\n---\n").unwrap();
-    fs::write(root.join("c.md"), "---\numore: triste\nabitudini: []\nscadenza: domani\n---\n").unwrap();
-    fs::write(root.join("d.md"), "---\numore: ''\nenergia: 7\nscadenza: 2026-11-01\n---\n").unwrap();
+    assert!(
+        empty.counts.is_empty() && empty.deadlines.is_empty(),
+        "empty vault"
+    );
+    fs::write(
+        root.join("a.md"),
+        "---\numore: felice\nabitudini: [palestra, lettura, palestra]\n---\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("b 🦊.md"),
+        "---\nUmore: ' felice '\nabitudini: palestra\nscadenza: 2026-12-10\n---\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("c.md"),
+        "---\numore: triste\nabitudini: []\nscadenza: domani\n---\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("d.md"),
+        "---\numore: ''\nenergia: 7\nscadenza: 2026-11-01\n---\n",
+    )
+    .unwrap();
     fs::write(root.join("e.md"), "umore: felice, but not in frontmatter").unwrap();
 
-    let got = life_data(r.into(), vec![" umore ".into(), "Abitudini".into(), "energia".into(), "".into(), "assente".into()], 30).unwrap();
-    let counts = |p: &str| got.counts.get(p).cloned().unwrap_or_default().into_iter().collect::<Vec<_>>();
-    assert_eq!(counts("umore"), vec![("felice".into(), 2), ("triste".into(), 1)]);
-    assert_eq!(counts("Abitudini"), vec![("lettura".into(), 1), ("palestra".into(), 2)], "a repeat counts once per note");
+    let got = life_data(
+        r.into(),
+        vec![
+            " umore ".into(),
+            "Abitudini".into(),
+            "energia".into(),
+            "".into(),
+            "assente".into(),
+        ],
+        30,
+    )
+    .unwrap();
+    let counts = |p: &str| {
+        got.counts
+            .get(p)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        counts("umore"),
+        vec![("felice".into(), 2), ("triste".into(), 1)]
+    );
+    assert_eq!(
+        counts("Abitudini"),
+        vec![("lettura".into(), 1), ("palestra".into(), 2)],
+        "a repeat counts once per note"
+    );
     assert_eq!(counts("energia"), vec![("7".into(), 1)]);
-    assert_eq!(got.notes.get("umore"), Some(&3), "the blank umore of d.md does not count");
-    assert_eq!(got.notes.get("Abitudini"), Some(&2), "the empty list of c.md does not count");
+    assert_eq!(
+        got.notes.get("umore"),
+        Some(&3),
+        "the blank umore of d.md does not count"
+    );
+    assert_eq!(
+        got.notes.get("Abitudini"),
+        Some(&2),
+        "the empty list of c.md does not count"
+    );
     assert!(!got.counts.contains_key("assente"));
-    let dates: Vec<_> = got.deadlines.iter().map(|d| (d.name.as_str(), d.date.as_str())).collect();
-    assert_eq!(dates, vec![("d", "2026-11-01"), ("b 🦊", "2026-12-10")], "invalid dates are skipped");
+    let dates: Vec<_> = got
+        .deadlines
+        .iter()
+        .map(|d| (d.name.as_str(), d.date.as_str()))
+        .collect();
+    assert_eq!(
+        dates,
+        vec![("d", "2026-11-01"), ("b 🦊", "2026-12-10")],
+        "invalid dates are skipped"
+    );
 
     // An old note leaves the pies but keeps its deadline.
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 86_400);
-    fs::File::options().write(true).open(root.join("a.md")).unwrap().set_modified(old).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(root.join("a.md"))
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
     let got = life_data(r.into(), vec!["umore".into()], 30).unwrap();
     assert_eq!(got.counts["umore"].get("felice"), Some(&1));
     assert_eq!(got.deadlines.len(), 2);
@@ -1860,7 +2540,11 @@ fn code_notes_are_dev_tagged_or_hold_a_code_block() {
     assert!(code_notes(r.into()).unwrap().is_empty(), "empty vault");
     fs::write(root.join("a tag.md"), "notes #dev here").unwrap();
     fs::write(root.join("b front.md"), "---\ntags: [Dev, x]\n---\nbody").unwrap();
-    fs::write(root.join("c code 🦊.md"), "text\n  ```rust\nfn main() {}\n```\n").unwrap();
+    fs::write(
+        root.join("c code 🦊.md"),
+        "text\n  ```rust\nfn main() {}\n```\n",
+    )
+    .unwrap();
     fs::write(root.join("d both.md"), "#dev\n```\nx\n```\n").unwrap();
     fs::write(root.join("e inline.md"), "use ``` inside a sentence").unwrap();
     fs::write(root.join("f longer.md"), "#development only").unwrap();

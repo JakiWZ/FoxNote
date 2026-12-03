@@ -48,11 +48,17 @@ fn items(out: &str) -> Result<Vec<Value>, String> {
 }
 
 fn text(v: &Value, key: &str) -> String {
-    v.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+    v.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn opt_text(v: &Value, key: &str) -> Option<String> {
-    v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+    v.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
 }
 
 fn flag(v: &Value, key: &str) -> bool {
@@ -91,7 +97,10 @@ pub(crate) fn parse_gitlab(out: &str) -> Result<Vec<RemoteRepo>, String> {
             id: r["id"].to_string(),
             name: text(r, "path"),
             full_name: text(r, "path_with_namespace"),
-            owner: r.get("namespace").map(|n| text(n, "full_path")).unwrap_or_default(),
+            owner: r
+                .get("namespace")
+                .map(|n| text(n, "full_path"))
+                .unwrap_or_default(),
             url_web: text(r, "web_url"),
             url_clone: text(r, "http_url_to_repo"),
             key: repo_key(&text(r, "http_url_to_repo")),
@@ -119,7 +128,9 @@ fn api(tool: &str, path: &str) -> Result<String, String> {
     } else {
         let err = String::from_utf8_lossy(&out.stderr);
         eprintln!("{tool} api failed: {}", err.trim());
-        Err(format!("{tool} non è collegato o non risponde: prova `{tool} auth login`"))
+        Err(format!(
+            "{tool} non è collegato o non risponde: prova `{tool} auth login`"
+        ))
     }
 }
 
@@ -127,15 +138,36 @@ fn api(tool: &str, path: &str) -> Result<String, String> {
 /// does not hide the other.
 #[tauri::command(async)]
 pub fn remote_repos() -> Vec<ProviderRepos> {
-    let one = |provider: &'static str, tool: &str, path: &str, parse: fn(&str) -> Result<Vec<RemoteRepo>, String>| {
+    let one = |provider: &'static str,
+               tool: &str,
+               path: &str,
+               parse: fn(&str) -> Result<Vec<RemoteRepo>, String>| {
         match api(tool, path).and_then(|out| parse(&out)) {
-            Ok(repos) => ProviderRepos { provider, repos, error: None },
-            Err(e) => ProviderRepos { provider, repos: vec![], error: Some(e) },
+            Ok(repos) => ProviderRepos {
+                provider,
+                repos,
+                error: None,
+            },
+            Err(e) => ProviderRepos {
+                provider,
+                repos: vec![],
+                error: Some(e),
+            },
         }
     };
     vec![
-        one("github", "gh", "user/repos?affiliation=owner,collaborator,organization_member&per_page=100", parse_github),
-        one("gitlab", "glab", "projects?membership=true&per_page=100", parse_gitlab),
+        one(
+            "github",
+            "gh",
+            "user/repos?affiliation=owner,collaborator,organization_member&per_page=100",
+            parse_github,
+        ),
+        one(
+            "gitlab",
+            "glab",
+            "projects?membership=true&per_page=100",
+            parse_gitlab,
+        ),
     ]
 }
 
@@ -147,7 +179,11 @@ pub(crate) fn repo_key(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let rest = rest.split_once('@').map_or(rest, |(_, r)| r);
     // scp-like `host:owner/name`: the first ':' separates the host (no port in this form).
-    let rest = if url.contains("://") { rest.to_string() } else { rest.replacen(':', "/", 1) };
+    let rest = if url.contains("://") {
+        rest.to_string()
+    } else {
+        rest.replacen(':', "/", 1)
+    };
     let rest = rest.trim_end_matches('/');
     rest.strip_suffix(".git").unwrap_or(rest).to_lowercase()
 }
@@ -170,7 +206,10 @@ pub(crate) fn find_repos(roots: &[std::path::PathBuf], depth: usize) -> Vec<Loca
     let mut seen = std::collections::HashSet::new();
     let mut found = Vec::new();
     for root in roots {
-        let mut walk = walkdir::WalkDir::new(root).max_depth(depth).follow_links(false).into_iter();
+        let mut walk = walkdir::WalkDir::new(root)
+            .max_depth(depth)
+            .follow_links(false)
+            .into_iter();
         while let Some(entry) = walk.next() {
             let Ok(entry) = entry else { continue };
             if !entry.file_type().is_dir() {
@@ -202,7 +241,9 @@ pub(crate) fn find_repos(roots: &[std::path::PathBuf], depth: usize) -> Vec<Loca
 /// plus the folders the user added (`~/` allowed).
 #[tauri::command(async)]
 pub fn local_repos(extra: Vec<String>) -> Vec<LocalRepo> {
-    let home = std::env::var("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+    let home = std::env::var("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
     let roots: Vec<_> = COMMON_DIRS
         .iter()
         .map(|d| home.join(d))
@@ -218,8 +259,14 @@ pub fn local_repos(extra: Vec<String>) -> Vec<LocalRepo> {
 
 /// Checks a clone request before anything touches the disk: only https
 /// GitHub/GitLab URLs, a plain folder name, an existing parent, a free target.
-pub(crate) fn clone_target(url: &str, base: &str, name: &str) -> Result<std::path::PathBuf, String> {
-    let host_ok = ["https://github.com/", "https://gitlab.com/"].iter().any(|h| url.starts_with(h));
+pub(crate) fn clone_target(
+    url: &str,
+    base: &str,
+    name: &str,
+) -> Result<std::path::PathBuf, String> {
+    let host_ok = ["https://github.com/", "https://gitlab.com/"]
+        .iter()
+        .any(|h| url.starts_with(h));
     if !host_ok || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("Si possono clonare solo indirizzi https di GitHub o GitLab".into());
     }
@@ -258,7 +305,10 @@ pub fn git_clone(url: String, base: String, name: String) -> Result<String, Stri
     if out.status.success() {
         Ok(target.to_string_lossy().into_owned())
     } else {
-        eprintln!("git clone failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+        eprintln!(
+            "git clone failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
         Err("Clonazione non riuscita: controlla l'accesso con `gh auth status` o `glab auth status`".into())
     }
 }
@@ -274,11 +324,24 @@ pub struct RepoState {
 
 fn state_of(path: &str) -> RepoState {
     let read = || -> Result<_, String> {
-        Ok((crate::git::git_branch(path.into())?, crate::git::git_status(path.into())?.len()))
+        Ok((
+            crate::git::git_branch(path.into())?,
+            crate::git::git_status(path.into())?.len(),
+        ))
     };
     match read() {
-        Ok((branch, changed)) => RepoState { path: path.into(), branch: Some(branch), changed, error: None },
-        Err(e) => RepoState { path: path.into(), branch: None, changed: 0, error: Some(e) },
+        Ok((branch, changed)) => RepoState {
+            path: path.into(),
+            branch: Some(branch),
+            changed,
+            error: None,
+        },
+        Err(e) => RepoState {
+            path: path.into(),
+            branch: None,
+            changed: 0,
+            error: Some(e),
+        },
     }
 }
 
@@ -324,13 +387,37 @@ mod tests {
     fn states_fetch_and_pull_follow_the_remote() {
         let root = std::env::temp_dir().join(format!("foxnote_repo_state_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let (origin, work, other) = (root.join("origin.git"), root.join("work 🦊"), root.join("other"));
+        let (origin, work, other) = (
+            root.join("origin.git"),
+            root.join("work 🦊"),
+            root.join("other"),
+        );
         std::fs::create_dir_all(&root).unwrap();
-        let git = |dir: &std::path::Path, args: &[&str]| crate::git::run(dir.to_str().unwrap(), args).unwrap();
+        let git = |dir: &std::path::Path, args: &[&str]| {
+            crate::git::run(dir.to_str().unwrap(), args).unwrap()
+        };
         let id = ["-c", "user.name=t", "-c", "user.email=t@t"];
-        git(&root, &["init", "-q", "--bare", "-b", "main", origin.to_str().unwrap()]);
+        git(
+            &root,
+            &[
+                "init",
+                "-q",
+                "--bare",
+                "-b",
+                "main",
+                origin.to_str().unwrap(),
+            ],
+        );
         for dir in [&work, &other] {
-            git(&root, &["clone", "-q", origin.to_str().unwrap(), dir.to_str().unwrap()]);
+            git(
+                &root,
+                &[
+                    "clone",
+                    "-q",
+                    origin.to_str().unwrap(),
+                    dir.to_str().unwrap(),
+                ],
+            );
         }
         std::fs::write(other.join("a.txt"), "1").unwrap();
         git(&other, &["add", "."]);
@@ -349,12 +436,22 @@ mod tests {
         let missing = root.join("missing").to_string_lossy().to_string();
         let states = repo_states(vec![w.clone(), missing.clone()]);
         assert_eq!(states[0].changed, 1, "the untracked draft");
-        assert_eq!(states[0].branch.as_ref().unwrap().behind, 0, "not fetched yet");
-        assert!(states[1].error.is_some() && states[1].path == missing, "a broken path keeps its place");
+        assert_eq!(
+            states[0].branch.as_ref().unwrap().behind,
+            0,
+            "not fetched yet"
+        );
+        assert!(
+            states[1].error.is_some() && states[1].path == missing,
+            "a broken path keeps its place"
+        );
 
         let fetched = repo_fetch(w.clone()).unwrap();
         assert_eq!(fetched.branch.as_ref().unwrap().behind, 1);
-        assert!(!work.join("b.txt").exists(), "fetch does not touch the files");
+        assert!(
+            !work.join("b.txt").exists(),
+            "fetch does not touch the files"
+        );
 
         let pulled = repo_pull(w.clone()).unwrap();
         assert_eq!(pulled.branch.as_ref().unwrap().behind, 0);
@@ -371,7 +468,11 @@ mod tests {
         git(&other, &[&id[..], &["commit", "-qm", "remote"]].concat());
         git(&other, &["push", "-q", "origin", "HEAD:main"]);
         assert!(repo_pull(w.clone()).is_err());
-        assert_eq!(git(&work, &["rev-list", "--merges", "--count", "HEAD"]).trim(), "0", "no merge commit");
+        assert_eq!(
+            git(&work, &["rev-list", "--merges", "--count", "HEAD"]).trim(),
+            "0",
+            "no merge commit"
+        );
         assert!(repo_states(vec![]).is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -384,13 +485,32 @@ mod tests {
         let gh = "https://github.com/me/fox.git";
         assert_eq!(clone_target(gh, b, "fox 🦊").unwrap(), base.join("fox 🦊"));
         assert!(clone_target("https://gitlab.com/g/sub/x.git", b, "x").is_ok());
-        for url in ["http://github.com/me/fox", "https://evil.com/github.com/", "git@github.com:me/fox.git", "file:///etc", "https://github.com/me/fox\n--upload-pack=x", ""] {
+        for url in [
+            "http://github.com/me/fox",
+            "https://evil.com/github.com/",
+            "git@github.com:me/fox.git",
+            "file:///etc",
+            "https://github.com/me/fox\n--upload-pack=x",
+            "",
+        ] {
             assert!(clone_target(url, b, "fox").is_err(), "{url:?}");
         }
-        for name in ["", ".", "..", "-x", "--upload-pack=sh", "a/b", "../up", "a\\b", "a\u{0}b"] {
+        for name in [
+            "",
+            ".",
+            "..",
+            "-x",
+            "--upload-pack=sh",
+            "a/b",
+            "../up",
+            "a\\b",
+            "a\u{0}b",
+        ] {
             assert!(clone_target(gh, b, name).is_err(), "{name:?}");
         }
-        assert!(clone_target(gh, b, "taken").unwrap_err().contains("Esiste già"));
+        assert!(clone_target(gh, b, "taken")
+            .unwrap_err()
+            .contains("Esiste già"));
         assert!(clone_target(gh, base.join("missing").to_str().unwrap(), "fox").is_err());
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -407,7 +527,10 @@ mod tests {
         ] {
             assert_eq!(repo_key(url), key, "{url}");
         }
-        assert_eq!(repo_key("https://gitlab.com/group/sub/ossido.git"), "gitlab.com/group/sub/ossido");
+        assert_eq!(
+            repo_key("https://gitlab.com/group/sub/ossido.git"),
+            "gitlab.com/group/sub/ossido"
+        );
         assert_ne!(repo_key("https://github.com/me/fox2"), key);
         assert_eq!(repo_key(""), "");
     }
@@ -426,8 +549,14 @@ mod tests {
         };
         git(&root.join("a fox 🦊"), Some("git@github.com:me/fox.git"));
         git(&root.join("group/no-remote"), None);
-        git(&root.join("a fox 🦊/nested"), Some("https://github.com/me/nested"));
-        git(&root.join("app/node_modules/dep"), Some("https://github.com/x/dep"));
+        git(
+            &root.join("a fox 🦊/nested"),
+            Some("https://github.com/me/nested"),
+        );
+        git(
+            &root.join("app/node_modules/dep"),
+            Some("https://github.com/x/dep"),
+        );
         git(&root.join(".hidden/repo"), None);
         std::fs::create_dir_all(root.join("plain")).unwrap();
         std::os::unix::fs::symlink(root.join("a fox 🦊"), root.join("link")).unwrap();
@@ -435,12 +564,23 @@ mod tests {
         let found = find_repos(&[root.clone(), root.clone()], 4);
         let rel: Vec<_> = found
             .iter()
-            .map(|r| (r.path.strip_prefix(root.to_str().unwrap()).unwrap().to_string(), r.key.clone()))
+            .map(|r| {
+                (
+                    r.path
+                        .strip_prefix(root.to_str().unwrap())
+                        .unwrap()
+                        .to_string(),
+                    r.key.clone(),
+                )
+            })
             .collect();
         assert_eq!(
             rel,
             vec![
-                ("/a fox 🦊".to_string(), Some("github.com/me/fox".to_string())),
+                (
+                    "/a fox 🦊".to_string(),
+                    Some("github.com/me/fox".to_string())
+                ),
                 ("/group/no-remote".to_string(), None),
             ],
             "the same root twice gives each repo once"
@@ -479,7 +619,10 @@ mod tests {
         let repos = parse_gitlab(out).unwrap();
         assert_eq!(repos[0].owner, "group/sub");
         assert_eq!(repos[0].key, "gitlab.com/group/sub/ossido");
-        assert_eq!(repos[0].description, None, "empty description is no description");
+        assert_eq!(
+            repos[0].description, None,
+            "empty description is no description"
+        );
         assert!(repos[0].private && repos[0].archived && repos[0].fork);
         assert!(!repos[1].private && !repos[1].fork);
         assert_eq!(repos[1].provider, "gitlab");

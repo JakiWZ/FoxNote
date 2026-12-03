@@ -42,21 +42,19 @@ tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-portable-pty = "0.8"
+portable-pty = "0.9"
 walkdir = "2"
 # Indice di ricerca su disco (SQLite + FTS5 trigram), ricostruibile dai file.
 rusqlite = { version = "0.41", features = ["bundled"] }
 # Frontmatter YAML delle note e file .base. serde_yaml non è più mantenuto: si
 # usa il fork serde_yaml_ng, che ha la stessa API.
 serde_yaml_ng = "0.10"
-notify = "6"
+notify = "8.2"
 regex = "1"
-base64 = "0.22"
+base64 = { version = "0.23", default-features = false, features = ["std"] }
 foxnote-crypto = { path = "crypto" }
-# Cifratura delle note: Argon2id per derivare la chiave dalla password,
-# XChaCha20-Poly1305 per le note, zeroize per non lasciare la chiave in memoria.
-argon2 = "0.5"
-chacha20poly1305 = "0.10"
+# La cifratura vive in foxnote-crypto; qui serve solo zeroize per non lasciare
+# la chiave in memoria.
 zeroize = { version = "1", features = ["zeroize_derive"] }
 
 [dev-dependencies]
