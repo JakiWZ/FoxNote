@@ -49,7 +49,7 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 # Frontmatter YAML delle note e file .base. serde_yaml non è più mantenuto: si
 # usa il fork serde_yaml_ng, che ha la stessa API.
 serde_yaml_ng = "0.10"
-notify = "6"
+notify = "8.2"
 regex = "1"
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 foxnote-crypto = { path = "crypto" }
