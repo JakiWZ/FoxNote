@@ -2314,6 +2314,65 @@ fn a_watched_index_checks_only_what_changed() {
     );
 }
 
+/// `mark_event` places an event by `starts_with(root)`. notify 9 reports
+/// paths in the form the vault was opened with, even through a symlink; with
+/// the resolved form every event would mean "check everything".
+#[cfg(unix)]
+#[test]
+fn watcher_events_through_a_symlinked_vault_mark_only_what_changed() {
+    use notify::{RecursiveMode, Watcher};
+    use std::time::{Duration, Instant};
+
+    let real = tempdir("symlinked_vault_real");
+    let link = real.with_file_name(format!(
+        "foxnote_test_symlinked_vault_link_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_file(&link);
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let r = link.to_str().unwrap();
+    let found = |word: &str| {
+        let mut v: Vec<String> = index::candidates(r, word, false)
+            .into_iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+            .collect();
+        v.sort();
+        v
+    };
+    fs::create_dir_all(link.join("sub")).unwrap();
+    fs::write(link.join("a.md"), "wombat one").unwrap();
+    index::watch(r);
+    assert_eq!(found("wombat"), ["a.md"]);
+
+    // Only `sub` is watched, so b.md is a change nobody reports: a rescan
+    // would find it, marking just the reported note would not.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut watcher = notify::recommended_watcher(tx).unwrap();
+    watcher
+        .watch(&link.join("sub"), RecursiveMode::Recursive)
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    fs::write(link.join("b.md"), "wombat two").unwrap();
+    fs::write(link.join("sub/c.md"), "wombat three").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seen = false;
+    while !seen && Instant::now() < deadline {
+        if let Ok(Ok(ev)) = rx.recv_timeout(Duration::from_millis(200)) {
+            seen = ev.paths.iter().any(|p| p.ends_with("c.md"));
+            index::mark_event(r, Some(&ev.paths));
+        }
+    }
+    assert!(seen, "the watcher reported the new note");
+    assert_eq!(
+        found("wombat"),
+        ["a.md", "c.md"],
+        "only the reported note, not a rescan that also finds b.md"
+    );
+    drop(watcher);
+    let _ = fs::remove_file(&link);
+    let _ = fs::remove_dir_all(&real);
+}
+
 #[test]
 fn one_scan_gives_the_same_notes_and_locks_as_the_separate_walks() {
     let dir = tempdir("scan_vault");
