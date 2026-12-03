@@ -170,6 +170,8 @@ export default function GitHistory({ path, title, onBack }: Props) {
                           onClick={() => openFile(f)}
                         >
                           <span className={`git-history-status git-history-status-${f.status}`}>{f.status}</span>
+                          {/* Keeps "A x.png" as the accessible name; flex layout draws no gap for it. */}
+                          {" "}
                           {f.name}
                         </button>
                       ))}
