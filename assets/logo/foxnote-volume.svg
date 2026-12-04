@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>
+<filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="14" stdDeviation="16" flood-opacity="0.3"/></filter>
+<linearGradient id="top" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F4F2EF"/><stop offset="1" stop-color="#C9C5C0"/></linearGradient>
+<linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A9A49E"/><stop offset="1" stop-color="#8A857F"/></linearGradient>
+<linearGradient id="tail" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#C85A1A"/><stop offset="1" stop-color="#F08A3C"/></linearGradient></defs>
+<g filter="url(#sh)"><rect x="140" y="250" width="744" height="560" rx="80" fill="url(#front)"/>
+<rect x="140" y="250" width="744" height="470" rx="80" fill="url(#top)"/></g>
+<circle cx="800" cy="768" r="14" fill="#7FD36B"/>
+<g transform="translate(512 485) scale(0.52) translate(-512 -505)">
+<path d="M300 770 C 270 560, 420 320, 730 240 C 660 380, 610 540, 520 660 C 460 730, 390 768, 300 770 Z" fill="url(#tail)"/>
+<path d="M730 240 C 694 310, 662 372, 630 430 C 604 392, 626 306, 730 240 Z" fill="#FFFFFF"/>
+<path d="M300 790 C 420 806, 560 760, 740 780" stroke="#2B2420" stroke-width="22" stroke-linecap="round" fill="none"/></g></svg>
