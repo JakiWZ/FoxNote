@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import Icon from "./Icon";
+import appIcon from "../../../assets/logo/foxnote-icon.svg";
 import { DEFAULT_SETTINGS, type Hotkeys, type Settings } from "../../lib/settings";
 import type { RecentVault } from "../../lib/vaults";
 import { APP_VERSION, fetchAppVersion } from "../../lib/version";
@@ -220,9 +221,7 @@ export default function Welcome({
       ) : (
         <main className="vault-main">
           <div className="vault-brand">
-            <div style={{ color: "var(--accent)" }}>
-              <Icon name="fox" size={64} />
-            </div>
+            <img src={appIcon} width={96} height={96} alt="" />
             <h1>FoxNote</h1>
           </div>
 

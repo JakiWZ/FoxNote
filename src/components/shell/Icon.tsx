@@ -102,11 +102,12 @@ const paths: Record<IconName, JSX.Element> = {
   x: <path d="M18 6 6 18M6 6l12 12" />,
   trash: <path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M10 11v6M14 11v6" />,
   link: <path d="M9 15l6-6M10.5 5.5 12 4a4 4 0 0 1 6 6l-1.5 1.5M13.5 18.5 12 20a4 4 0 0 1-6-6l1.5-1.5" />,
+  // The app icon's fox tail drawing a line, as a line icon.
   fox: (
     <>
-      <path d="M4 4l5 3h6l5-3-1 6.5c0 4-3.5 7.5-7 7.5s-7-3.5-7-7.5L4 4Z" />
-      <path d="M9.5 11h.01M14.5 11h.01" />
-      <path d="M10.5 15c.5.5 2.5.5 3 0" />
+      <path d="M5 18.5C4.2 13.1 8.3 7 17 5c-2 3.6-3.3 7.6-5.9 10.7-1.6 1.8-3.6 2.7-6.1 2.8Z" />
+      <path d="M17 5c-1 1.8-1.9 3.4-2.8 4.8" />
+      <path d="M4 21c3.5.4 8-.8 13.5 0" />
     </>
   ),
   command: <path d="M15 6a3 3 0 1 1 3 3h-3V6ZM9 6a3 3 0 1 0-3 3h3V6ZM15 18a3 3 0 1 0 3-3h-3v3ZM9 18a3 3 0 1 1-3-3h3v3ZM9 9h6v6H9z" />,

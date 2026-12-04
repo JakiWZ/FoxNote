@@ -13,6 +13,7 @@ import {
   parseFolders,
 } from "../../lib/settings";
 import Icon, { type IconName } from "./Icon";
+import appIcon from "../../../assets/logo/foxnote-icon.svg";
 import CryptoSettings from "../crypto/CryptoSettings";
 import { APP_VERSION, fetchAppVersion } from "../../lib/version";
 
@@ -745,9 +746,7 @@ function InfoSection() {
   return (
     <div className="settings-info">
       <div className="settings-info-brand">
-        <div style={{ color: "var(--accent)" }}>
-          <Icon name="fox" size={48} />
-        </div>
+        <img src={appIcon} width={64} height={64} alt="" />
         <div>
           <div className="settings-info-name">FoxNote</div>
           <div className="settings-info-version">v{version}</div>
