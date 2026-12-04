@@ -1,95 +1,91 @@
-# 🦊 FoxNote
+<p align="center"><img src="assets/logo/foxnote-icon.svg" width="96" alt="FoxNote logo"></p>
 
-Un editor di note **Markdown locale-first** ispirato a Obsidian, con **terminale integrato** stile VS Code. Open source, costruito in **Rust (Tauri 2)** + **React/TypeScript**. Cross-platform: macOS oggi, Linux e Windows in arrivo.
+<h1 align="center">FoxNote</h1>
 
-## Funzionalità
+<p align="center">
+  <a href="https://github.com/JakiWZ/FoxNote/releases/latest"><img src="https://img.shields.io/github/v/release/JakiWZ/FoxNote" alt="Latest release"></a>
+  <a href="https://github.com/JakiWZ/FoxNote/actions/workflows/analisi.yml"><img src="https://github.com/JakiWZ/FoxNote/actions/workflows/analisi.yml/badge.svg" alt="Static analysis"></a>
+  <a href="https://github.com/JakiWZ/FoxNote/actions/workflows/e2e.yml"><img src="https://github.com/JakiWZ/FoxNote/actions/workflows/e2e.yml/badge.svg" alt="E2E tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/Rust-Tauri%202-orange?logo=rust" alt="Rust + Tauri 2">
+  <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
+</p>
 
-- 📁 **Vault**: apri una cartella qualsiasi; le note sono normali file `.md` su disco.
-- 🗂 **File explorer** con menu contestuale (nuova nota/cartella, rinomina, elimina).
-- ✎ **Editor Markdown** con CodeMirror 6 (sintassi, undo/redo, `⌘S` per salvare).
-- 👁 **Anteprima** renderizzata + modalità **Split** (sorgente | anteprima).
-- 🔗 **Wikilink** `[[Nota]]` e `[[Nota|alias]]`: cliccabili, creano la nota se non esiste, evidenziano i link mancanti.
-- 🕸 **Graph view**: grafo force-directed dei collegamenti tra note.
-- 🔍 **Ricerca full-text** su tutto il vault.
-- ⌨️ **Terminale interno reale** con la tua shell (`zsh -l`) e **tab multipli** — lancia `claude`, `opencode` o qualsiasi comando come nel terminale del tuo Mac.
-- ☀️/🌙 **Tema chiaro/scuro**.
-- 🔒 **Cifratura opzionale, nota per nota**: Argon2id + XChaCha20-Poly1305, il file resta `.md` e le note non cifrate restano leggibili ovunque. Formato [documentato per intero](docs/FORMATO-CIFRATURA.md), con decifratore di riferimento indipendente dall'app.
+A **local-first Markdown notes app** inspired by Obsidian, with a real **integrated terminal** in the style of VS Code. Built with **Rust (Tauri 2)** and **React + TypeScript**. Runs on macOS today; Linux and Windows builds are on the way.
 
-## Stack
+*Leggi in italiano: [README.it.md](README.it.md).*
 
-| Livello | Tecnologia |
-|--------|-----------|
-| Shell desktop | Tauri 2 (Rust) |
-| Filesystem / ricerca | Rust (`walkdir`) |
-| Terminale | Rust `portable-pty` + `@xterm/xterm` |
-| UI | React 19 + TypeScript + Vite |
-| Editor | CodeMirror 6 |
-| Grafo | `d3-force` su canvas |
+## Features
 
-## Sviluppo
+- **Vault**: open any folder; notes are plain `.md` files on disk.
+- **File explorer** with a context menu (new note/folder, rename, delete).
+- **Markdown editor** on CodeMirror 6, with live preview and a split source/preview mode.
+- **Wikilinks** `[[Note]]` and `[[Note|alias]]`: clickable, create the note if missing, highlight broken links. Backlinks and outline.
+- **Graph view**: force-directed graph of the links between notes.
+- **Full-text search** backed by an on-disk SQLite FTS5 index (~25 ms on 10k notes), plus tags and mentions.
+- **Real terminal** running your own shell (`zsh -l`) with multiple tabs: run `claude`, `opencode` or any command.
+- **Optional per-note encryption**: Argon2id + XChaCha20-Poly1305. Files stay `.md`, unencrypted notes stay readable anywhere. The [format is fully documented](docs/FORMATO-CIFRATURA.md), with an independent reference decryptor.
+- **Optional Git integration**, command palette (`⌘P`), light/dark theme, signed builds with auto-update.
 
-Prerequisiti: [Rust](https://rustup.rs), Node ≥ 20, e le dipendenze di sistema di [Tauri](https://v2.tauri.app/start/prerequisites/).
+## Install
+
+Download the latest build from [Releases](https://github.com/JakiWZ/FoxNote/releases/latest).
+
+## Development
+
+Requirements: [Rust](https://rustup.rs), Node ≥ 20 and the [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
 npm install
-npm run tauri dev      # avvia in modalità sviluppo
-npm run tauri build    # crea il bundle .app / installer
+npm run tauri dev      # run in development mode
+npm run tauri build    # build the .app bundle / installer
+npm test               # unit tests (Vitest)
+npm run lint && npm run typecheck
+cd src-tauri && cargo test
 ```
 
-## Struttura
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Desktop shell | Tauri 2 (Rust) |
+| Filesystem / search | Rust (`walkdir`, SQLite FTS5) |
+| Terminal | Rust `portable-pty` + `@xterm/xterm` |
+| UI | React 19 + TypeScript + Vite |
+| Editor | CodeMirror 6 |
+| Graph | `d3-force` on canvas |
+
+## Project structure
 
 ```
-src/                    frontend React
-  App.tsx              orchestrazione: routing viste, palette, menu
-  state/               SettingsProvider, ToastProvider, DialogProvider
-  hooks/               useTabs, useVaultTree, useCryptoSession,
-                       useGitAutomation, useGraph, useBacklinks, ...
-  components/
-    editor/            Editor, Preview, livePreview, slashComplete
-    views/             GraphView, Canvas, Bases, Kanban, Calendar
-    panels/            FileTree, GitPanel, StarredPanel, ActivityBar,
-                       CommandPalette
-    crypto/            CryptoSettings, UnlockPanel
-    shell/             Welcome, SettingsModal, TrashModal, Icon, Dialogs
-    terminal/          TerminalPanel
-  lib/                 api.ts, embeds, panels, settings, vaults
+src/                 React frontend
+  App.tsx            view routing, palette, menus
+  state/             settings, toast and dialog providers
+  hooks/             tabs, vault tree, crypto session, git automation, graph, backlinks
+  components/        editor, views (graph, canvas, kanban, calendar), panels, crypto, terminal
+  lib/               API bindings, embeds, settings, vaults
 src-tauri/src/
-  vault/mod.rs         comandi filesystem + ricerca (test in tests.rs)
-  vault/tests.rs       data integrity, confini del vault, write atomic
-  crypto/mod.rs        stato della sessione + comandi (test in tests.rs)
-  crypto/tests.rs      locked vault, poisoned mutex, folder encrypt/decrypt
-  benches/vault.rs     list/search/tags su 1k/5k/10k note
-  terminal.rs          sessioni PTY e streaming
-  lib.rs               registrazione comandi
+  vault/             filesystem + search commands (tests: data integrity, vault boundaries, atomic writes)
+  crypto/            encryption session and commands
+  terminal.rs        PTY sessions and streaming
+  benches/vault.rs   list/search/tags benchmarks on 1k/5k/10k notes
+e2e/                 end-to-end tests
 ```
+
+## Security
+
+- [Threat model](docs/MODELLO-DI-MINACCIA.md) — what the app protects against, what it doesn't, and the evidence collected.
+- [Encryption format](docs/FORMATO-CIFRATURA.md) — full specification with a reference decryptor.
+- [SECURITY.md](SECURITY.md) — how to report a vulnerability.
+
+CI runs static analysis, dependency audit, E2E tests and nightly fuzzing.
 
 ## Roadmap
 
-Fatte dopo la prima stesura di questo elenco: live preview in-line, backlink e
-outline, tag e ricerca per tag, riquadri ridimensionabili, impostazioni
-persistenti e tavolozza comandi (`⌘P`), build firmate per macOS, Linux e
-Windows, cifratura opzionale delle note (per singola nota, per cartella, con
-recupero parziale), blocco automatico del vault su inattività e su blur,
-benchmark delle scansioni con criterion, indicatore delle note cifrate
-nell'albero, terminale con tab multipli, integrazione Git opzionale, indice di ricerca su disco (SQLite FTS5,
-ricostruibile: ricerca, tag e menzioni a ~25 ms su 10k note, da ~130 ms).
+- Document the recovery flow for the updater signing key.
+- E2E tests on macOS (today they run on Ubuntu only: WKWebView has no public WebDriver).
+- Optional sync (would reopen the adversary section of the threat model).
 
-Da fare:
+## License
 
-- **Firma dell'updater**: oggi l'updater è verificato da minisign ma le chiavi
-  di firma vivono come segreto della CI. Documentare il flusso di ripristino
-  in caso di chiave persa.
-- **E2E su macOS**: oggi gli E2E girano solo su Ubuntu perché WKWebView non
-  ha un driver WebDriver pubblico. Valutare `tauri-driver` su macOS.
-- **Sincronizzazione opzionale**: oggi non c'è. Il modello di minaccia cita
-  esplicitamente che aggiungerla riaprirebbe la sezione avversari.
-
-## Sicurezza
-
-- [Modello di minaccia](docs/MODELLO-DI-MINACCIA.md) — da cosa l'app protegge, da cosa no, e le prove raccolte.
-- [Formato di cifratura](docs/FORMATO-CIFRATURA.md) — la specifica completa, con un decifratore di riferimento indipendente da FoxNote.
-- [SECURITY.md](SECURITY.md) — come segnalare una vulnerabilità.
-
-## Licenza
-
-MIT — vedi [LICENSE](LICENSE).
+[MIT](LICENSE). FoxNote is an independent project, not affiliated with Obsidian.
