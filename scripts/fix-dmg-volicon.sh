@@ -7,15 +7,19 @@
 # bypassed the moment "Show hidden files" is toggled on in Finder, so the
 # file becomes visible. This script runs after `tauri build`, re-mounts each
 # built DMG read-write, sets the invisible bit explicitly, and recompresses.
+# Tauri has no setting for the volume icon, so the disk's own icon
+# (src-tauri/icons/dmg-volume.icns) replaces the app icon here as well.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VOLUME_ICON="$REPO_ROOT/src-tauri/icons/dmg-volume.icns"
 shopt -s nullglob
-DMGS=("$REPO_ROOT"/src-tauri/target/*/bundle/dmg/*.dmg)
+# target/release/bundle for a plain build, target/<triple>/release/bundle with --target.
+DMGS=("$REPO_ROOT"/src-tauri/target/{,*/}release/bundle/dmg/*.dmg)
 shopt -u nullglob
 
 if [[ ${#DMGS[@]} -eq 0 ]]; then
-  echo "fix-dmg-volicon: nessun .dmg trovato sotto src-tauri/target/*/bundle/dmg/, niente da fare."
+  echo "fix-dmg-volicon: nessun .dmg trovato sotto src-tauri/target/, niente da fare."
   exit 0
 fi
 
@@ -30,6 +34,8 @@ for dmg in "${DMGS[@]}"; do
   hdiutil attach "$rw_dmg" -mountpoint "$mount_point" -nobrowse -quiet -owners on
 
   if [[ -e "$mount_point/.VolumeIcon.icns" ]]; then
+    cp "$VOLUME_ICON" "$mount_point/.VolumeIcon.icns"
+    SetFile -c icnC "$mount_point/.VolumeIcon.icns"
     SetFile -a V "$mount_point/.VolumeIcon.icns"
   fi
   if [[ -d "$mount_point/.background" ]]; then
