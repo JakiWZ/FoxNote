@@ -1,3 +1,4 @@
+mod ai;
 pub(crate) mod crypto;
 mod fuzz;
 mod git;
@@ -12,6 +13,7 @@ mod watcher;
 pub use crypto::KeySet;
 pub use vault::{collect_tags_keyed, list_markdown_files, search_vault_keyed};
 
+use ai::AiManager;
 use crypto::CryptoState;
 use terminal::TerminalManager;
 use watcher::WatcherState;
@@ -22,6 +24,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(AiManager::default())
         .manage(TerminalManager::default())
         .manage(WatcherState::default())
         // La master key del vault vive qui, solo in memoria, per la sessione.
@@ -104,6 +107,11 @@ pub fn run() {
             crypto::crypto_decrypt_note,
             // watcher
             watcher::watch_vault,
+            // ai
+            ai::ai_status,
+            ai::ai_chat,
+            ai::ai_cancel,
+            ai::ai_unload,
             // terminal
             terminal::terminal_create,
             terminal::terminal_write,
