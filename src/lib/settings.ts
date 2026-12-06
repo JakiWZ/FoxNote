@@ -76,6 +76,14 @@ export interface Settings {
   lifeProps: string[];
   /** The pies count notes changed in the last `lifeDays` days. */
   lifeDays: number;
+  // --- Local AI through Ollama. Off by default: it needs Ollama installed.
+  aiEnabled: boolean;
+  /** Ollama model name, e.g. "qwen3:8b"; "" until the user picks one. */
+  aiModel: string;
+  /** Ollama frees the model after this many idle minutes (its keep_alive). */
+  aiIdleMinutes: number;
+  /** Free the model after the app has been in the background this long. */
+  aiBackgroundSeconds: number;
   hotkeys: Hotkeys;
 }
 
@@ -105,6 +113,10 @@ export const DEFAULT_SETTINGS: Settings = {
   repoFolders: [],
   lifeProps: ["umore", "abitudini"],
   lifeDays: 30,
+  aiEnabled: false,
+  aiModel: "",
+  aiIdleMinutes: 5,
+  aiBackgroundSeconds: 60,
   hotkeys: {
     palette: "mod+p",
     save: "mod+s",

@@ -16,6 +16,7 @@ import Icon, { type IconName } from "./Icon";
 import appIcon from "../../../assets/logo/foxnote-icon.svg";
 import CryptoSettings from "../crypto/CryptoSettings";
 import { APP_VERSION, fetchAppVersion } from "../../lib/version";
+import { aiStatus, type AiStatus } from "../../lib/api";
 
 interface Props {
   settings: Settings;
@@ -40,6 +41,7 @@ type Category =
   | "editor"
   | "git"
   | "crittografia"
+  | "ia"
   | "scorciatoie"
   | "info";
 
@@ -49,6 +51,7 @@ const CATEGORIES: { id: Category; label: string; icon: IconName }[] = [
   { id: "editor", label: "Editor", icon: "pen" },
   { id: "git", label: "Git", icon: "branch" },
   { id: "crittografia", label: "Crittografia", icon: "lock" },
+  { id: "ia", label: "IA locale", icon: "sparkles" },
   { id: "scorciatoie", label: "Scorciatoie", icon: "command" },
   { id: "info", label: "Info", icon: "fox" },
 ];
@@ -97,6 +100,14 @@ export default function SettingsModal({
   const [capturing, setCapturing] = useState<keyof Hotkeys | null>(null);
   const [cat, setCat] = useState<Category>("generale");
   const [query, setQuery] = useState("");
+  // null while asking Ollama which models are installed.
+  const [ai, setAi] = useState<AiStatus | null>(null);
+
+  useEffect(() => {
+    aiStatus()
+      .then(setAi)
+      .catch(() => setAi({ reachable: false, models: [] }));
+  }, []);
 
   const set: SetFn = (key, value) =>
     setDraft((d) => ({ ...d, [key]: value }));
@@ -485,6 +496,84 @@ export default function SettingsModal({
           />
         ),
       },
+      // ---- ia ----
+      {
+        cat: "ia",
+        title: "Usa l'IA locale",
+        hint: "Comandi IA con un modello Ollama sul tuo Mac: le note non escono dal computer.",
+        render: (d, set) => (
+          <input
+            type="checkbox"
+            checked={d.aiEnabled}
+            onChange={(e) => set("aiEnabled", e.target.checked)}
+          />
+        ),
+      },
+      {
+        cat: "ia",
+        title: "Modello",
+        hint:
+          ai === null
+            ? "Controllo Ollama…"
+            : !ai.reachable
+              ? "Ollama non risponde: installalo da ollama.com e avvialo."
+              : ai.models.length === 0
+                ? "Nessun modello installato: nel terminale, ollama pull <nome>."
+                : "Uno dei modelli installati in Ollama.",
+        render: (d, set) => (
+          <>
+            <input
+              list="ai-models"
+              value={d.aiModel}
+              placeholder="es. qwen3:8b"
+              onChange={(e) => set("aiModel", e.target.value.trim())}
+            />
+            <datalist id="ai-models">
+              {ai?.models.map((m) => <option key={m} value={m} />)}
+            </datalist>
+          </>
+        ),
+      },
+      {
+        cat: "ia",
+        group: "Memoria",
+        title: "Libera la memoria dopo",
+        hint: "Minuti senza richieste dopo i quali Ollama scarica il modello.",
+        render: (d, set) => (
+          <div className="slider-row">
+            <input
+              type="range"
+              min={1}
+              max={60}
+              value={d.aiIdleMinutes}
+              onChange={(e) => set("aiIdleMinutes", Number(e.target.value))}
+            />
+            <span className="slider-value">{d.aiIdleMinutes} min</span>
+          </div>
+        ),
+      },
+      {
+        cat: "ia",
+        group: "Memoria",
+        title: "In secondo piano, libera dopo",
+        hint:
+          "Secondi fuori da FoxNote (cmd-tab) prima di scaricare il modello. Ridurre a icona o nascondere l'app lo scarica subito.",
+        render: (d, set) => (
+          <div className="slider-row">
+            <input
+              type="range"
+              min={0}
+              max={600}
+              step={15}
+              value={d.aiBackgroundSeconds}
+              onChange={(e) => set("aiBackgroundSeconds", Number(e.target.value))}
+            />
+            <span className="slider-value">
+              {d.aiBackgroundSeconds === 0 ? "subito" : `${d.aiBackgroundSeconds}s`}
+            </span>
+          </div>
+        ),
+      },
       // ---- scorciatoie ----
       ...(Object.keys(HOTKEY_LABELS) as (keyof Hotkeys)[]).map<SettingDef>(
         (action) => ({
@@ -502,7 +591,7 @@ export default function SettingsModal({
         })
       ),
     ],
-    [capturing]
+    [capturing, ai]
   );
 
   const q = query.trim().toLowerCase();
