@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { livePreview } from "./livePreview";
 
 // Regression guard. The embed widget is a *block* decoration, and CodeMirror
@@ -80,5 +81,84 @@ describe("livePreview con blocchi embed", () => {
       view = mount("# Solo testo\n\nNiente embed.\n").view;
     }).not.toThrow();
     view!.destroy();
+  });
+});
+
+// The cases below need a real Markdown syntax tree, so they mount the same
+// language Editor.tsx uses.
+function mountMd(doc: string, cursor = doc.length) {
+  const parent = document.createElement("div");
+  document.body.appendChild(parent);
+  const view = new EditorView({
+    state: EditorState.create({
+      doc,
+      selection: { anchor: cursor },
+      extensions: [
+        markdown({ base: markdownLanguage }),
+        livePreview((p) => `asset://localhost/${p}`),
+      ],
+    }),
+    parent,
+  });
+  return view;
+}
+
+const lines = (view: EditorView) =>
+  Array.from(view.contentDOM.querySelectorAll<HTMLElement>(".cm-line"));
+
+describe("livePreview: titoli", () => {
+  it("hides the # and the space after it, so the title starts aligned", () => {
+    const view = mountMd("# Titolo\n\naltro");
+    expect(lines(view)[0].textContent).toBe("Titolo");
+    view.destroy();
+  });
+
+  it("hides deeper heading marks with their space too", () => {
+    const view = mountMd("### Sotto titolo\n\naltro");
+    expect(lines(view)[0].textContent).toBe("Sotto titolo");
+    view.destroy();
+  });
+
+  it.each(["#", "##", "###", "####"])("marks %s headings for the text colour", (h) => {
+    const view = mountMd(`${h} Titolo\n\naltro`);
+    expect(lines(view)[0].querySelector(".cm-md-heading")).not.toBeNull();
+    view.destroy();
+  });
+
+  it("shows the raw heading on the cursor line", () => {
+    const view = mountMd("# Titolo\n\naltro", 3);
+    expect(lines(view)[0].textContent).toBe("# Titolo");
+    view.destroy();
+  });
+
+  it("survives an empty heading and a heading with emoji", () => {
+    const view = mountMd("#\n\n# 🦊 Volpe\n\naltro");
+    expect(lines(view)[0].textContent).toBe("");
+    expect(lines(view)[2].textContent).toBe("🦊 Volpe");
+    view.destroy();
+  });
+});
+
+describe("livePreview: linea orizzontale", () => {
+  it.each(["---", "----", "***", "___"])("renders %s as a rule off the cursor line", (hr) => {
+    const view = mountMd(`sopra\n\n${hr}\n\nsotto`);
+    const line = lines(view)[2];
+    expect(line.classList.contains("cm-hr")).toBe(true);
+    expect(line.textContent).toBe("");
+    view.destroy();
+  });
+
+  it("shows the raw dashes on the cursor line", () => {
+    const view = mountMd("sopra\n\n---\n\nsotto", 8);
+    const line = lines(view)[2];
+    expect(line.classList.contains("cm-hr")).toBe(false);
+    expect(line.textContent).toBe("---");
+    view.destroy();
+  });
+
+  it("does not treat dashes under a paragraph (setext heading) as a rule", () => {
+    const view = mountMd("Titolo\n---\n\naltro");
+    expect(lines(view)[1].classList.contains("cm-hr")).toBe(false);
+    view.destroy();
   });
 });

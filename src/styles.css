@@ -327,6 +327,9 @@ body {
   cursor: text;
   text-decoration: none;
 }
+/* Live preview: a hidden "---" line drawn as a rule, like .preview hr. */
+.cm-line.cm-hr { background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat; }
+.cm-content .cm-md-heading { color: var(--text); }
 .cm-wikilink.missing { color: var(--danger); opacity: .8; }
 .preview img { max-width: 100%; border-radius: 6px; }
 .preview table { border-collapse: collapse; margin: .6em 0; }

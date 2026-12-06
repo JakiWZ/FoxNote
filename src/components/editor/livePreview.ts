@@ -25,6 +25,7 @@ const MARK_NODES = new Set([
 ]);
 
 const hideMark = Decoration.replace({});
+const hrLine = Decoration.line({ class: "cm-hr" });
 
 const hideMarksPlugin = ViewPlugin.fromClass(
   class {
@@ -46,10 +47,16 @@ const hideMarksPlugin = ViewPlugin.fromClass(
           from,
           to,
           enter: (node) => {
-            if (!MARK_NODES.has(node.name)) return;
+            const isHr = node.name === "HorizontalRule";
+            if (!isHr && !MARK_NODES.has(node.name)) return;
             // Keep markers visible on the active line so editing feels natural.
-            if (doc.lineAt(node.from).number === cursorLine) return;
-            if (node.to > node.from) builder.add(node.from, node.to, hideMark);
+            const line = doc.lineAt(node.from);
+            if (line.number === cursorLine) return;
+            if (isHr) builder.add(line.from, line.from, hrLine);
+            let end = node.to;
+            // "# Title": hide the space too, or the title starts indented.
+            if (node.name === "HeaderMark" && doc.sliceString(end, end + 1) === " ") end++;
+            if (end > node.from) builder.add(node.from, end, hideMark);
           },
         });
       }
@@ -168,9 +175,20 @@ const mdHighlight = HighlightStyle.define([
   { tag: t.list, color: "var(--text)" },
 ]);
 
+// Obsidian keeps headings in the text colour. A separate style because within
+// one style only the most specific tag rule applies (heading1 beats heading),
+// and a class because an inline colour ties with oneDark's red and loses.
+const headingColour = HighlightStyle.define([
+  {
+    tag: [t.heading, t.heading1, t.heading2, t.heading3, t.heading4, t.heading5, t.heading6],
+    class: "cm-md-heading",
+  },
+]);
+
 /** `toLocalSrc` resolves vault-relative paths (PDFs) for the WebView. */
 export const livePreview = (toLocalSrc: (p: string) => string) => [
   syntaxHighlighting(mdHighlight),
+  syntaxHighlighting(headingColour),
   hideMarksPlugin,
   embedField(toLocalSrc),
 ];
