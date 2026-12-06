@@ -2,6 +2,7 @@ mod ai;
 pub(crate) mod crypto;
 mod fuzz;
 mod git;
+mod models;
 mod repos;
 mod terminal;
 mod vault;
@@ -25,6 +26,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AiManager::default())
+        .manage(models::Downloads::default())
         .manage(TerminalManager::default())
         .manage(WatcherState::default())
         // La master key del vault vive qui, solo in memoria, per la sessione.
@@ -112,6 +114,9 @@ pub fn run() {
             ai::ai_chat,
             ai::ai_cancel,
             ai::ai_unload,
+            models::ai_models,
+            models::ai_download,
+            models::ai_download_cancel,
             // terminal
             terminal::terminal_create,
             terminal::terminal_write,
