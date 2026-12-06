@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { livePreview } from "./livePreview";
+import { cellOffset, livePreview } from "./livePreview";
 
 // Regression guard. The embed widget is a *block* decoration, and CodeMirror
 // requires those to come from a StateField: providing them from a ViewPlugin
@@ -234,6 +234,79 @@ describe("livePreview: tabelle", () => {
       })
     ).not.toThrow();
     expect(view.state.doc.toString().endsWith("| 23 |")).toBe(true);
+    view.destroy();
+  });
+});
+
+describe("cellOffset", () => {
+  it("finds each cell after a leading pipe", () => {
+    const row = "| ab | cd | ef |";
+    expect(cellOffset(row, 0)).toBe(row.indexOf("ab"));
+    expect(cellOffset(row, 1)).toBe(row.indexOf("cd"));
+    expect(cellOffset(row, 2)).toBe(row.indexOf("ef"));
+  });
+
+  it("handles rows without a leading pipe", () => {
+    const row = "ab | cd";
+    expect(cellOffset(row, 0)).toBe(0);
+    expect(cellOffset(row, 1)).toBe(row.indexOf("cd"));
+  });
+
+  it("skips escaped pipes inside a cell", () => {
+    const row = "| `a \\| b` | cd |";
+    expect(cellOffset(row, 1)).toBe(row.indexOf("cd"));
+  });
+
+  it("lands inside an empty cell", () => {
+    const row = "| ab | |";
+    // Right before the closing pipe, so typing fills the cell.
+    expect(cellOffset(row, 1)).toBe(row.length - 1);
+  });
+
+  it("falls back to the end of the line past the last cell", () => {
+    const row = "| ab |";
+    expect(cellOffset(row, 5)).toBe(row.length);
+    expect(cellOffset("", 0)).toBe(0);
+  });
+
+  it("copes with emoji, tabs and indentation", () => {
+    const row = "  |\t🦊 volpe\t| cd |";
+    expect(cellOffset(row, 0)).toBe(row.indexOf("🦊"));
+    expect(cellOffset(row, 1)).toBe(row.indexOf("cd"));
+  });
+});
+
+describe("livePreview: clic su una cella", () => {
+  const DOC = ["Sopra", "", "| Comando | Cosa fa |", "| --- | --- |", "| `cp a b` | Copia |", "| `mv a b` | Sposta |", "", "Sotto"].join("\n");
+
+  const press = (view: EditorView, selector: string) => {
+    const el = view.contentDOM.querySelectorAll<HTMLElement>(selector);
+    return (i: number) =>
+      el[i].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  };
+
+  it("puts the cursor in the clicked body cell and shows the source", () => {
+    const view = mountMd(DOC, 0);
+    press(view, ".cm-md-table td")(3); // second body row, second column
+    expect(view.state.selection.main.head).toBe(DOC.indexOf("Sposta"));
+    expect(view.contentDOM.querySelector(".cm-md-table")).toBeNull();
+    view.destroy();
+  });
+
+  it("puts the cursor in the clicked header cell", () => {
+    const view = mountMd(DOC, 0);
+    press(view, ".cm-md-table th")(1);
+    expect(view.state.selection.main.head).toBe(DOC.indexOf("Cosa fa"));
+    view.destroy();
+  });
+
+  it("survives a double click on the same cell", () => {
+    const view = mountMd(DOC, 0);
+    const click = press(view, ".cm-md-table td");
+    click(0);
+    // The table is now source text: the second press hits a detached cell.
+    expect(() => click(0)).not.toThrow();
+    expect(view.state.selection.main.head).toBe(DOC.indexOf("`cp a b`"));
     view.destroy();
   });
 });

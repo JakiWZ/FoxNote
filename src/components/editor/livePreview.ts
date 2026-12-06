@@ -171,17 +171,52 @@ class TableWidget extends WidgetType {
   eq(other: TableWidget) {
     return other.src === this.src;
   }
-  // Let clicks reach the editor: it puts the cursor in the table, which then
-  // shows its source for editing, like Obsidian.
+  // Clicks are handled in toDOM, so the editor must not move the cursor too.
   ignoreEvent() {
-    return false;
+    return true;
   }
-  toDOM() {
+  toDOM(view: EditorView) {
     const wrap = document.createElement("div");
     wrap.className = "cm-md-table";
     wrap.innerHTML = DOMPurify.sanitize(marked.parse(this.src, { async: false }) as string);
+    // A click puts the cursor in the clicked cell's source, which makes the
+    // table show its Markdown for editing.
+    wrap.addEventListener("mousedown", (event) => {
+      if (!wrap.isConnected) return;
+      event.preventDefault();
+      const { doc } = view.state;
+      const first = doc.lineAt(view.posAtDOM(wrap));
+      let anchor = first.from;
+      const cell = (event.target as HTMLElement).closest("td, th") as HTMLTableCellElement | null;
+      const row = cell?.parentElement as HTMLTableRowElement | undefined;
+      if (cell && row) {
+        // Rendered row 1 is source line 3: line 2 is the "| --- |" delimiter.
+        const n = first.number + (row.rowIndex === 0 ? 0 : row.rowIndex + 1);
+        if (n <= doc.lines) {
+          const line = doc.line(n);
+          anchor = line.from + cellOffset(line.text, cell.cellIndex);
+        }
+      }
+      view.dispatch({ selection: { anchor } });
+      view.focus();
+    });
     return wrap;
   }
+}
+
+/** Offset in a table row's source where cell `col` starts (end of line if absent). */
+export function cellOffset(text: string, col: number): number {
+  const pipes: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\\") i++;
+    else if (text[i] === "|") pipes.push(i);
+  }
+  const leading = /^\s*\|/.test(text);
+  const index = leading ? col : col - 1;
+  let start = index < 0 ? 0 : index < pipes.length ? pipes[index] + 1 : text.length;
+  // Skip padding, but stop at the next pipe so an empty cell can be typed into.
+  while (start < text.length && /[ \t]/.test(text[start])) start++;
+  return start;
 }
 
 function buildTableDecos(state: EditorState): DecorationSet {
