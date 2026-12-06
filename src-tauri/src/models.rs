@@ -58,7 +58,29 @@ fn part_path(dest: &Path) -> PathBuf {
     p.into()
 }
 
+/// A stalled connection must end the download (so the user can retry), but a total
+/// budget would kill a legitimate multi-GB transfer: bound only idle time.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// ureq has no process-wide crypto default here, so pass `ring` explicitly.
+/// The deprecation only says ring lacks post-quantum key exchange, irrelevant for HF.
+#[allow(deprecated)]
+fn agent(idle: Duration) -> ureq::Agent {
+    let tls = ureq::tls::TlsConfig::builder()
+        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .build();
+    ureq::Agent::config_builder()
+        .tls_config(tls)
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_recv_response(Some(idle))
+        .timeout_per_read(Some(idle))
+        .build()
+        .into()
+}
+
 /// Downloads `url` to `dest`, resuming `<dest>.part`; `dest` appears only once the SHA-256 matches.
+// Every argument is a distinct input the tests need to inject.
+#[allow(clippy::too_many_arguments)]
 fn download(
     url: &str,
     dest: &Path,
@@ -66,6 +88,7 @@ fn download(
     size: u64,
     free_space: u64,
     cancel: &AtomicBool,
+    idle: Duration,
     mut progress: impl FnMut(u64),
 ) -> Result<(), String> {
     let part = part_path(dest);
@@ -85,7 +108,7 @@ fn download(
     let mut hasher = Sha256::new();
     let mut file;
     if have < size {
-        let mut req = ureq::get(url);
+        let mut req = agent(idle).get(url);
         if have > 0 {
             req = req.header("Range", format!("bytes={have}-"));
         }
@@ -118,6 +141,10 @@ fn download(
             file.write_all(&buf[..n]).map_err(io_err)?;
             hasher.update(&buf[..n]);
             have += n as u64;
+            if have > size {
+                eprintln!("model download exceeded expected size");
+                return Err(GENERIC_ERR.into());
+            }
             progress(have);
         }
         file.flush().map_err(io_err)?;
@@ -249,6 +276,7 @@ pub fn ai_download(app: AppHandle, state: State<'_, Downloads>, id: String) -> R
                 m.size,
                 free,
                 &cancel,
+                IDLE_TIMEOUT,
                 |done| {
                     if last.elapsed() >= Duration::from_millis(250) || done == m.size {
                         last = Instant::now();
@@ -337,7 +365,7 @@ mod tests {
     }
 
     /// Unique scratch dir, so parallel tests never share a `.part`.
-    fn tmp() -> PathBuf {
+    fn tmp() -> TmpDir {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let d = std::env::temp_dir().join(format!(
             "foxnote-models-{}-{}",
@@ -346,18 +374,41 @@ mod tests {
         ));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
-        d
+        TmpDir(d)
+    }
+
+    struct TmpDir(PathBuf);
+    impl TmpDir {
+        fn join(&self, name: &str) -> PathBuf {
+            self.0.join(name)
+        }
+    }
+    impl Drop for TmpDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
 
     const GB: u64 = 1 << 30;
+    const IDLE: Duration = Duration::from_secs(5);
 
     fn run(url: &str, dest: &Path, body: &[u8], cancel: &AtomicBool) -> Result<(), String> {
-        download(url, dest, &sha(body), body.len() as u64, GB, cancel, |_| {})
+        download(
+            url,
+            dest,
+            &sha(body),
+            body.len() as u64,
+            GB,
+            cancel,
+            IDLE,
+            |_| {},
+        )
     }
 
     #[test]
     fn download_writes_file_only_when_hash_matches() {
-        let dest = tmp().join("m.gguf");
+        let dir = tmp();
+        let dest = dir.join("m.gguf");
         let body = b"hello model".to_vec();
         let (url, _s) = fake_server(body.clone(), 1);
         assert_eq!(run(&url, &dest, &body, &AtomicBool::new(false)), Ok(()));
@@ -367,7 +418,8 @@ mod tests {
 
     #[test]
     fn wrong_hash_deletes_part_and_errors() {
-        let dest = tmp().join("m.gguf");
+        let dir = tmp();
+        let dest = dir.join("m.gguf");
         let (url, _s) = fake_server(b"corrupted".to_vec(), 1);
         let err = download(
             &url,
@@ -376,6 +428,7 @@ mod tests {
             9,
             GB,
             &AtomicBool::new(false),
+            IDLE,
             |_| {},
         )
         .unwrap_err();
@@ -385,7 +438,8 @@ mod tests {
 
     #[test]
     fn empty_body_is_rejected() {
-        let dest = tmp().join("m.gguf");
+        let dir = tmp();
+        let dest = dir.join("m.gguf");
         let (url, _s) = fake_server(vec![], 1);
         let err = download(
             &url,
@@ -394,6 +448,7 @@ mod tests {
             1,
             GB,
             &AtomicBool::new(false),
+            IDLE,
             |_| {},
         )
         .unwrap_err();
@@ -403,7 +458,8 @@ mod tests {
 
     #[test]
     fn resumes_from_part_with_range_header() {
-        let dest = tmp().join("m.gguf");
+        let dir = tmp();
+        let dest = dir.join("m.gguf");
         let body = b"0123456789abcdef".to_vec();
         fs::write(part_path(&dest), &body[..6]).unwrap();
         let (url, server) = fake_server(body.clone(), 1);
@@ -415,7 +471,8 @@ mod tests {
 
     #[test]
     fn cancel_keeps_part_for_resume() {
-        let dest = tmp().join("m.gguf");
+        let dir = tmp();
+        let dest = dir.join("m.gguf");
         let body = vec![7u8; 300 * 1024];
         let (url, _s) = fake_server(body.clone(), 1);
         let cancel = AtomicBool::new(false);
@@ -426,6 +483,7 @@ mod tests {
             body.len() as u64,
             GB,
             &cancel,
+            IDLE,
             |_| cancel.store(true, Ordering::Relaxed),
         )
         .unwrap_err();
@@ -437,7 +495,8 @@ mod tests {
 
     #[test]
     fn refuses_when_disk_too_small() {
-        let dest = tmp().join("m.gguf");
+        let dir = tmp();
+        let dest = dir.join("m.gguf");
         let err = download(
             "http://127.0.0.1:1/x",
             &dest,
@@ -445,6 +504,7 @@ mod tests {
             5 * GB,
             GB,
             &AtomicBool::new(false),
+            IDLE,
             |_| {},
         )
         .unwrap_err();
@@ -454,9 +514,79 @@ mod tests {
 
     #[test]
     fn unreachable_server_gives_generic_error() {
-        let dest = tmp().join("m.gguf");
+        let dir = tmp();
+        let dest = dir.join("m.gguf");
         let err = run("http://127.0.0.1:1/x", &dest, b"x", &AtomicBool::new(false)).unwrap_err();
         assert!(err.starts_with("Download non riuscito"), "{err}");
+    }
+
+    #[test]
+    fn stalled_connection_errors_and_keeps_received_bytes() {
+        let dir = tmp();
+        let dest = dir.join("m.gguf");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/m.gguf", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf);
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabcde");
+            // Hold the connection open and silent until the client gives up.
+            std::thread::sleep(Duration::from_secs(3));
+        });
+        let started = Instant::now();
+        let err = download(
+            &url,
+            &dest,
+            &sha(b"x"),
+            100,
+            GB,
+            &AtomicBool::new(false),
+            Duration::from_millis(300),
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(err.starts_with("Download non riuscito"), "{err}");
+        assert_eq!(fs::read(part_path(&dest)).unwrap(), b"abcde");
+        assert!(!dest.exists());
+        drop(server);
+    }
+
+    #[test]
+    fn body_larger_than_catalog_size_is_aborted() {
+        let dir = tmp();
+        let dest = dir.join("m.gguf");
+        let body = b"0123456789".to_vec();
+        let (url, _s) = fake_server(body.clone(), 1);
+        let err = download(
+            &url,
+            &dest,
+            &sha(&body),
+            4,
+            GB,
+            &AtomicBool::new(false),
+            IDLE,
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(err.starts_with("Download non riuscito"), "{err}");
+        assert!(!dest.exists());
+    }
+
+    /// Real HTTPS through the production agent (rustls + ring); run with --ignored.
+    #[test]
+    #[ignore]
+    fn https_smoke() {
+        let url = "https://huggingface.co/api/models/Qwen/Qwen3-Embedding-0.6B-GGUF";
+        let body = agent(Duration::from_secs(20))
+            .get(url)
+            .call()
+            .unwrap()
+            .into_body()
+            .read_to_string()
+            .unwrap();
+        assert!(body.contains("Qwen3-Embedding"), "{body:.200}");
     }
 
     #[test]
