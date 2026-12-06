@@ -7,7 +7,7 @@ use std::net::TcpListener;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -28,8 +28,9 @@ struct Running {
 #[derive(Default)]
 pub struct Engine {
     inner: Mutex<Option<Running>>,
-    /// Set by `stop` so a loading `ensure` gives up instead of making it wait.
-    cancel: AtomicBool,
+    /// Bumped by `stop`: a loading `ensure` that began earlier gives up
+    /// instead of making it wait; later ones are unaffected.
+    generation: AtomicU64,
 }
 
 /// Command line for `llama-server`: loopback only, per-launch key, no tools or agent mode.
@@ -130,6 +131,7 @@ impl Engine {
         idle_secs: u64,
         timeout: Duration,
     ) -> Result<(u16, String), String> {
+        let generation = self.generation.load(Ordering::SeqCst);
         // Held until the server is ready, so concurrent callers never start two.
         let mut guard = lock_or_recover(&self.inner);
         if let Some(r) = guard.as_mut() {
@@ -167,7 +169,7 @@ impl Engine {
             .into();
         let deadline = Instant::now() + timeout;
         loop {
-            if self.cancel.load(Ordering::SeqCst) {
+            if self.generation.load(Ordering::SeqCst) != generation {
                 eprintln!("engine: start cancelled");
                 break;
             }
@@ -196,11 +198,10 @@ impl Engine {
     }
 
     pub fn stop(&self) {
-        self.cancel.store(true, Ordering::SeqCst);
+        self.generation.fetch_add(1, Ordering::SeqCst);
         if let Some(r) = lock_or_recover(&self.inner).take() {
             kill(r.child, &r.key_file);
         }
-        self.cancel.store(false, Ordering::SeqCst);
     }
 }
 
@@ -474,9 +475,52 @@ mod tests {
         );
         let pid = lock_or_recover(&pid).unwrap();
         assert!(!pid_exists(pid), "engine process {pid} still running");
-        // The flag is reset: a later start works.
+        // A start requested after stop() returned is not cancelled.
         let n = AtomicUsize::new(0);
         engine.ensure(fake(&n), "a", Path::new("/a"), 300).unwrap();
+        engine.stop();
+    }
+
+    #[test]
+    fn ensure_requested_after_stop_signalled_is_not_cancelled() {
+        let _serial = serial();
+        let (engine, n) = (Engine::default(), AtomicUsize::new(0));
+        // stop() has signalled but not yet taken the lock; this ensure gets it first.
+        engine.generation.fetch_add(1, Ordering::SeqCst);
+        let started = engine.ensure(fake(&n), "a", Path::new("/a"), 300);
+        assert!(started.is_ok(), "{started:?}");
+        engine.stop();
+    }
+
+    #[test]
+    fn ensure_queued_behind_a_cancelled_load_still_starts() {
+        let _serial = serial();
+        let engine = Arc::new(Engine::default());
+        let loader = {
+            let engine = engine.clone();
+            thread::spawn(move || {
+                engine.ensure_within(
+                    |_: &[String]| sleeper(),
+                    "a",
+                    Path::new("/a"),
+                    300,
+                    Duration::from_secs(60),
+                )
+            })
+        };
+        thread::sleep(Duration::from_millis(300));
+        let stopper = {
+            let engine = engine.clone();
+            thread::spawn(move || engine.stop())
+        };
+        thread::sleep(Duration::from_millis(100));
+        // Requested after stop(): it must not be cancelled, whichever of the
+        // two waiters gets the lock first.
+        let n = AtomicUsize::new(0);
+        let started = engine.ensure(fake(&n), "b", Path::new("/b"), 300);
+        assert!(started.is_ok(), "{started:?}");
+        assert!(loader.join().unwrap().is_err());
+        stopper.join().unwrap();
         engine.stop();
     }
 
