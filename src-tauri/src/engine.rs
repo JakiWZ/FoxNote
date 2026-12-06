@@ -1,9 +1,13 @@
 //! Starts the bundled `llama-server` on demand and stops it on exit.
 
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::net::TcpListener;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Child;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,16 +21,20 @@ struct Running {
     child: Child,
     port: u16,
     key: String,
+    key_file: PathBuf,
     model: String,
 }
 
 #[derive(Default)]
 pub struct Engine {
     inner: Mutex<Option<Running>>,
+    /// Set by `stop` so a loading `ensure` gives up instead of making it wait.
+    cancel: AtomicBool,
 }
 
 /// Command line for `llama-server`: loopback only, per-launch key, no tools or agent mode.
-pub fn args(model: &Path, port: u16, key: &str, idle_secs: u64) -> Vec<String> {
+/// The key goes through a file because the command line is visible to every user via `ps`.
+pub fn args(model: &Path, port: u16, key_file: &Path, idle_secs: u64) -> Vec<String> {
     [
         "-m",
         &model.to_string_lossy(),
@@ -38,8 +46,8 @@ pub fn args(model: &Path, port: u16, key: &str, idle_secs: u64) -> Vec<String> {
         "127.0.0.1",
         "--port",
         &port.to_string(),
-        "--api-key",
-        key,
+        "--api-key-file",
+        &key_file.to_string_lossy(),
         "--sleep-idle-seconds",
         &idle_secs.to_string(),
     ]
@@ -67,6 +75,23 @@ fn new_key() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Owner-only file in the temp dir holding `key`.
+fn write_key_file(key: &str) -> io::Result<PathBuf> {
+    let path = std::env::temp_dir().join(format!("foxnote-engine-{}.key", new_key()));
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    opts.mode(0o600);
+    let written = opts
+        .open(&path)
+        .and_then(|mut f| f.write_all(key.as_bytes()));
+    if let Err(e) = written {
+        let _ = fs::remove_file(&path);
+        return Err(e);
+    }
+    Ok(path)
+}
+
 fn healthy(agent: &ureq::Agent, port: u16, key: &str) -> bool {
     agent
         .get(format!("http://127.0.0.1:{port}/health"))
@@ -79,9 +104,10 @@ fn alive(child: &mut Child) -> bool {
     matches!(child.try_wait(), Ok(None))
 }
 
-fn kill(mut child: Child) {
+fn kill(mut child: Child, key_file: &Path) {
     let _ = child.kill();
     let _ = child.wait();
+    let _ = fs::remove_file(key_file);
 }
 
 impl Engine {
@@ -112,7 +138,7 @@ impl Engine {
             }
         }
         if let Some(old) = guard.take() {
-            kill(old.child);
+            kill(old.child, &old.key_file);
         }
 
         let port = free_port().map_err(|e| {
@@ -120,18 +146,31 @@ impl Engine {
             START_FAILED.to_string()
         })?;
         let key = new_key();
-        let mut child = spawn(&args(model, port, &key, idle_secs)).map_err(|e| {
-            eprintln!("engine: spawn failed: {e}");
+        let key_file = write_key_file(&key).map_err(|e| {
+            eprintln!("engine: cannot write key file: {e}");
             START_FAILED.to_string()
         })?;
+        let mut child = match spawn(&args(model, port, &key_file, idle_secs)) {
+            Ok(child) => child,
+            Err(e) => {
+                eprintln!("engine: spawn failed: {e}");
+                let _ = fs::remove_file(&key_file);
+                return Err(START_FAILED.to_string());
+            }
+        };
 
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_connect(Some(Duration::from_millis(500)))
-            .timeout_global(Some(Duration::from_secs(2)))
+            // Short, so a `stop` during loading is noticed within about a second.
+            .timeout_global(Some(Duration::from_secs(1)))
             .build()
             .into();
         let deadline = Instant::now() + timeout;
         loop {
+            if self.cancel.load(Ordering::SeqCst) {
+                eprintln!("engine: start cancelled");
+                break;
+            }
             if !alive(&mut child) {
                 eprintln!("engine: exited while loading");
                 break;
@@ -141,6 +180,7 @@ impl Engine {
                     child,
                     port,
                     key: key.clone(),
+                    key_file,
                     model: model_id.to_string(),
                 });
                 return Ok((port, key));
@@ -151,14 +191,16 @@ impl Engine {
             }
             thread::sleep(Duration::from_millis(250));
         }
-        kill(child);
+        kill(child, &key_file);
         Err(START_FAILED.to_string())
     }
 
     pub fn stop(&self) {
+        self.cancel.store(true, Ordering::SeqCst);
         if let Some(r) = lock_or_recover(&self.inner).take() {
-            kill(r.child);
+            kill(r.child, &r.key_file);
         }
+        self.cancel.store(false, Ordering::SeqCst);
     }
 }
 
@@ -178,6 +220,19 @@ mod tests {
 
     fn serial() -> std::sync::MutexGuard<'static, ()> {
         lock_or_recover(&SERIAL)
+    }
+
+    fn pid_exists(pid: u32) -> bool {
+        Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .status()
+            .unwrap()
+            .success()
+    }
+
+    fn key_file_of(args: &[String]) -> PathBuf {
+        let i = args.iter().position(|a| a == "--api-key-file").unwrap();
+        PathBuf::from(&args[i + 1])
     }
 
     fn port_of(args: &[String]) -> u16 {
@@ -214,10 +269,12 @@ mod tests {
 
     #[test]
     fn args_bind_loopback_with_key_and_idle() {
-        let a = args(Path::new("/m/model.gguf"), 4242, "k3y", 300).join(" ");
+        let a = args(Path::new("/m/model.gguf"), 4242, Path::new("/t/k.key"), 300).join(" ");
         assert!(a.contains("--host 127.0.0.1"), "{a}");
         assert!(a.contains("--port 4242"), "{a}");
-        assert!(a.contains("--api-key k3y"), "{a}");
+        // The key itself must not be on the command line, where `ps` shows it.
+        assert!(a.contains("--api-key-file /t/k.key"), "{a}");
+        assert!(!a.contains("--api-key "), "{a}");
         assert!(a.contains("--sleep-idle-seconds 300"), "{a}");
         assert!(a.contains("-m /m/model.gguf"), "{a}");
         assert!(a.contains("-c 16384") && a.contains("-ngl 99"), "{a}");
@@ -298,9 +355,13 @@ mod tests {
     fn ensure_fails_when_child_exits_while_waiting() {
         let _serial = serial();
         let engine = Engine::default();
+        let key_file = Mutex::new(None);
         let err = engine
             .ensure(
-                |_: &[String]| Command::new("true").spawn(),
+                |args: &[String]| {
+                    *lock_or_recover(&key_file) = Some(key_file_of(args));
+                    Command::new("true").spawn()
+                },
                 "a",
                 Path::new("/a"),
                 300,
@@ -308,6 +369,8 @@ mod tests {
             .unwrap_err();
         assert_eq!(err, "Il motore IA non è partito.");
         assert!(lock_or_recover(&engine.inner).is_none());
+        let key_file = lock_or_recover(&key_file).take().unwrap();
+        assert!(!key_file.exists(), "key file left behind");
     }
 
     #[test]
@@ -353,12 +416,68 @@ mod tests {
         engine.stop();
         assert!(lock_or_recover(&engine.inner).is_none());
         // stop() reaps the child, so the pid no longer exists.
-        let alive = Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .status()
+        assert!(!pid_exists(pid), "engine process {pid} still running");
+    }
+
+    #[test]
+    fn key_file_is_private_and_removed_on_stop() {
+        let _serial = serial();
+        let (engine, n) = (Engine::default(), AtomicUsize::new(0));
+        let (_, key) = engine.ensure(fake(&n), "a", Path::new("/a"), 300).unwrap();
+        let path = lock_or_recover(&engine.inner)
+            .as_ref()
             .unwrap()
-            .success();
-        assert!(!alive, "engine process {pid} still running");
+            .key_file
+            .clone();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), key);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        engine.stop();
+        assert!(!path.exists(), "key file left behind");
+    }
+
+    #[test]
+    fn stop_cancels_a_loading_ensure() {
+        let _serial = serial();
+        let engine = Arc::new(Engine::default());
+        let pid = Arc::new(Mutex::new(None));
+        let loader = {
+            let (engine, pid) = (engine.clone(), pid.clone());
+            thread::spawn(move || {
+                engine.ensure_within(
+                    move |_: &[String]| {
+                        let child = sleeper()?;
+                        *lock_or_recover(&pid) = Some(child.id());
+                        Ok(child)
+                    },
+                    "a",
+                    Path::new("/a"),
+                    300,
+                    Duration::from_secs(60),
+                )
+            })
+        };
+        thread::sleep(Duration::from_millis(500));
+        let started = Instant::now();
+        engine.stop();
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "stop waited for the load"
+        );
+        assert_eq!(
+            loader.join().unwrap().unwrap_err(),
+            "Il motore IA non è partito."
+        );
+        let pid = lock_or_recover(&pid).unwrap();
+        assert!(!pid_exists(pid), "engine process {pid} still running");
+        // The flag is reset: a later start works.
+        let n = AtomicUsize::new(0);
+        engine.ensure(fake(&n), "a", Path::new("/a"), 300).unwrap();
+        engine.stop();
     }
 
     #[test]
