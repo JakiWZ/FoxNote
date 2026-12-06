@@ -162,3 +162,78 @@ describe("livePreview: linea orizzontale", () => {
     view.destroy();
   });
 });
+
+describe("livePreview: tabelle", () => {
+  const TABLE = [
+    "Sopra",
+    "",
+    "| Comando | Cosa fa |",
+    "| --- | --- |",
+    "| `cat file.txt` | Mostra il **contenuto** |",
+    "| `a \\| b` | 🦊 pipe |",
+    "",
+    "Sotto",
+  ].join("\n");
+
+  const table = (view: EditorView) => view.contentDOM.querySelector(".cm-md-table table");
+
+  it("renders a table with headers and formatted cells off the cursor", () => {
+    const view = mountMd(TABLE, 0);
+    const t = table(view)!;
+    expect(t).not.toBeNull();
+    expect(Array.from(t.querySelectorAll("th")).map((th) => th.textContent)).toEqual([
+      "Comando",
+      "Cosa fa",
+    ]);
+    expect(t.querySelector("td code")?.textContent).toBe("cat file.txt");
+    expect(t.querySelector("td strong")?.textContent).toBe("contenuto");
+    expect(t.querySelectorAll("tbody tr")[1].textContent).toContain("a | b");
+    expect(t.textContent).toContain("🦊");
+    view.destroy();
+  });
+
+  it("shows the raw pipes while the cursor is inside the table", () => {
+    const view = mountMd(TABLE, TABLE.indexOf("Cosa fa"));
+    expect(table(view)).toBeNull();
+    expect(view.contentDOM.textContent).toContain("| Comando | Cosa fa |");
+    view.destroy();
+  });
+
+  it("renders the table again when the cursor leaves it", () => {
+    const view = mountMd(TABLE, TABLE.indexOf("Cosa fa"));
+    view.dispatch({ selection: { anchor: TABLE.length } });
+    expect(table(view)).not.toBeNull();
+    view.destroy();
+  });
+
+  it("strips scripts and event handlers from cell HTML", () => {
+    const evil = "| a |\n| - |\n| <img src=x onerror=alert(1)><script>alert(2)</script> |\n\nfine";
+    const view = mountMd(evil, evil.length);
+    const t = table(view)!;
+    expect(t).not.toBeNull();
+    expect(t.querySelector("script")).toBeNull();
+    expect(t.querySelector("img")?.getAttribute("onerror")).toBeNull();
+    view.destroy();
+  });
+
+  it("leaves pipe text without a delimiter row as plain text", () => {
+    const doc = "| non | tabella |\n\naltro";
+    const view = mountMd(doc, doc.length);
+    expect(table(view)).toBeNull();
+    view.destroy();
+  });
+
+  it("handles a table at the very end of the note and an edit inside it", () => {
+    const doc = "Sopra\n\n| a | b |\n| - | - |\n| 1 | 2 |";
+    const view = mountMd(doc, 0);
+    expect(table(view)).not.toBeNull();
+    expect(() =>
+      view.dispatch({
+        changes: { from: doc.length - 2, insert: "3" },
+        selection: { anchor: doc.length - 1 },
+      })
+    ).not.toThrow();
+    expect(view.state.doc.toString().endsWith("| 23 |")).toBe(true);
+    view.destroy();
+  });
+});

@@ -10,6 +10,8 @@ import {
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
+import { marked } from "marked";
+import DOMPurify from "dompurify";
 import { resolveEmbed } from "../../lib/embeds";
 import { syntaxTree, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
@@ -159,6 +161,60 @@ function embedField(toLocalSrc: (p: string) => string) {
   return [field, EditorView.decorations.from(field)];
 }
 
+// ---- Tables rendered while editing ----
+
+/** Draws a GFM table with the same Markdown + sanitizer as Preview. */
+class TableWidget extends WidgetType {
+  constructor(readonly src: string) {
+    super();
+  }
+  eq(other: TableWidget) {
+    return other.src === this.src;
+  }
+  // Let clicks reach the editor: it puts the cursor in the table, which then
+  // shows its source for editing, like Obsidian.
+  ignoreEvent() {
+    return false;
+  }
+  toDOM() {
+    const wrap = document.createElement("div");
+    wrap.className = "cm-md-table";
+    wrap.innerHTML = DOMPurify.sanitize(marked.parse(this.src, { async: false }) as string);
+    return wrap;
+  }
+}
+
+function buildTableDecos(state: EditorState): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>();
+  const { from: selFrom, to: selTo } = state.selection.main;
+  syntaxTree(state).iterate({
+    enter: (node) => {
+      if (node.name !== "Table") return;
+      // Show the source again when the cursor or selection touches the table.
+      if (selFrom <= node.to && selTo >= node.from) return false;
+      const src = state.doc.sliceString(node.from, node.to);
+      builder.add(
+        node.from,
+        node.to,
+        Decoration.replace({ widget: new TableWidget(src), block: true })
+      );
+      return false;
+    },
+  });
+  return builder.finish();
+}
+
+// A state field for the same reason as embedField: block decorations.
+const tableField = StateField.define<DecorationSet>({
+  create: buildTableDecos,
+  update: (deco, tr) =>
+    // The tree also grows without edits, as the background parser advances.
+    tr.docChanged || tr.selection || syntaxTree(tr.startState) !== syntaxTree(tr.state)
+      ? buildTableDecos(tr.state)
+      : deco,
+  provide: (f) => EditorView.decorations.from(f),
+});
+
 // Visual styling for the rendered formatting.
 const mdHighlight = HighlightStyle.define([
   { tag: t.heading1, fontSize: "1.8em", fontWeight: "700", lineHeight: "1.4" },
@@ -191,4 +247,5 @@ export const livePreview = (toLocalSrc: (p: string) => string) => [
   syntaxHighlighting(headingColour),
   hideMarksPlugin,
   embedField(toLocalSrc),
+  tableField,
 ];
