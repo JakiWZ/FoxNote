@@ -336,6 +336,8 @@ body {
 .preview th, .preview td, .cm-md-table th, .cm-md-table td { border: 1px solid var(--border); padding: 6px 10px; }
 /* Obsidian left-aligns headers unless the delimiter row says otherwise. */
 .cm-md-table th:not([align]) { text-align: left; }
+/* Cells would inherit the editor's tall line height; Obsidian keeps rows compact. */
+.cm-md-table th, .cm-md-table td { line-height: 1.35; padding: 4px 8px; }
 .preview hr { border: none; border-top: 1px solid var(--border); margin: 1.2em 0; }
 
 .empty-state {
