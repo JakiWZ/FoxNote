@@ -1,5 +1,7 @@
 mod ai;
 pub(crate) mod crypto;
+// shortcut: public only so its API is not dead code until the AI chat calls it (Task 4); make private then.
+pub mod engine;
 mod fuzz;
 mod git;
 mod models;
@@ -16,6 +18,8 @@ pub use vault::{collect_tags_keyed, list_markdown_files, search_vault_keyed};
 
 use ai::AiManager;
 use crypto::CryptoState;
+use engine::Engine;
+use tauri::Manager;
 use terminal::TerminalManager;
 use watcher::WatcherState;
 
@@ -26,6 +30,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AiManager::default())
+        .manage(Engine::default())
         .manage(models::Downloads::default())
         .manage(TerminalManager::default())
         .manage(WatcherState::default())
@@ -123,6 +128,11 @@ pub fn run() {
             terminal::terminal_resize,
             terminal::terminal_close,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<Engine>().stop();
+            }
+        });
 }

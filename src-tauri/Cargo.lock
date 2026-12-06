@@ -1458,6 +1458,7 @@ dependencies = [
  "criterion",
  "foxnote-crypto",
  "fs4",
+ "getrandom 0.4.3",
  "notify",
  "portable-pty",
  "proptest",
