@@ -44,6 +44,8 @@ npm run lint && npm run typecheck
 cd src-tauri && cargo test
 ```
 
+On macOS the app bundles a local AI engine (`llama-server`). Run `bash scripts/build-llama-server.sh` once (needs `cmake`) before `tauri dev` or `tauri build`.
+
 ## Tech stack
 
 | Layer | Technology |

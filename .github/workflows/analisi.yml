@@ -114,5 +114,12 @@ jobs:
       # Compila il frontend (tsc + vite build) e il backend Rust. Non si fanno
       # bundle: ci interessa solo sapere che il progetto compila in CI.
       - run: npm run build
+      # The macOS config lists the llama-server sidecar; an empty stub is
+      # enough here because this job only compiles.
+      - name: Stub llama-server sidecar
+        if: contains(matrix.platform, 'macos')
+        run: |
+          mkdir -p src-tauri/binaries
+          touch "src-tauri/binaries/llama-server-$(rustc --print host-tuple)"
       - run: cargo build --lib
         working-directory: src-tauri
