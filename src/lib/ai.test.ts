@@ -16,8 +16,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 const aiChat = vi.fn();
 vi.mock("./api", () => ({ aiChat: (...a: unknown[]) => aiChat(...a) }));
 
-import { keepAlive, streamChat } from "./ai";
-import { DEFAULT_SETTINGS } from "./settings";
+import { streamChat } from "./ai";
 
 const listeners = () => [...handlers.values()].reduce((n, s) => n + s.size, 0);
 const msgs = [{ role: "user" as const, content: "ciao" }];
@@ -38,36 +37,36 @@ describe("streamChat", () => {
     });
     const pieces: string[] = [];
     const text = await streamChat({
-      model: "m",
+      modelId: "fast",
       messages: msgs,
-      keepAlive: "5m",
+      idleMinutes: 5,
       onChunk: (c) => pieces.push(c),
       id: "mia",
     });
     expect(text).toBe("Ciao 🦊");
     expect(pieces).toEqual(["Ciao", " 🦊"]);
-    expect(aiChat).toHaveBeenCalledWith("mia", "m", msgs, "5m");
+    expect(aiChat).toHaveBeenCalledWith("mia", "fast", msgs, 5);
   });
 
   it("listens before starting, so a reply that ends at once is not lost", async () => {
     aiChat.mockImplementation(async (id: string) => emit("ai_done", { id, error: null }));
-    await expect(streamChat({ model: "m", messages: msgs, keepAlive: "5m" })).resolves.toBe("");
+    await expect(streamChat({ modelId: "fast", messages: msgs, idleMinutes: 5 })).resolves.toBe("");
   });
 
-  it("rejects with Ollama's message and stops listening", async () => {
+  it("rejects with the engine's message and stops listening", async () => {
     aiChat.mockImplementation(async (id: string) =>
-      emit("ai_done", { id, error: "Ollama non risponde: è avviato?" })
+      emit("ai_done", { id, error: "Il motore IA non ha risposto." })
     );
-    await expect(streamChat({ model: "m", messages: msgs, keepAlive: "5m" })).rejects.toThrow(
-      "Ollama non risponde"
+    await expect(streamChat({ modelId: "fast", messages: msgs, idleMinutes: 5 })).rejects.toThrow(
+      "Il motore IA non ha risposto"
     );
     expect(listeners()).toBe(0);
   });
 
-  it("rejects when the command itself fails (no model chosen) and stops listening", async () => {
-    aiChat.mockRejectedValue("Scegli un modello nelle impostazioni IA.");
-    await expect(streamChat({ model: "", messages: msgs, keepAlive: "5m" })).rejects.toBe(
-      "Scegli un modello nelle impostazioni IA."
+  it("rejects when the command itself fails (model not downloaded) and stops listening", async () => {
+    aiChat.mockRejectedValue("Scarica il modello nelle impostazioni IA.");
+    await expect(streamChat({ modelId: "", messages: msgs, idleMinutes: 5 })).rejects.toBe(
+      "Scarica il modello nelle impostazioni IA."
     );
     expect(listeners()).toBe(0);
   });
@@ -80,15 +79,9 @@ describe("streamChat", () => {
       });
     });
     const [a, b] = await Promise.all([
-      streamChat({ model: "m", messages: msgs, keepAlive: "5m", id: "a" }),
-      streamChat({ model: "m", messages: msgs, keepAlive: "5m", id: "b" }),
+      streamChat({ modelId: "fast", messages: msgs, idleMinutes: 5, id: "a" }),
+      streamChat({ modelId: "fast", messages: msgs, idleMinutes: 5, id: "b" }),
     ]);
     expect([a, b]).toEqual(["a", "b"]);
-  });
-});
-
-describe("keepAlive", () => {
-  it("turns the idle minutes into Ollama's duration", () => {
-    expect(keepAlive({ ...DEFAULT_SETTINGS, aiIdleMinutes: 12 })).toBe("12m");
   });
 });

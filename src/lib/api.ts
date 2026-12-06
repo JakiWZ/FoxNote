@@ -322,20 +322,32 @@ export const terminalResize = (id: string, cols: number, rows: number) =>
   invoke<void>("terminal_resize", { id, cols, rows });
 export const terminalClose = (id: string) => invoke<void>("terminal_close", { id });
 
-// ---- Local AI (Ollama on 127.0.0.1, reached from Rust) ----
+// ---- Local AI (bundled llama-server on 127.0.0.1, started on demand from Rust) ----
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
 }
 export interface AiStatus {
-  reachable: boolean;
-  models: string[];
+  running: boolean;
+  model: string | null;
+}
+export interface AiModel {
+  id: string;
+  size: number;
+  downloaded: boolean;
 }
 export const aiStatus = () => invoke<AiStatus>("ai_status");
-export const aiChat = (id: string, model: string, messages: ChatMessage[], keepAlive: string) =>
-  invoke<void>("ai_chat", { id, model, messages, keepAlive });
+export const aiChat = (
+  id: string,
+  modelId: string,
+  messages: ChatMessage[],
+  idleMinutes: number
+) => invoke<void>("ai_chat", { id, modelId, messages, idleMinutes });
 export const aiCancel = (id: string) => invoke<void>("ai_cancel", { id });
-export const aiUnload = (models: string[]) => invoke<void>("ai_unload", { models });
+export const aiUnload = () => invoke<void>("ai_unload");
+export const aiModels = () => invoke<AiModel[]>("ai_models");
+export const aiDownload = (id: string) => invoke<void>("ai_download", { id });
+export const aiDownloadCancel = (id: string) => invoke<void>("ai_download_cancel", { id });
 
 // ---- Repositories (GitHub/GitLab through gh and glab; local clones) ----
 export interface RemoteRepo {

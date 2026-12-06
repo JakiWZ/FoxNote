@@ -16,7 +16,6 @@ import Icon, { type IconName } from "./Icon";
 import appIcon from "../../../assets/logo/foxnote-icon.svg";
 import CryptoSettings from "../crypto/CryptoSettings";
 import { APP_VERSION, fetchAppVersion } from "../../lib/version";
-import { aiStatus, type AiStatus } from "../../lib/api";
 
 interface Props {
   settings: Settings;
@@ -100,15 +99,6 @@ export default function SettingsModal({
   const [capturing, setCapturing] = useState<keyof Hotkeys | null>(null);
   const [cat, setCat] = useState<Category>("generale");
   const [query, setQuery] = useState("");
-  // null while asking Ollama which models are installed.
-  const [ai, setAi] = useState<AiStatus | null>(null);
-
-  useEffect(() => {
-    aiStatus()
-      .then(setAi)
-      .catch(() => setAi({ reachable: false, models: [] }));
-  }, []);
-
   const set: SetFn = (key, value) =>
     setDraft((d) => ({ ...d, [key]: value }));
 
@@ -500,7 +490,7 @@ export default function SettingsModal({
       {
         cat: "ia",
         title: "Usa l'IA locale",
-        hint: "Comandi IA con un modello Ollama sul tuo Mac: le note non escono dal computer.",
+        hint: "Comandi IA con un modello sul tuo Mac: le note non escono dal computer.",
         render: (d, set) => (
           <input
             type="checkbox"
@@ -512,33 +502,20 @@ export default function SettingsModal({
       {
         cat: "ia",
         title: "Modello",
-        hint:
-          ai === null
-            ? "Controllo Ollama…"
-            : !ai.reachable
-              ? "Ollama non risponde: installalo da ollama.com e avvialo."
-              : ai.models.length === 0
-                ? "Nessun modello installato: nel terminale, ollama pull <nome>."
-                : "Uno dei modelli installati in Ollama.",
+        hint: "Nome del modello scaricato (es. fast).",
         render: (d, set) => (
-          <>
-            <input
-              list="ai-models"
-              value={d.aiModel}
-              placeholder="es. qwen3:8b"
-              onChange={(e) => set("aiModel", e.target.value.trim())}
-            />
-            <datalist id="ai-models">
-              {ai?.models.map((m) => <option key={m} value={m} />)}
-            </datalist>
-          </>
+          <input
+            value={d.aiModel}
+            placeholder="fast"
+            onChange={(e) => set("aiModel", e.target.value.trim())}
+          />
         ),
       },
       {
         cat: "ia",
         group: "Memoria",
         title: "Libera la memoria dopo",
-        hint: "Minuti senza richieste dopo i quali Ollama scarica il modello.",
+        hint: "Minuti senza richieste dopo i quali il motore scarica il modello.",
         render: (d, set) => (
           <div className="slider-row">
             <input
@@ -591,7 +568,7 @@ export default function SettingsModal({
         })
       ),
     ],
-    [capturing, ai]
+    [capturing]
   );
 
   const q = query.trim().toLowerCase();

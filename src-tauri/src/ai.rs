@@ -1,6 +1,8 @@
-// Local AI through Ollama: replies streamed to the frontend via Tauri events.
+// Local AI through the bundled llama-server: replies streamed to the frontend via Tauri events.
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -10,10 +12,11 @@ use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::crypto::lock_or_recover;
+use crate::engine::{engine_bin, Engine};
+use crate::models::model_path;
 
-// Fixed host: no user input ever decides where requests go.
-const OLLAMA: &str = "http://127.0.0.1:11434";
-const UNREACHABLE: &str = "Ollama non risponde: è avviato?";
+const NEED_MODEL: &str = "Scarica il modello nelle impostazioni IA.";
+const CHAT_FAILED: &str = "Il motore IA non ha risposto.";
 
 #[derive(Default)]
 pub struct AiManager {
@@ -28,8 +31,8 @@ pub struct ChatMessage {
 
 #[derive(Serialize)]
 pub struct AiStatus {
-    reachable: bool,
-    models: Vec<String>,
+    running: bool,
+    model: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -58,119 +61,119 @@ enum Line {
     Error(String),
 }
 
-/// One NDJSON line of a streamed `/api/chat` reply.
-fn parse_line(line: &str) -> Result<Line, String> {
+/// One line of the server-sent events of `/v1/chat/completions`.
+/// `None` for lines that carry no text: blanks, `: ping` comments, deltas without content.
+fn parse_line(line: &str) -> Result<Option<Line>, String> {
     #[derive(Deserialize)]
-    struct Msg {
-        #[serde(default)]
-        content: String,
+    struct Delta {
+        content: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Choice {
+        delta: Option<Delta>,
+    }
+    #[derive(Deserialize)]
+    struct Failure {
+        message: String,
     }
     #[derive(Deserialize)]
     struct Raw {
-        message: Option<Msg>,
         #[serde(default)]
-        done: bool,
-        error: Option<String>,
+        choices: Vec<Choice>,
+        error: Option<Failure>,
     }
-    let raw: Raw = serde_json::from_str(line).map_err(|e| e.to_string())?;
+    let Some(data) = line.trim().strip_prefix("data:") else {
+        return Ok(None);
+    };
+    let data = data.trim();
+    if data == "[DONE]" {
+        return Ok(Some(Line::Done));
+    }
+    let raw: Raw = serde_json::from_str(data).map_err(|e| e.to_string())?;
     if let Some(e) = raw.error {
-        return Ok(Line::Error(e));
+        return Ok(Some(Line::Error(e.message)));
     }
-    if raw.done {
-        return Ok(Line::Done);
-    }
-    Ok(Line::Chunk(
-        raw.message.map(|m| m.content).unwrap_or_default(),
-    ))
-}
-
-fn fetch_models(base: &str) -> Result<Vec<String>, String> {
-    #[derive(Deserialize)]
-    struct Tag {
-        name: String,
-    }
-    #[derive(Deserialize)]
-    struct Tags {
-        models: Vec<Tag>,
-    }
-    let tags: Tags = agent()
-        .get(format!("{base}/api/tags"))
-        .call()
-        .map_err(|e| e.to_string())?
-        .body_mut()
-        .read_json()
-        .map_err(|e| e.to_string())?;
-    Ok(tags.models.into_iter().map(|t| t.name).collect())
+    Ok(raw
+        .choices
+        .into_iter()
+        .next()
+        .and_then(|c| c.delta)
+        .and_then(|d| d.content)
+        .filter(|c| !c.is_empty())
+        .map(Line::Chunk))
 }
 
 /// Streams a chat reply, calling `on_chunk` per piece, until done or cancelled.
+/// Users only see generic errors; the details go to stderr (never the key or the messages).
 fn stream_chat(
     base: &str,
+    key: &str,
     model: &str,
     messages: &[ChatMessage],
-    keep_alive: &str,
     cancel: &AtomicBool,
     mut on_chunk: impl FnMut(String),
 ) -> Result<(), String> {
-    let body =
-        json!({ "model": model, "messages": messages, "stream": true, "keep_alive": keep_alive });
+    let body = json!({ "model": model, "messages": messages, "stream": true });
     let resp = agent()
-        .post(format!("{base}/api/chat"))
+        .post(format!("{base}/v1/chat/completions"))
+        .header("Authorization", format!("Bearer {key}"))
         .config()
         .http_status_as_error(false)
         .build()
         .send_json(body)
         .map_err(|e| {
             eprintln!("ai_chat: {e}");
-            UNREACHABLE.to_string()
+            CHAT_FAILED.to_string()
         })?;
     let status = resp.status();
+    if !status.is_success() {
+        eprintln!("ai_chat: engine answered {status}");
+        return Err(CHAT_FAILED.to_string());
+    }
     let reader = BufReader::new(resp.into_body().into_reader());
     for line in reader.lines() {
-        // Dropping the connection is what makes Ollama stop generating.
+        // Dropping the connection is what makes the engine stop generating.
         if cancel.load(Ordering::Relaxed) {
             return Ok(());
         }
-        let line = line.map_err(|e| e.to_string())?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        match parse_line(&line)? {
-            Line::Chunk(c) => on_chunk(c),
-            Line::Done => return Ok(()),
-            Line::Error(e) => return Err(e),
+        let line = line.map_err(|e| {
+            eprintln!("ai_chat: {e}");
+            CHAT_FAILED.to_string()
+        })?;
+        let parsed = parse_line(&line).map_err(|e| {
+            eprintln!("ai_chat: bad stream line: {e}");
+            CHAT_FAILED.to_string()
+        })?;
+        match parsed {
+            Some(Line::Chunk(c)) => on_chunk(c),
+            Some(Line::Done) => return Ok(()),
+            Some(Line::Error(e)) => {
+                eprintln!("ai_chat: engine error: {e}");
+                return Err(CHAT_FAILED.to_string());
+            }
+            None => {}
         }
     }
-    if status.is_success() {
-        Ok(())
-    } else {
-        Err(format!("Ollama ha risposto {status}"))
-    }
+    Ok(())
 }
 
-fn unload(base: &str, models: &[String]) {
-    for model in models.iter().filter(|m| !m.trim().is_empty()) {
-        // Off or already unloaded: nothing to free, so errors are ignored.
-        let _ = agent()
-            .post(format!("{base}/api/generate"))
-            .send_json(json!({ "model": model, "keep_alive": 0 }));
-    }
+/// The model file, or a «download it first» error when the id is unknown or not downloaded.
+fn resolve_model(path: Option<PathBuf>) -> Result<PathBuf, String> {
+    path.ok_or_else(|| NEED_MODEL.to_string())
+}
+
+/// Idle time for the engine in seconds; 0 or absurd values are clamped to 1..=60 minutes.
+fn idle_secs(minutes: u64) -> u64 {
+    minutes.clamp(1, 60) * 60
 }
 
 #[tauri::command]
-pub async fn ai_status() -> Result<AiStatus, String> {
-    tauri::async_runtime::spawn_blocking(|| match fetch_models(OLLAMA) {
-        Ok(models) => AiStatus {
-            reachable: true,
-            models,
-        },
-        Err(_) => AiStatus {
-            reachable: false,
-            models: vec![],
-        },
-    })
-    .await
-    .map_err(|e| e.to_string())
+pub fn ai_status(engine: State<'_, Engine>) -> AiStatus {
+    let model = engine.running_model();
+    AiStatus {
+        running: model.is_some(),
+        model,
+    }
 }
 
 #[tauri::command]
@@ -178,25 +181,52 @@ pub fn ai_chat(
     app: AppHandle,
     state: State<'_, AiManager>,
     id: String,
-    model: String,
+    model_id: String,
     messages: Vec<ChatMessage>,
-    keep_alive: String,
+    idle_minutes: u64,
 ) -> Result<(), String> {
-    if model.trim().is_empty() {
-        return Err("Scegli un modello nelle impostazioni IA.".into());
-    }
     let cancel = Arc::new(AtomicBool::new(false));
     lock_or_recover(&state.cancels).insert(id.clone(), cancel.clone());
+    // Loading the model can take a while: everything happens off the command thread.
     std::thread::spawn(move || {
-        let result = stream_chat(OLLAMA, &model, &messages, &keep_alive, &cancel, |content| {
-            let _ = app.emit(
-                "ai_chunk",
-                AiChunk {
-                    id: id.clone(),
-                    content,
-                },
-            );
-        });
+        let result = resolve_model(model_path(&app, &model_id))
+            .and_then(|path| {
+                app.state::<Engine>().ensure(
+                    // Null stdio: the engine logs every request, which would leak prompts to our stderr.
+                    |args| {
+                        Command::new(engine_bin())
+                            .args(args)
+                            .stdin(Stdio::null())
+                            .stdout(Stdio::null())
+                            .stderr(Stdio::null())
+                            .spawn()
+                    },
+                    &model_id,
+                    &path,
+                    idle_secs(idle_minutes),
+                )
+            })
+            .and_then(|(port, key)| {
+                if cancel.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
+                stream_chat(
+                    &format!("http://127.0.0.1:{port}"),
+                    &key,
+                    &model_id,
+                    &messages,
+                    &cancel,
+                    |content| {
+                        let _ = app.emit(
+                            "ai_chunk",
+                            AiChunk {
+                                id: id.clone(),
+                                content,
+                            },
+                        );
+                    },
+                )
+            });
         let _ = app.emit(
             "ai_done",
             AiDone {
@@ -220,8 +250,9 @@ pub fn ai_cancel(state: State<'_, AiManager>, id: String) {
 }
 
 #[tauri::command]
-pub async fn ai_unload(models: Vec<String>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || unload(OLLAMA, &models))
+pub async fn ai_unload(app: AppHandle) -> Result<(), String> {
+    // `stop` may wait about a second for a cancelled load.
+    tauri::async_runtime::spawn_blocking(move || app.state::<Engine>().stop())
         .await
         .map_err(|e| e.to_string())
 }
@@ -234,7 +265,7 @@ mod tests {
 
     /// Serves one canned HTTP response per connection; returns the base URL
     /// and a handle yielding the raw requests received.
-    fn fake_ollama(responses: Vec<String>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+    fn fake_engine(responses: Vec<String>) -> (String, std::thread::JoinHandle<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let handle = std::thread::spawn(move || {
@@ -290,124 +321,138 @@ mod tests {
         }]
     }
 
+    fn sse(content: &str) -> String {
+        format!(
+            "data: {}\n\n",
+            json!({ "choices": [{ "delta": { "content": content } }] })
+        )
+    }
+
+    fn run(base: &str, cancel: &AtomicBool, got: &mut Vec<String>) -> Result<(), String> {
+        stream_chat(base, "k3y", "fast", &msgs(), cancel, |c| got.push(c))
+    }
+
     #[test]
-    fn parses_chunk_done_and_error_lines() {
+    fn parses_sse_delta_done_and_error() {
         assert_eq!(
-            parse_line(r#"{"message":{"role":"assistant","content":"Ciao 🦊"},"done":false}"#),
-            Ok(Line::Chunk("Ciao 🦊".into()))
+            parse_line(r#"data: {"choices":[{"delta":{"content":"Ciao 🦊"}}]}"#),
+            Ok(Some(Line::Chunk("Ciao 🦊".into())))
         );
+        assert_eq!(parse_line("data: [DONE]"), Ok(Some(Line::Done)));
         assert_eq!(
-            parse_line(r#"{"message":{"role":"assistant","content":""},"done":true}"#),
-            Ok(Line::Done)
-        );
-        assert_eq!(
-            parse_line(r#"{"error":"model 'x' not found"}"#),
-            Ok(Line::Error("model 'x' not found".into()))
+            parse_line(r#"data: {"error":{"message":"x"}}"#),
+            Ok(Some(Line::Error("x".into())))
         );
     }
 
     #[test]
-    fn a_broken_line_is_an_error_not_a_panic() {
-        assert!(parse_line(r#"{"message":"#).is_err());
-        assert!(parse_line("").is_err());
+    fn lines_without_text_are_skipped() {
+        for l in [
+            "",
+            "   ",
+            ": ping",
+            "event: message",
+            r#"data: {"choices":[{"delta":{"role":"assistant"}}]}"#,
+            r#"data: {"choices":[{"delta":{"content":null}}]}"#,
+            r#"data: {"choices":[{"delta":{"content":""}}]}"#,
+            r#"data: {"choices":[]}"#,
+        ] {
+            assert_eq!(parse_line(l), Ok(None), "{l:?}");
+        }
+    }
+
+    #[test]
+    fn a_broken_data_line_is_an_error_not_a_panic() {
+        assert!(parse_line(r#"data: {"choices":"#).is_err());
+        assert!(parse_line("data: ").is_err());
     }
 
     #[test]
     fn streams_every_chunk_in_order_and_stops_at_done() {
-        let body = concat!(
-            r#"{"message":{"content":"Ciao"},"done":false}"#,
-            "\n",
-            r#"{"message":{"content":", mondo"},"done":false}"#,
-            "\n\n",
-            r#"{"message":{"content":""},"done":true}"#,
-            "\n",
-            r#"{"message":{"content":"dopo done"},"done":false}"#,
-            "\n"
+        let body = format!(
+            "{}: ping\n\n{}\n{}data: [DONE]\n\n{}",
+            sse("Ciao"),
+            sse(", mondo"),
+            sse(" 🦊"),
+            sse("dopo done")
         );
-        let (base, server) = fake_ollama(vec![http("200 OK", body)]);
+        let (base, server) = fake_engine(vec![http("200 OK", &body)]);
         let mut got = vec![];
-        let r = stream_chat(&base, "m", &msgs(), "5m", &AtomicBool::new(false), |c| {
-            got.push(c)
-        });
-        assert_eq!(r, Ok(()));
-        assert_eq!(got, vec!["Ciao", ", mondo"]);
+        assert_eq!(run(&base, &AtomicBool::new(false), &mut got), Ok(()));
+        assert_eq!(got, vec!["Ciao", ", mondo", " 🦊"]);
         let req = req_json(&server.join().unwrap()[0]);
-        assert_eq!(req["keep_alive"], "5m");
         assert_eq!(req["stream"], true);
         assert_eq!(req["messages"][0]["content"], "ciao");
     }
 
     #[test]
+    fn stream_sends_bearer_key() {
+        let (base, server) = fake_engine(vec![http("200 OK", "data: [DONE]\n\n")]);
+        run(&base, &AtomicBool::new(false), &mut vec![]).unwrap();
+        let req = server.join().unwrap()[0].to_lowercase();
+        assert!(req.contains("authorization: bearer k3y\r\n"), "{req}");
+        assert!(req.starts_with("post /v1/chat/completions "), "{req}");
+    }
+
+    #[test]
     fn cancelled_stream_emits_nothing() {
-        let body = format!("{}\n", r#"{"message":{"content":"x"},"done":false}"#);
-        let (base, _server) = fake_ollama(vec![http("200 OK", &body)]);
+        let (base, _server) = fake_engine(vec![http("200 OK", &sse("x"))]);
         let mut got = vec![];
-        let r = stream_chat(&base, "m", &msgs(), "5m", &AtomicBool::new(true), |c| {
-            got.push(c)
-        });
-        assert_eq!(r, Ok(()));
+        assert_eq!(run(&base, &AtomicBool::new(true), &mut got), Ok(()));
         assert!(got.is_empty());
     }
 
     #[test]
-    fn missing_model_reports_ollama_error() {
-        let (base, _server) = fake_ollama(vec![http(
-            "404 Not Found",
-            r#"{"error":"model 'nope' not found"}"#,
-        )]);
-        let r = stream_chat(
-            &base,
-            "nope",
-            &msgs(),
-            "5m",
-            &AtomicBool::new(false),
-            |_| {},
+    fn http_and_stream_errors_are_generic_and_leak_no_details() {
+        let secret = "dettaglio-interno";
+        let bad = http(
+            "401 Unauthorized",
+            &format!(r#"{{"error":{{"message":"{secret}"}}}}"#),
         );
-        assert_eq!(r, Err("model 'nope' not found".into()));
+        let in_stream = http(
+            "200 OK",
+            &format!(r#"data: {{"error":{{"message":"{secret}"}}}}"#),
+        );
+        for resp in [bad, in_stream] {
+            let (base, _server) = fake_engine(vec![resp]);
+            let r = run(&base, &AtomicBool::new(false), &mut vec![]);
+            assert_eq!(r, Err(CHAT_FAILED.into()));
+        }
     }
 
     #[test]
-    fn ollama_off_gives_a_friendly_error() {
+    fn engine_off_gives_a_friendly_error() {
         // Bind then drop: the port is (almost surely) closed.
         let port = TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
             .unwrap()
             .port();
-        let r = stream_chat(
+        let r = run(
             &format!("http://127.0.0.1:{port}"),
-            "m",
-            &msgs(),
-            "5m",
             &AtomicBool::new(false),
-            |_| {},
+            &mut vec![],
         );
-        assert_eq!(r, Err(UNREACHABLE.into()));
+        assert_eq!(r, Err(CHAT_FAILED.into()));
     }
 
     #[test]
-    fn lists_installed_models() {
-        let (base, _server) = fake_ollama(vec![http(
-            "200 OK",
-            r#"{"models":[{"name":"qwen3:8b","size":1},{"name":"nomic-embed-text:latest"}]}"#,
-        )]);
+    fn missing_model_file_says_download_first() {
+        let err = resolve_model(None).unwrap_err();
+        assert!(err.contains("Scarica il modello"), "{err}");
         assert_eq!(
-            fetch_models(&base),
-            Ok(vec![
-                "qwen3:8b".to_string(),
-                "nomic-embed-text:latest".to_string()
-            ])
+            resolve_model(Some(PathBuf::from("/m/x.gguf"))),
+            Ok(PathBuf::from("/m/x.gguf"))
         );
     }
 
     #[test]
-    fn unload_sends_keep_alive_zero_per_model_and_skips_blanks() {
-        let ok = http("200 OK", r#"{"done":true}"#);
-        let (base, server) = fake_ollama(vec![ok.clone(), ok]);
-        unload(&base, &["a".into(), "  ".into(), "b".into()]);
-        let seen = server.join().unwrap();
-        assert_eq!(seen.len(), 2);
-        assert_eq!(req_json(&seen[0]), json!({ "model": "a", "keep_alive": 0 }));
-        assert_eq!(req_json(&seen[1])["model"], "b");
+    fn idle_minutes_are_clamped_to_one_to_sixty() {
+        assert_eq!(idle_secs(0), 60);
+        assert_eq!(idle_secs(1), 60);
+        assert_eq!(idle_secs(12), 720);
+        assert_eq!(idle_secs(60), 3600);
+        assert_eq!(idle_secs(61), 3600);
+        assert_eq!(idle_secs(u64::MAX), 3600);
     }
 }

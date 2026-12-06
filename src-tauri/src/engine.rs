@@ -197,6 +197,14 @@ impl Engine {
         Err(START_FAILED.to_string())
     }
 
+    /// Model of the live server. `None` while one is still loading (the lock is
+    /// held then) so a status poll never waits for the load.
+    pub fn running_model(&self) -> Option<String> {
+        let mut guard = self.inner.try_lock().ok()?;
+        let r = guard.as_mut()?;
+        alive(&mut r.child).then(|| r.model.clone())
+    }
+
     pub fn stop(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         if let Some(r) = lock_or_recover(&self.inner).take() {
@@ -306,6 +314,17 @@ mod tests {
         assert_eq!(first, second);
         assert_eq!(n.load(Ordering::SeqCst), 1);
         engine.stop();
+    }
+
+    #[test]
+    fn running_model_follows_start_and_stop() {
+        let _serial = serial();
+        let (engine, n) = (Engine::default(), AtomicUsize::new(0));
+        assert_eq!(engine.running_model(), None);
+        engine.ensure(fake(&n), "a", Path::new("/a"), 300).unwrap();
+        assert_eq!(engine.running_model(), Some("a".to_string()));
+        engine.stop();
+        assert_eq!(engine.running_model(), None);
     }
 
     #[test]

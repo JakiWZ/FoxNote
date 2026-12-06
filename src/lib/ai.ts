@@ -1,22 +1,23 @@
 // Streams a local-model reply: listens for the Rust events, then starts the chat.
 import { listen } from "@tauri-apps/api/event";
 import { aiChat, type ChatMessage } from "./api";
-import type { Settings } from "./settings";
 
 interface StreamOptions {
-  model: string;
+  /** Catalog id of the downloaded model, e.g. "fast". */
+  modelId: string;
   messages: ChatMessage[];
-  keepAlive: string;
+  /** Minutes without requests after which the engine frees the model. */
+  idleMinutes: number;
   onChunk?: (text: string) => void;
   /** Pass your own id to stop the reply later with `aiCancel(id)`. */
   id?: string;
 }
 
-/** Resolves with the whole reply; rejects with Ollama's error message. */
+/** Resolves with the whole reply; rejects with the engine's error message. */
 export async function streamChat({
-  model,
+  modelId,
   messages,
-  keepAlive,
+  idleMinutes,
   onChunk,
   id = crypto.randomUUID(),
 }: StreamOptions): Promise<string> {
@@ -33,7 +34,7 @@ export async function streamChat({
     if (e.payload.id === id) finish(e.payload.error);
   });
   try {
-    await aiChat(id, model, messages, keepAlive);
+    await aiChat(id, modelId, messages, idleMinutes);
     const error = await finished;
     if (error) throw new Error(error);
     return text;
@@ -42,6 +43,3 @@ export async function streamChat({
     offDone();
   }
 }
-
-/** How long Ollama keeps the model loaded after the last request. */
-export const keepAlive = (s: Settings) => `${s.aiIdleMinutes}m`;

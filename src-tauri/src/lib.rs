@@ -1,7 +1,6 @@
 mod ai;
 pub(crate) mod crypto;
-// shortcut: public only so its API is not dead code until the AI chat calls it (Task 4); make private then.
-pub mod engine;
+mod engine;
 mod fuzz;
 mod git;
 mod models;
