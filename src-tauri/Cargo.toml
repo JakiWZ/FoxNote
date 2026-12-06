@@ -51,10 +51,9 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 serde_yaml_ng = "0.10"
 notify = "9"
 regex = "1"
-# Local Ollama over HTTP and model downloads over HTTPS. rustls runs on `ring`
-# (not the aws-lc default) to avoid a cmake/C build; see models::agent.
-ureq = { version = "3.6", default-features = false, features = ["json", "rustls-no-provider", "rustls-webpki-roots"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# HTTPS to Hugging Face for model downloads (and plain HTTP to local Ollama).
+# `rustls` uses aws-lc-rs, the provider recommended by ureq and rustls.
+ureq = { version = "3.6", default-features = false, features = ["json", "rustls"] }
 sha2 = "0.11"
 fs4 = "1.1"
 base64 = { version = "0.23", default-features = false, features = ["std"] }

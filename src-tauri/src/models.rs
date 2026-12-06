@@ -62,16 +62,8 @@ fn part_path(dest: &Path) -> PathBuf {
 /// budget would kill a legitimate multi-GB transfer: bound only idle time.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// ureq has no process-wide crypto default here, so pass `ring` explicitly.
-/// The deprecation only says ring lacks post-quantum key exchange, irrelevant for HF.
-/// rustls recommends aws-lc-rs; ring is chosen on purpose to avoid its C/cmake build.
-#[allow(deprecated)]
 fn agent(idle: Duration) -> ureq::Agent {
-    let tls = ureq::tls::TlsConfig::builder()
-        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .build();
     ureq::Agent::config_builder()
-        .tls_config(tls)
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(idle))
         .timeout_per_read(Some(idle))
@@ -599,7 +591,7 @@ mod tests {
         assert!(!dest.exists());
     }
 
-    /// Real HTTPS through the production agent (rustls + ring); run with --ignored.
+    /// Real HTTPS through the production agent (rustls + aws-lc-rs); run with --ignored.
     #[test]
     #[ignore]
     fn https_smoke() {
