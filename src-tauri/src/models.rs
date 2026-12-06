@@ -64,6 +64,7 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// ureq has no process-wide crypto default here, so pass `ring` explicitly.
 /// The deprecation only says ring lacks post-quantum key exchange, irrelevant for HF.
+/// rustls recommends aws-lc-rs; ring is chosen on purpose to avoid its C/cmake build.
 #[allow(deprecated)]
 fn agent(idle: Duration) -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder()
@@ -78,19 +79,27 @@ fn agent(idle: Duration) -> ureq::Agent {
         .into()
 }
 
-/// Downloads `url` to `dest`, resuming `<dest>.part`; `dest` appears only once the SHA-256 matches.
-// Every argument is a distinct input the tests need to inject.
-#[allow(clippy::too_many_arguments)]
-fn download(
-    url: &str,
-    dest: &Path,
-    sha256: &str,
+struct Target<'a> {
+    url: &'a str,
+    dest: &'a Path,
+    sha256: &'a str,
     size: u64,
+}
+
+/// Downloads `url` to `dest`, resuming `<dest>.part`; `dest` appears only once the SHA-256 matches.
+fn download(
+    t: &Target,
     free_space: u64,
     cancel: &AtomicBool,
     idle: Duration,
     mut progress: impl FnMut(u64),
 ) -> Result<(), String> {
+    let Target {
+        url,
+        dest,
+        sha256,
+        size,
+    } = *t;
     let part = part_path(dest);
     let mut have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
     if have > size {
@@ -270,10 +279,12 @@ pub fn ai_download(app: AppHandle, state: State<'_, Downloads>, id: String) -> R
             let free = fs4::available_space(&dir).map_err(io_err)?;
             let mut last = Instant::now() - Duration::from_secs(1);
             download(
-                m.url,
-                &dir.join(m.file),
-                m.sha256,
-                m.size,
+                &Target {
+                    url: m.url,
+                    dest: &dir.join(m.file),
+                    sha256: m.sha256,
+                    size: m.size,
+                },
                 free,
                 &cancel,
                 IDLE_TIMEOUT,
@@ -394,10 +405,12 @@ mod tests {
 
     fn run(url: &str, dest: &Path, body: &[u8], cancel: &AtomicBool) -> Result<(), String> {
         download(
-            url,
-            dest,
-            &sha(body),
-            body.len() as u64,
+            &Target {
+                url,
+                dest,
+                sha256: &sha(body),
+                size: body.len() as u64,
+            },
             GB,
             cancel,
             IDLE,
@@ -422,10 +435,12 @@ mod tests {
         let dest = dir.join("m.gguf");
         let (url, _s) = fake_server(b"corrupted".to_vec(), 1);
         let err = download(
-            &url,
-            &dest,
-            &sha(b"other"),
-            9,
+            &Target {
+                url: &url,
+                dest: &dest,
+                sha256: &sha(b"other"),
+                size: 9,
+            },
             GB,
             &AtomicBool::new(false),
             IDLE,
@@ -442,10 +457,12 @@ mod tests {
         let dest = dir.join("m.gguf");
         let (url, _s) = fake_server(vec![], 1);
         let err = download(
-            &url,
-            &dest,
-            &sha(b"x"),
-            1,
+            &Target {
+                url: &url,
+                dest: &dest,
+                sha256: &sha(b"x"),
+                size: 1,
+            },
             GB,
             &AtomicBool::new(false),
             IDLE,
@@ -477,10 +494,12 @@ mod tests {
         let (url, _s) = fake_server(body.clone(), 1);
         let cancel = AtomicBool::new(false);
         let err = download(
-            &url,
-            &dest,
-            &sha(&body),
-            body.len() as u64,
+            &Target {
+                url: &url,
+                dest: &dest,
+                sha256: &sha(&body),
+                size: body.len() as u64,
+            },
             GB,
             &cancel,
             IDLE,
@@ -498,10 +517,12 @@ mod tests {
         let dir = tmp();
         let dest = dir.join("m.gguf");
         let err = download(
-            "http://127.0.0.1:1/x",
-            &dest,
-            "00",
-            5 * GB,
+            &Target {
+                url: "http://127.0.0.1:1/x",
+                dest: &dest,
+                sha256: "00",
+                size: 5 * GB,
+            },
             GB,
             &AtomicBool::new(false),
             IDLE,
@@ -536,10 +557,12 @@ mod tests {
         });
         let started = Instant::now();
         let err = download(
-            &url,
-            &dest,
-            &sha(b"x"),
-            100,
+            &Target {
+                url: &url,
+                dest: &dest,
+                sha256: &sha(b"x"),
+                size: 100,
+            },
             GB,
             &AtomicBool::new(false),
             Duration::from_millis(300),
@@ -560,10 +583,12 @@ mod tests {
         let body = b"0123456789".to_vec();
         let (url, _s) = fake_server(body.clone(), 1);
         let err = download(
-            &url,
-            &dest,
-            &sha(&body),
-            4,
+            &Target {
+                url: &url,
+                dest: &dest,
+                sha256: &sha(&body),
+                size: 4,
+            },
             GB,
             &AtomicBool::new(false),
             IDLE,
