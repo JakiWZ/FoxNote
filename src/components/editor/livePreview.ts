@@ -10,6 +10,8 @@ import {
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
+import { marked } from "marked";
+import DOMPurify from "dompurify";
 import { resolveEmbed } from "../../lib/embeds";
 import { syntaxTree, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
@@ -25,6 +27,7 @@ const MARK_NODES = new Set([
 ]);
 
 const hideMark = Decoration.replace({});
+const hrLine = Decoration.line({ class: "cm-hr" });
 
 const hideMarksPlugin = ViewPlugin.fromClass(
   class {
@@ -46,10 +49,16 @@ const hideMarksPlugin = ViewPlugin.fromClass(
           from,
           to,
           enter: (node) => {
-            if (!MARK_NODES.has(node.name)) return;
+            const isHr = node.name === "HorizontalRule";
+            if (!isHr && !MARK_NODES.has(node.name)) return;
             // Keep markers visible on the active line so editing feels natural.
-            if (doc.lineAt(node.from).number === cursorLine) return;
-            if (node.to > node.from) builder.add(node.from, node.to, hideMark);
+            const line = doc.lineAt(node.from);
+            if (line.number === cursorLine) return;
+            if (isHr) builder.add(line.from, line.from, hrLine);
+            let end = node.to;
+            // "# Title": hide the space too, or the title starts indented.
+            if (node.name === "HeaderMark" && doc.sliceString(end, end + 1) === " ") end++;
+            if (end > node.from) builder.add(node.from, end, hideMark);
           },
         });
       }
@@ -152,6 +161,95 @@ function embedField(toLocalSrc: (p: string) => string) {
   return [field, EditorView.decorations.from(field)];
 }
 
+// ---- Tables rendered while editing ----
+
+/** Draws a GFM table with the same Markdown + sanitizer as Preview. */
+class TableWidget extends WidgetType {
+  constructor(readonly src: string) {
+    super();
+  }
+  eq(other: TableWidget) {
+    return other.src === this.src;
+  }
+  // Clicks are handled in toDOM, so the editor must not move the cursor too.
+  ignoreEvent() {
+    return true;
+  }
+  toDOM(view: EditorView) {
+    const wrap = document.createElement("div");
+    wrap.className = "cm-md-table";
+    wrap.innerHTML = DOMPurify.sanitize(marked.parse(this.src, { async: false }) as string);
+    // A click puts the cursor in the clicked cell's source, which makes the
+    // table show its Markdown for editing.
+    wrap.addEventListener("mousedown", (event) => {
+      if (!wrap.isConnected) return;
+      event.preventDefault();
+      const { doc } = view.state;
+      const first = doc.lineAt(view.posAtDOM(wrap));
+      let anchor = first.from;
+      const cell = (event.target as HTMLElement).closest("td, th") as HTMLTableCellElement | null;
+      const row = cell?.parentElement as HTMLTableRowElement | undefined;
+      if (cell && row) {
+        // Rendered row 1 is source line 3: line 2 is the "| --- |" delimiter.
+        const n = first.number + (row.rowIndex === 0 ? 0 : row.rowIndex + 1);
+        if (n <= doc.lines) {
+          const line = doc.line(n);
+          anchor = line.from + cellOffset(line.text, cell.cellIndex);
+        }
+      }
+      view.dispatch({ selection: { anchor } });
+      view.focus();
+    });
+    return wrap;
+  }
+}
+
+/** Offset in a table row's source where cell `col` starts (end of line if absent). */
+export function cellOffset(text: string, col: number): number {
+  const pipes: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\\") i++;
+    else if (text[i] === "|") pipes.push(i);
+  }
+  const leading = /^\s*\|/.test(text);
+  const index = leading ? col : col - 1;
+  let start = index < 0 ? 0 : index < pipes.length ? pipes[index] + 1 : text.length;
+  // Skip padding, but stop at the next pipe so an empty cell can be typed into.
+  while (start < text.length && /[ \t]/.test(text[start])) start++;
+  return start;
+}
+
+function buildTableDecos(state: EditorState): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>();
+  const { from: selFrom, to: selTo } = state.selection.main;
+  syntaxTree(state).iterate({
+    enter: (node) => {
+      if (node.name !== "Table") return;
+      // Show the source again when the cursor or selection touches the table.
+      if (selFrom <= node.to && selTo >= node.from) return false;
+      const src = state.doc.sliceString(node.from, node.to);
+      builder.add(
+        node.from,
+        node.to,
+        Decoration.replace({ widget: new TableWidget(src), block: true })
+      );
+      return false;
+    },
+  });
+  return builder.finish();
+}
+
+// A state field for the same reason as embedField: block decorations.
+const tableField = StateField.define<DecorationSet>({
+  create: buildTableDecos,
+  update: (deco, tr) =>
+    // The tree also grows without edits, as the background parser advances.
+    tr.docChanged || tr.selection || syntaxTree(tr.startState) !== syntaxTree(tr.state)
+      ? buildTableDecos(tr.state)
+      : deco,
+  provide: (f) => EditorView.decorations.from(f),
+});
+
 // Visual styling for the rendered formatting.
 const mdHighlight = HighlightStyle.define([
   { tag: t.heading1, fontSize: "1.8em", fontWeight: "700", lineHeight: "1.4" },
@@ -168,9 +266,21 @@ const mdHighlight = HighlightStyle.define([
   { tag: t.list, color: "var(--text)" },
 ]);
 
+// Obsidian keeps headings in the text colour. A separate style because within
+// one style only the most specific tag rule applies (heading1 beats heading),
+// and a class because an inline colour ties with oneDark's red and loses.
+const headingColour = HighlightStyle.define([
+  {
+    tag: [t.heading, t.heading1, t.heading2, t.heading3, t.heading4, t.heading5, t.heading6],
+    class: "cm-md-heading",
+  },
+]);
+
 /** `toLocalSrc` resolves vault-relative paths (PDFs) for the WebView. */
 export const livePreview = (toLocalSrc: (p: string) => string) => [
   syntaxHighlighting(mdHighlight),
+  syntaxHighlighting(headingColour),
   hideMarksPlugin,
   embedField(toLocalSrc),
+  tableField,
 ];
