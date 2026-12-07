@@ -53,18 +53,24 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
     [update],
   );
 
+  // Latest chosen model: a check that finishes after the choice changed must not apply.
+  const chosenRef = useRef(aiChatModel);
+  const check = useCallback((model: string) => {
+    return hasModel(model).then((ok) => {
+      if (chosenRef.current === model) setModelReady(ok);
+      return ok;
+    });
+  }, []);
+
   const recheck = useCallback(() => {
-    if (aiEnabled) void hasModel(aiChatModel).then(setModelReady);
-  }, [aiEnabled, aiChatModel]);
+    if (aiEnabled) void check(aiChatModel);
+  }, [aiEnabled, aiChatModel, check]);
 
   useEffect(() => {
-    if (!aiEnabled) return;
-    let live = true;
-    void hasModel(aiChatModel).then((ok) => live && setModelReady(ok));
-    return () => {
-      live = false;
-    };
-  }, [aiEnabled, aiChatModel]);
+    chosenRef.current = aiChatModel;
+    setModelReady(null);
+    if (aiEnabled) void check(aiChatModel);
+  }, [aiEnabled, aiChatModel, check]);
 
   const stop = useCallback(() => {
     const run = current.current;
@@ -100,8 +106,7 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
         setBusy(false);
       };
       if (modelReady !== true) {
-        const ok = await hasModel(aiChatModel);
-        setModelReady(ok);
+        const ok = await check(aiChatModel);
         if (!mine()) return;
         if (!ok) return release();
       }
@@ -133,7 +138,7 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
       release();
       patch(messageId, done);
     },
-    [aiEnabled, aiIdleMinutes, aiChatModel, modelReady, update, patch],
+    [aiEnabled, aiIdleMinutes, aiChatModel, modelReady, check, update, patch],
   );
 
   const send = useCallback(

@@ -314,6 +314,36 @@ describe("useFoxChat", () => {
     expect(s.args().modelId).toBe("light");
   });
 
+  it("blocks at once when the chosen model changes to one that is not downloaded", async () => {
+    aiModels.mockResolvedValue([
+      { id: "fast", size: 1, downloaded: true },
+      { id: "light", size: 1, downloaded: false },
+    ]);
+    const { r, hook, deps } = setup();
+    await waitFor(() => expect(aiModels).toHaveBeenCalled());
+    await act(async () => {});
+    hook.rerender({ ...deps, settings: { ...on, aiChatModel: "light" } });
+    await act(async () => r().send("ciao"));
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(r().blocked).toBe("no-model");
+  });
+
+  it("ignores a recheck of the old model that resolves after the choice changed", async () => {
+    const { r, hook, deps } = setup();
+    await act(async () => {});
+    let answerOld!: (m: unknown) => void;
+    aiModels.mockImplementationOnce(() => new Promise((res) => (answerOld = res)));
+    act(() => r().recheck());
+    aiModels.mockResolvedValue([
+      { id: "fast", size: 1, downloaded: true },
+      { id: "light", size: 1, downloaded: false },
+    ]);
+    hook.rerender({ ...deps, settings: { ...on, aiChatModel: "light" } });
+    await waitFor(() => expect(r().blocked).toBe("no-model"));
+    await act(async () => answerOld([{ id: "fast", size: 1, downloaded: true }]));
+    expect(r().blocked).toBe("no-model");
+  });
+
   it("rechecks the models when AI is turned on", async () => {
     const { r, hook, deps } = setup({ settings: { ...on, aiEnabled: false } });
     expect(aiModels).not.toHaveBeenCalled();
