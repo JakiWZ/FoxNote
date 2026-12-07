@@ -51,6 +51,7 @@ pub fn args(model: &Path, port: u16, key_file: &Path, idle_secs: u64) -> Vec<Str
         &key_file.to_string_lossy(),
         "--sleep-idle-seconds",
         &idle_secs.to_string(),
+        "--no-webui",
     ]
     .map(String::from)
     .to_vec()
@@ -285,6 +286,7 @@ mod tests {
         assert!(a.contains("--api-key-file /t/k.key"), "{a}");
         assert!(!a.contains("--api-key "), "{a}");
         assert!(a.contains("--sleep-idle-seconds 300"), "{a}");
+        assert!(a.contains("--no-webui"), "{a}");
         assert!(a.contains("-m /m/model.gguf"), "{a}");
         assert!(a.contains("-c 16384") && a.contains("-ngl 99"), "{a}");
         assert!(!a.contains("--tools") && !a.contains("--agent"), "{a}");

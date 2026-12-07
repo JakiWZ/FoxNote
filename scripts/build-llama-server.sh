@@ -37,7 +37,7 @@ for arch in "${ARCHS[@]}"; do
     -DCMAKE_OSX_ARCHITECTURES="$arch" \
     -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON \
     -DGGML_NATIVE=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
-  cmake --build "$build" --target llama-server -j
+  cmake --build "$build" --target llama-server -j "$(sysctl -n hw.ncpu)"
   BINS+=("$build/bin/llama-server")
   # Tauri's universal build also looks up one sidecar per architecture.
   case "$arch" in arm64) triple=aarch64-apple-darwin ;; *) triple=x86_64-apple-darwin ;; esac

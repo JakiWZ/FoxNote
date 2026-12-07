@@ -51,7 +51,7 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 serde_yaml_ng = "0.10"
 notify = "9"
 regex = "1"
-# HTTPS to Hugging Face for model downloads (and plain HTTP to local Ollama).
+# HTTPS to Hugging Face for model downloads (the local engine is reached over loopback HTTP).
 # `rustls` uses aws-lc-rs, the provider recommended by ureq and rustls.
 ureq = { version = "3.6", default-features = false, features = ["json", "rustls"] }
 sha2 = "0.11"
