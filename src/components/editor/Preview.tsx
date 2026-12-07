@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { marked } from "marked";
 import { markedHighlight } from "marked-highlight";
-import hljs from "highlight.js";
+import hljs from "highlight.js/lib/common";
 import "highlight.js/styles/atom-one-dark.css";
 import DOMPurify from "dompurify";
-import katex from "katex";
 import "katex/dist/katex.min.css";
-import mermaid from "mermaid";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { resolveEmbed } from "../../lib/embeds";
@@ -40,13 +38,10 @@ marked.use(
     },
   })
 );
-// Module-level init is just a sane default; Preview re-initialises Mermaid
-// whenever the dark prop changes so diagrams match the UI theme. (Bug fix:
-// previously this was hardcoded to "dark" and never reconfigured, so every
-// diagram rendered with the dark palette even in light mode.)
-mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "strict" });
-
-function extractMath(src: string, store: string[]): string {
+// KaTeX and Mermaid are heavy, so they load only for notes that use them.
+async function extractMath(src: string, store: string[]): Promise<string> {
+  if (!/\$[^$\n]+\$|\$\$[\s\S]+?\$\$/.test(src)) return src;
+  const katex = (await import("katex")).default;
   const push = (html: string) => {
     store.push(html);
     return `@@MATH${store.length - 1}@@`;
@@ -270,20 +265,6 @@ function fillEmbed(box: HTMLElement, nonce: string) {
 export default function Preview({
   content, vault, knownNotes, resolveNote, onWikiClick, onTagClick, onToggleTask, dark = true,
 }: Props) {
-  // Keep Mermaid's theme in sync with the UI. Re-running initialize is the
-  // supported way to switch theme at runtime; it takes effect on the next
-  // render pass. (Bug fix: theme was hardcoded to "dark" once at module load.)
-  useEffect(() => {
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: dark ? "dark" : "default",
-      securityLevel: "strict",
-      // Mermaid 12 changed the default layout and look: keep existing diagrams as they were.
-      layout: "dagre",
-      look: "classic",
-    });
-  }, [dark]);
-
   // Unguessable marker for placeholders this component emitted, so markup that
   // merely looks like an embed cannot get an iframe built for it.
   const nonce = useMemo(() => {
@@ -333,7 +314,7 @@ export default function Preview({
 
       src = replaceEmbedBlocks(src, vault, nonce);
       const math: string[] = [];
-      src = extractMath(src, math);
+      src = await extractMath(src, math);
       src = transformCallouts(src);
       src = replaceImageEmbeds(src, vault);
       src = replaceWikilinks(src);
@@ -400,7 +381,20 @@ export default function Preview({
   useEffect(() => {
     const nodes = hostRef.current?.querySelectorAll<HTMLElement>(".mermaid");
     if (nodes && nodes.length) {
-      mermaid.run({ nodes: Array.from(nodes) }).catch(() => {});
+      // Initialising again before each run is the supported way to follow the UI theme.
+      import("mermaid")
+        .then(({ default: mermaid }) => {
+          mermaid.initialize({
+            startOnLoad: false,
+            theme: dark ? "dark" : "default",
+            securityLevel: "strict",
+            // Mermaid 12 changed the default layout and look: keep existing diagrams as they were.
+            layout: "dagre",
+            look: "classic",
+          });
+          return mermaid.run({ nodes: Array.from(nodes) });
+        })
+        .catch(() => {});
     }
     // Mark missing wikilinks.
     hostRef.current?.querySelectorAll("a.wikilink").forEach((el) => {
@@ -411,7 +405,7 @@ export default function Preview({
     hostRef.current
       ?.querySelectorAll<HTMLElement>("[data-embed-src], [data-embed-html]")
       .forEach((el) => fillEmbed(el, nonce));
-  }, [html, knownNotes, nonce]);
+  }, [html, knownNotes, nonce, dark]);
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const el = e.target as HTMLElement;

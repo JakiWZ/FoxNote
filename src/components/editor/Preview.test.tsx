@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, waitFor } from "@testing-library/react";
 import Preview from "./Preview";
+
+const loads = vi.hoisted(() => ({ mermaid: 0, katex: 0 }));
 
 const base = {
   vault: "/v",
@@ -95,5 +97,43 @@ describe("Preview — embed legittimi", () => {
       expect(container.querySelector(".embed-confirm")).toBeTruthy()
     );
     expect(container.querySelector("iframe")).toBeNull();
+  });
+});
+
+describe("Preview — librerie pesanti caricate solo se servono", () => {
+  // A fresh module registry per test, so each factory call counts one real load.
+  const showFresh = async (content: string) => {
+    vi.resetModules();
+    loads.mermaid = 0;
+    loads.katex = 0;
+    // Counting stand-ins: a factory runs once per real load of the library.
+    vi.doMock("mermaid", () => {
+      loads.mermaid++;
+      return { default: { initialize: vi.fn(), run: vi.fn(async () => {}) } };
+    });
+    vi.doMock("katex", () => {
+      loads.katex++;
+      return { default: { renderToString: (tex: string) => `<span class="katex">${tex}</span>` } };
+    });
+    const { default: Fresh } = await import("./Preview");
+    return render(<Fresh {...base} content={content} />);
+  };
+
+  it("does not load mermaid or katex for a plain note", async () => {
+    const { container } = await showFresh("# Titolo\n\ntesto con `codice` e un prezzo di 5$");
+    await waitFor(() => expect(container.querySelector("h1")).not.toBeNull());
+    expect(loads).toEqual({ mermaid: 0, katex: 0 });
+  });
+
+  it("loads katex, not mermaid, for a note with math", async () => {
+    const { container } = await showFresh("formula $x^2$");
+    await waitFor(() => expect(container.querySelector(".katex")).not.toBeNull());
+    expect(loads).toEqual({ mermaid: 0, katex: 1 });
+  });
+
+  it("loads mermaid for a note with a mermaid block", async () => {
+    const { container } = await showFresh("```mermaid\nflowchart TD\n  A --> B\n```");
+    await waitFor(() => expect(container.querySelector(".mermaid")).not.toBeNull());
+    await waitFor(() => expect(loads.mermaid).toBe(1));
   });
 });

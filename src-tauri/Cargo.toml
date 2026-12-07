@@ -30,6 +30,9 @@ tauri-build = { version = "2", features = [] }
 # release non sono comunque leggibili senza i simboli di debug completi.
 [profile.release]
 strip = "symbols"
+lto = true
+codegen-units = 1
+opt-level = "s"
 # I percorsi assoluti si tolgono con `--remap-path-prefix`, impostato nel
 # workflow di rilascio: `trim-paths` sarebbe più comodo ma non è ancora
 # stabilizzato (Cargo 1.97 lo rifiuta), e i percorsi che contano sono comunque
