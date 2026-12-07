@@ -4,6 +4,7 @@ mod engine;
 mod fuzz;
 mod git;
 mod models;
+mod nav_guard;
 mod repos;
 mod terminal;
 mod vault;
@@ -29,6 +30,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(nav_guard::init())
         .manage(AiManager::default())
         .manage(Engine::default())
         .manage(models::Downloads::default())
