@@ -3,6 +3,7 @@ import { render, waitFor } from "@testing-library/react";
 import Preview from "./Preview";
 
 const loads = vi.hoisted(() => ({ mermaid: 0, katex: 0 }));
+const mermaidCalls = vi.hoisted(() => ({ log: [] as [string, unknown][] }));
 
 const base = {
   vault: "/v",
@@ -102,17 +103,24 @@ describe("Preview — embed legittimi", () => {
 
 describe("Preview — librerie pesanti caricate solo se servono", () => {
   // A fresh module registry per test, so each factory call counts one real load.
-  const showFresh = async (content: string) => {
+  const showFresh = async (content: string, katexFails = false) => {
     vi.resetModules();
     loads.mermaid = 0;
     loads.katex = 0;
+    mermaidCalls.log = [];
     // Counting stand-ins: a factory runs once per real load of the library.
     vi.doMock("mermaid", () => {
       loads.mermaid++;
-      return { default: { initialize: vi.fn(), run: vi.fn(async () => {}) } };
+      return {
+        default: {
+          initialize: (cfg: unknown) => void mermaidCalls.log.push(["initialize", cfg]),
+          run: async () => void mermaidCalls.log.push(["run", null]),
+        },
+      };
     });
     vi.doMock("katex", () => {
       loads.katex++;
+      if (katexFails) throw new Error("chunk failed");
       return { default: { renderToString: (tex: string) => `<span class="katex">${tex}</span>` } };
     });
     const { default: Fresh } = await import("./Preview");
@@ -135,5 +143,21 @@ describe("Preview — librerie pesanti caricate solo se servono", () => {
     const { container } = await showFresh("```mermaid\nflowchart TD\n  A --> B\n```");
     await waitFor(() => expect(container.querySelector(".mermaid")).not.toBeNull());
     await waitFor(() => expect(loads.mermaid).toBe(1));
+  });
+
+  it("still renders the note, with the $ text literal, when the katex chunk fails to load", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    const { container } = await showFresh("# Titolo\n\nformula $x^2$", true);
+    await waitFor(() => expect(container.querySelector("h1")).not.toBeNull());
+    expect(container.textContent).toContain("$x^2$");
+    process.off("unhandledRejection", unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  it("initialises mermaid in strict mode before running it", async () => {
+    await showFresh("```mermaid\nflowchart TD\n  A --> B\n```");
+    await waitFor(() => expect(mermaidCalls.log.map(([n]) => n)).toEqual(["initialize", "run"]));
+    expect(mermaidCalls.log[0][1]).toMatchObject({ securityLevel: "strict" });
   });
 });

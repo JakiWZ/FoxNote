@@ -41,7 +41,14 @@ marked.use(
 // KaTeX and Mermaid are heavy, so they load only for notes that use them.
 async function extractMath(src: string, store: string[]): Promise<string> {
   if (!/\$[^$\n]+\$|\$\$[\s\S]+?\$\$/.test(src)) return src;
-  const katex = (await import("katex")).default;
+  let katex: typeof import("katex").default;
+  try {
+    katex = (await import("katex")).default;
+  } catch (e) {
+    // A failed chunk must not blank the preview: show the note with the $ text as is.
+    console.warn("KaTeX failed to load", e);
+    return src;
+  }
   const push = (html: string) => {
     store.push(html);
     return `@@MATH${store.length - 1}@@`;
@@ -384,6 +391,7 @@ export default function Preview({
       // Initialising again before each run is the supported way to follow the UI theme.
       import("mermaid")
         .then(({ default: mermaid }) => {
+          if (!nodes[0].isConnected) return; // the note changed while the chunk loaded
           mermaid.initialize({
             startOnLoad: false,
             theme: dark ? "dark" : "default",
