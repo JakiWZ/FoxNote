@@ -33,8 +33,9 @@ function clip(text: string): string {
   return text.slice(0, end) + CUT;
 }
 
-// The note must not be able to close its own block.
-const escapeNote = (text: string) => text.replace(/<\/nota>/g, "<\\/nota>");
+// The note must not be able to open or close a block: any `<nota`/`</nota`,
+// whatever the case or spacing, loses its `<`.
+const escapeNote = (text: string) => text.replace(/<(?=\s*\/?\s*nota)/gi, "&lt;");
 
 export function selectionMessages(action: AiAction, text: string): ChatMessage[] {
   return [
@@ -51,7 +52,7 @@ export function noteMessages(
   const who =
     `Sei la volpe di FoxNote, un'assistente per le note dell'utente. Rispondi nella lingua dell'utente, in modo conciso, usando il Markdown. ${DATA_ONLY_NOTE}`;
   const context = note
-    ? `<nota nome="${note.name.replace(/"/g, "'")}">\n${escapeNote(clip(note.text))}\n</nota>`
+    ? `<nota nome="${note.name.replace(/["<>]/g, "")}">\n${escapeNote(clip(note.text))}\n</nota>`
     : "Nessuna nota è aperta: rispondi alle domande in generale.";
   return [
     { role: "system", content: `${who}\n\n${context}` },
