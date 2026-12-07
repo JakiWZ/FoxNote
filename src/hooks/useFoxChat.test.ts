@@ -81,7 +81,7 @@ describe("useFoxChat", () => {
     s.chunk("ao");
     expect(last(r)).toMatchObject({ content: "Ciao", status: "streaming" });
     await s.finish("Ciao");
-    expect(last(r)).toMatchObject({ role: "assistant", content: "Ciao", status: "done" });
+    expect(last(r)).toMatchObject({ role: "assistant", content: "Ciao", status: "done", chat: true });
     expect(r().busy).toBe(false);
   });
 
@@ -159,6 +159,7 @@ describe("useFoxChat", () => {
       status: "done",
       preview: { path: "a.md", target, action: "fix" },
     });
+    expect(last(r).chat).toBeUndefined();
   });
 
   it("applies a result and drops its preview, keeping the text", async () => {

@@ -34,6 +34,15 @@ export default function FoxChat({ chat, onClose, openSettings }: Props) {
     if (list) list.scrollTop = list.scrollHeight;
   }, [messages]);
 
+  // Never let a reply navigate the webview: http(s) opens in the browser, the rest is ignored.
+  const openLink = (e: React.MouseEvent) => {
+    const link = (e.target as HTMLElement).closest("a");
+    if (!link) return;
+    e.preventDefault();
+    const href = link.getAttribute("href") ?? "";
+    if (/^https?:\/\//i.test(href)) void openUrl(href).catch(() => {});
+  };
+
   const submit = () => {
     if (!text.trim()) return;
     send(text);
@@ -68,19 +77,13 @@ export default function FoxChat({ chat, onClose, openSettings }: Props) {
       <div
         className="fox-chat-list"
         ref={listRef}
-        onClick={(e) => {
-          // Never let a reply navigate the webview: http(s) opens in the browser, the rest is ignored.
-          const link = (e.target as HTMLElement).closest("a");
-          if (!link) return;
-          e.preventDefault();
-          const href = link.getAttribute("href") ?? "";
-          if (/^https?:\/\//i.test(href)) void openUrl(href).catch(() => {});
-        }}
+        onClick={openLink}
+        onAuxClick={openLink}
       >
         {messages.map((m) => (
           <div key={m.id} className={`fox-msg ${m.role} ${m.status}`}>
             {/* Selection results stay raw: they are exactly what goes into the note. */}
-            {m.role === "assistant" && !m.preview && m.status !== "error" && m.content ? (
+            {m.chat && m.status !== "error" && m.content ? (
               <div className="fox-msg-md" dangerouslySetInnerHTML={{ __html: foxMarkdown(m.content) }} />
             ) : (
               <div className="fox-msg-text">{m.content || (m.status === "streaming" ? "…" : "")}</div>

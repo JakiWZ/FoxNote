@@ -73,7 +73,7 @@ describe("FoxChat", () => {
 
   it("renders model output as text, not HTML", () => {
     const content = '<img src=x onerror=alert(1)>\n<script>alert(2)</script>\n[x](javascript:alert(3)) <a href="#" onclick="alert(4)">y</a>\n\nriga 2';
-    const msg: FoxMessage = { id: "m1", role: "assistant", content, status: "done" };
+    const msg: FoxMessage = { id: "m1", role: "assistant", content, status: "done", chat: true };
     setup({ messages: [msg] });
     const bubble = document.querySelector(".fox-msg")!;
     expect(bubble.querySelector("img, script")).toBeNull();
@@ -85,9 +85,27 @@ describe("FoxChat", () => {
   });
 
   it("renders chat replies as Markdown", () => {
-    setup({ messages: [{ id: "m1", role: "assistant", content: "**ciao**\n\n## Titolo", status: "done" }] });
+    setup({ messages: [{ id: "m1", role: "assistant", content: "**ciao**\n\n## Titolo", status: "done", chat: true }] });
     expect(screen.getByText("ciao").tagName).toBe("STRONG");
     expect(screen.getByRole("heading", { name: "Titolo" })).toBeTruthy();
+  });
+
+  it("drops UI-spoofing markup from replies", () => {
+    const content =
+      '<style>body{display:none}</style><p style="position:fixed;inset:0">x</p>' +
+      "<form><input><button>ok</button></form><svg><circle/></svg><video src=v></video><audio src=a></audio>";
+    setup({ messages: [{ id: "m1", role: "assistant", content, status: "done", chat: true }] });
+    const bubble = document.querySelector(".fox-msg")!;
+    expect(bubble.querySelector("style, form, input, button, svg, video, audio, source, [style]")).toBeNull();
+  });
+
+  it("still renders normal Markdown", () => {
+    const content = "**b**\n\n- uno\n- due\n\n`cod`\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n[l](https://example.com)";
+    setup({ messages: [{ id: "m1", role: "assistant", content, status: "done", chat: true }] });
+    const bubble = document.querySelector(".fox-msg")!;
+    for (const sel of ["strong", "ul li", "code", "table td", 'a[href="https://example.com"]']) {
+      expect(bubble.querySelector(sel), sel).not.toBeNull();
+    }
   });
 
   it("keeps selection results and user messages raw", () => {
@@ -102,15 +120,30 @@ describe("FoxChat", () => {
     expect(document.querySelector(".fox-chat strong")).toBeNull();
   });
 
+  it("keeps a selection result raw after apply or discard drops its preview", () => {
+    setup({ messages: [{ id: "m1", role: "assistant", content: "**x**", status: "done" }] });
+    expect(screen.getByText("**x**")).toBeTruthy();
+    expect(document.querySelector(".fox-chat strong")).toBeNull();
+  });
+
   it("opens http links in the browser and ignores other links", () => {
-    setup({ messages: [{ id: "m1", role: "assistant", content: "[sito](https://example.com) [file](file:///etc/passwd)", status: "done" }] });
+    setup({ messages: [{ id: "m1", role: "assistant", content: "[sito](https://example.com) [file](file:///etc/passwd)", status: "done", chat: true }] });
     const web = screen.getByRole("link", { name: "sito" });
     expect(fireEvent.click(web)).toBe(false); // default prevented: the webview does not navigate
     expect(openUrl).toHaveBeenCalledWith("https://example.com");
     openUrl.mockClear();
-    const file = screen.getByText("file").closest("a");
-    if (file) expect(fireEvent.click(file)).toBe(false);
+    const file = screen.getByText("file").closest("a")!;
+    expect(file).not.toBeNull();
+    expect(fireEvent.click(file)).toBe(false);
     expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("does not let a middle-click open a link in the webview", () => {
+    openUrl.mockClear();
+    setup({ messages: [{ id: "m1", role: "assistant", content: "[sito](https://example.com)", status: "done", chat: true }] });
+    const web = screen.getByRole("link", { name: "sito" });
+    expect(fireEvent(web, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }))).toBe(false);
+    expect(openUrl).toHaveBeenCalledWith("https://example.com");
   });
 
   it("marks stopped and error messages", () => {

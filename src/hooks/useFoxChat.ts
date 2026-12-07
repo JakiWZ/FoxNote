@@ -10,6 +10,8 @@ export interface FoxMessage {
   role: "user" | "assistant";
   content: string;
   status: "streaming" | "done" | "error" | "stopped";
+  // A reply to send(): shown as Markdown. Selection results stay raw even after their preview is gone.
+  chat?: boolean;
   preview?: { path: string; target: AiTarget; action: AiAction };
 }
 
@@ -111,7 +113,7 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
       update((ms) => [
         ...ms,
         { id: userId, role: "user", content: req.user, status: "done" },
-        { id: messageId, role: "assistant", content: "", status: "streaming", preview: req.preview },
+        { id: messageId, role: "assistant", content: "", status: "streaming", preview: req.preview, ...(req.chat && { chat: true }) },
       ]);
       const append = (text: string) =>
         update((ms) => ms.map((m) => (m.id === messageId ? { ...m, content: m.content + text } : m)));
