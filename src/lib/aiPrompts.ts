@@ -34,8 +34,20 @@ function clip(text: string): string {
 }
 
 // The note must not be able to open or close a block: any `<nota`/`</nota`,
-// whatever the case or spacing, loses its `<`.
-const escapeNote = (text: string) => text.replace(/<(?=\s*\/?\s*nota)/gi, "&lt;");
+// whatever the case, spacing or invisible format characters in between, loses
+// its `<`. Callers apply NFKC first, which folds look-alikes such as `＜` and
+// `ｎｏｔａ`. Format characters are matched, not stripped, so emoji ZWJ
+// sequences stay intact.
+const escapeNote = (text: string) =>
+  text.replace(/<(?=[\s\p{Cf}]*\/?[\s\p{Cf}]*n\p{Cf}*o\p{Cf}*t\p{Cf}*a)/giu, "&lt;");
+
+const NAME_LIMIT = 200;
+
+// The name sits in a one-line attribute: no quotes, brackets or line breaks.
+const cleanName = (name: string) =>
+  Array.from(name.normalize("NFKC").replace(/["<>]/g, "").replace(/[\p{Cc}\u2028\u2029]+/gu, " "))
+    .slice(0, NAME_LIMIT)
+    .join("");
 
 export function selectionMessages(action: AiAction, text: string): ChatMessage[] {
   return [
@@ -52,7 +64,7 @@ export function noteMessages(
   const who =
     `Sei la volpe di FoxNote, un'assistente per le note dell'utente. Rispondi nella lingua dell'utente, in modo conciso, usando il Markdown. ${DATA_ONLY_NOTE}`;
   const context = note
-    ? `<nota nome="${note.name.replace(/["<>]/g, "")}">\n${escapeNote(clip(note.text))}\n</nota>`
+    ? `<nota nome="${cleanName(note.name)}">\n${escapeNote(clip(note.text.normalize("NFKC")))}\n</nota>`
     : "Nessuna nota è aperta: rispondi alle domande in generale.";
   return [
     { role: "system", content: `${who}\n\n${context}` },
