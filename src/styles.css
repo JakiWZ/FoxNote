@@ -156,7 +156,7 @@ body {
 .activitybar .home-btn { margin-top: 4px; }
 
 /* Right-hand mirror of the activity bar */
-.activitybar-right { border-right: none; border-left: 1px solid var(--border); }
+.activitybar-right { border-right: none; border-left: 1px solid var(--border); padding-bottom: 8px; }
 /* Highlighted while a panel icon is dragged over this bar */
 .activitybar.drop-target {
   background: var(--accent-soft);
