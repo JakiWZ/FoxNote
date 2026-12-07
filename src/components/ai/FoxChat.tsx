@@ -1,0 +1,111 @@
+import { useEffect, useRef, useState } from "react";
+import Icon from "../shell/Icon";
+import { ACTION_LABELS, type AiAction } from "../../lib/aiPrompts";
+import type { useFoxChat } from "../../hooks/useFoxChat";
+
+export type FoxChatState = ReturnType<typeof useFoxChat>;
+
+interface Props {
+  chat: FoxChatState;
+  onClose: () => void;
+  openSettings: () => void;
+}
+
+const BLOCKED_TEXT = {
+  disabled: "L'IA locale è spenta.",
+  "no-model": "Scarica il modello Rapido per usare la volpe.",
+};
+
+/** The floating fox chat window. */
+export default function FoxChat({ chat, onClose, openSettings }: Props) {
+  const { messages, busy, blocked, send, runAction, stop, clear, apply, discard, recheck } = chat;
+  const [text, setText] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+    recheck();
+  }, [recheck]);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [messages]);
+
+  const submit = () => {
+    if (!text.trim()) return;
+    send(text);
+    setText("");
+  };
+
+  return (
+    <div
+      className="fox-chat"
+      role="dialog"
+      aria-label="Volpe IA"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+    >
+      <div className="fox-chat-head">
+        <span className="fox-chat-title">Volpe · Rapido</span>
+        <button onClick={clear}>Nuova chat</button>
+        <button onClick={onClose} aria-label="Chiudi" title="Chiudi">
+          <Icon name="x" size={14} />
+        </button>
+      </div>
+      {blocked && (
+        <div className="fox-chat-blocked">
+          <span>{BLOCKED_TEXT[blocked]}</span>
+          <button onClick={openSettings}>Apri impostazioni</button>
+        </div>
+      )}
+      <div className="fox-chat-list" ref={listRef}>
+        {messages.map((m) => (
+          <div key={m.id} className={`fox-msg ${m.role} ${m.status}`}>
+            <div className="fox-msg-text">{m.content || (m.status === "streaming" ? "…" : "")}</div>
+            {m.status === "stopped" && <div className="fox-msg-note">Interrotto</div>}
+            {m.preview && m.status === "done" && (
+              <div className="fox-msg-actions">
+                <button onClick={() => apply(m.id, "replace")}>Sostituisci</button>
+                <button onClick={() => apply(m.id, "below")}>Inserisci sotto</button>
+                <button onClick={() => discard(m.id)}>Scarta</button>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="fox-chat-chips">
+        {(Object.keys(ACTION_LABELS) as AiAction[]).map((a) => (
+          <button key={a} onClick={() => runAction(a)} disabled={busy}>
+            {ACTION_LABELS[a]}
+          </button>
+        ))}
+        {busy && (
+          <button className="fox-chat-stop" onClick={stop}>
+            Ferma
+          </button>
+        )}
+      </div>
+      <textarea
+        ref={inputRef}
+        className="fox-chat-input"
+        rows={2}
+        placeholder="Chiedi alla volpe…"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          // Enter during an IME composition confirms the characters, it does not send.
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            submit();
+          }
+        }}
+      />
+    </div>
+  );
+}

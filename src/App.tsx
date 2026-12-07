@@ -45,6 +45,8 @@ import { useOutline } from "./hooks/useOutline";
 import { useFileOps } from "./hooks/useFileOps";
 import { useMenuActions } from "./hooks/useMenuActions";
 import { useVaultTabs } from "./hooks/useVaultTabs";
+import { useFoxChat } from "./hooks/useFoxChat";
+import type { AiAction } from "./lib/aiPrompts";
 import "./styles.css";
 
 type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
@@ -188,6 +190,28 @@ export default function App() {
         "È stata trovata una bozza non salvata di questa nota (probabile chiusura anomala). Ripristinarla?"
       ),
   });
+
+  // ---- Fox AI chat: one conversation for the whole session ----
+  const [foxOpen, setFoxOpen] = useState(false);
+  const fox = useFoxChat({
+    settings,
+    getNote: useCallback(
+      () => (activeTab ? { path: activeTab.path, name: activeTab.name, text: activeTab.content } : null),
+      [activeTab]
+    ),
+    getTarget: useCallback(() => editorRef.current?.getAiTarget() ?? null, []),
+    applyAi: useCallback((t, result, mode) => editorRef.current?.applyAi(t, result, mode) ?? false, []),
+    notify,
+  });
+  const openFox = useCallback(() => setFoxOpen(true), []);
+  const { runAction: foxRunAction } = fox;
+  const runAiAction = useCallback(
+    (action: AiAction) => {
+      setFoxOpen(true);
+      foxRunAction(action);
+    },
+    [foxRunAction]
+  );
 
   // Reset tabs and history when the vault changes.
   useEffect(() => {
@@ -724,6 +748,8 @@ export default function App() {
         refreshTree,
         notify,
         setGitRefresh,
+        openFox,
+        runAiAction,
       }),
     [
       vault, workspaces, activeTab,
@@ -731,7 +757,7 @@ export default function App() {
       setCenter, openPanel, saveWorkspace, loadWorkspace, setShowTerminal,
       toggleTheme, exportNote, saveTab, setShowTrash, setShowSettings,
       openVault, gitAutoCommit, resetTabs, askInput, refreshTree, notify,
-      setGitRefresh,
+      setGitRefresh, openFox, runAiAction,
     ]
   );
 
@@ -780,6 +806,9 @@ export default function App() {
         setShowSettings={setShowSettings}
         setShowHelp={setShowHelp}
         onHome={onHome}
+        fox={fox}
+        foxOpen={foxOpen}
+        setFoxOpen={setFoxOpen}
         vaults={vaults}
         onSwitchVault={onSwitchVault}
         onOpenPalette={() => setPalette(true)}

@@ -1688,3 +1688,65 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
 .git-history-diff .git-diff { flex: 1; max-height: none; margin: 0; }
 .ai-models { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; width: 100%; }
 .ai-model-row { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+
+/* ---- Fox AI: circle in the left bar and its floating chat ---- */
+.fox-anchor { position: relative; display: flex; justify-content: center; }
+.activitybar .fox-ai {
+  position: relative; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--accent); color: #fff;
+}
+.activitybar .fox-ai:hover { background: var(--accent); color: #fff; filter: brightness(1.1); }
+.activitybar .fox-ai[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--accent-soft); }
+/* Spinning ring while the model loads or answers. */
+.fox-ai.busy::before {
+  content: ""; position: absolute; inset: -4px; border-radius: 50%;
+  border: 2px solid transparent; border-top-color: var(--accent); border-right-color: var(--accent);
+  animation: fox-spin 0.9s linear infinite;
+}
+@keyframes fox-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .fox-ai.busy::before { animation: none; border-color: var(--accent); opacity: .6; }
+}
+
+/* Above the bubble like a support chat; overlays the panels, never pushes the editor. */
+.fox-chat {
+  position: absolute; left: 6px; bottom: calc(100% + 10px); z-index: 2400;
+  width: 340px; max-width: calc(100vw - 24px); height: min(480px, 70vh);
+  display: flex; flex-direction: column;
+  background: var(--bg-alt); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 12px 36px rgba(0,0,0,0.45);
+  font-size: 13px; color: var(--text); text-align: left;
+}
+.activitybar .fox-chat button {
+  width: auto; height: auto; padding: 4px 9px; font-size: 12px; font-family: var(--font-ui);
+  color: var(--text-muted); background: none; border: 1px solid var(--border); border-radius: 6px;
+}
+.activitybar .fox-chat button:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
+.activitybar .fox-chat button:disabled { opacity: .5; cursor: default; }
+.fox-chat-head {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 10px; border-bottom: 1px solid var(--border);
+}
+.fox-chat-title { flex: 1; font-weight: 600; color: var(--accent); }
+.activitybar .fox-chat-head button[aria-label="Chiudi"] { border: none; padding: 4px; }
+.fox-chat-blocked {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  background: var(--accent-soft); font-size: 12.5px;
+}
+.fox-chat-blocked span { flex: 1; }
+.fox-chat-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.fox-msg { max-width: 90%; padding: 7px 10px; border-radius: 8px; background: var(--bg); }
+.fox-msg.user { align-self: flex-end; background: var(--accent-soft); }
+.fox-msg.error { color: var(--danger); border: 1px solid var(--danger); }
+/* Model output is plain text: keep its line breaks. */
+.fox-msg-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.fox-msg-note { margin-top: 4px; font-size: 11.5px; color: var(--text-muted); }
+.fox-msg-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.fox-chat-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 10px 0; }
+.activitybar .fox-chat .fox-chat-stop { margin-left: auto; color: var(--danger); border-color: var(--danger); }
+.fox-chat-input {
+  margin: 8px 10px 10px; resize: none; padding: 7px 9px;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+  font-family: var(--font-ui); font-size: 13px;
+}
+.fox-chat-input:focus { outline: none; border-color: var(--accent); }

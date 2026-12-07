@@ -12,6 +12,8 @@ import TabBar from "./TabBar";
 import CenterView from "../views/CenterView";
 import EditorArea from "../editor/EditorArea";
 import Icon from "./Icon";
+import FoxButton from "../ai/FoxButton";
+import type { FoxChatState } from "../ai/FoxChat";
 import type { PanelLayout } from "../../lib/panels";
 import { movePanel, togglePanel } from "../../lib/panels";
 import type { Tab } from "../../hooks/useTabs";
@@ -56,6 +58,10 @@ export interface MainShellProps {
   setShowHelp: (v: boolean) => void;
   // Home button (ActivityBar left, fondo)
   onHome: () => void;
+  // Fox AI chat (state lives in App so it survives note switches)
+  fox: FoxChatState;
+  foxOpen: boolean;
+  setFoxOpen: (open: boolean) => void;
   // Status bar (in fondo alla finestra)
   vaults: RecentVault[];
   onSwitchVault: (path: string) => void;
@@ -132,7 +138,7 @@ export default function MainShell(props: MainShellProps) {
     layout, applyLayout, panelHostProps,
     sidebarW, setSidebarW, rightSidebarW, setRightSidebarW,
     dark, toggleTheme, setShowTerminal, setShowTrash, setShowSettings, setShowHelp,
-    onHome, vaults, onSwitchVault, onOpenPalette,
+    onHome, fox, foxOpen, setFoxOpen, vaults, onSwitchVault, onOpenPalette,
     center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas,
     mdFiles, vault,
@@ -179,6 +185,13 @@ export default function MainShell(props: MainShellProps) {
               </button>
               {/* Home in fondo assoluto: secondo spacer + bottone volpe. */}
               <div className="spacer" />
+              <FoxButton
+                chat={fox}
+                open={foxOpen}
+                setOpen={setFoxOpen}
+                openSettings={() => setShowSettings(true)}
+                showCircle={settings.aiShowFox}
+              />
               <button
                 className="home-btn"
                 onClick={onHome}

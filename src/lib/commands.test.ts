@@ -22,3 +22,23 @@ describe("dashboard command", () => {
     expect(setCenter).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("fox AI commands", () => {
+  it("opens the chat", () => {
+    const openFox = vi.fn();
+    const cmd = commands({ openFox }).find((c) => c.label === "IA: Apri chat");
+    cmd!.run();
+    expect(openFox).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["IA: Riassumi", "summarize"],
+    ["IA: Correggi", "fix"],
+    ["IA: Traduci", "translate"],
+    ["IA: Continua", "continue"],
+  ])("%s runs the %s action", (label, action) => {
+    const runAiAction = vi.fn();
+    commands({ runAiAction }).find((c) => c.label === label)!.run();
+    expect(runAiAction).toHaveBeenCalledWith(action);
+  });
+});

@@ -1,0 +1,130 @@
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import FoxChat, { type FoxChatState } from "./FoxChat";
+import type { FoxMessage } from "../../hooks/useFoxChat";
+
+function setup(over: Partial<FoxChatState> = {}) {
+  const chat: FoxChatState = {
+    messages: [],
+    busy: false,
+    blocked: null,
+    send: vi.fn(),
+    runAction: vi.fn(),
+    stop: vi.fn(),
+    clear: vi.fn(),
+    apply: vi.fn(),
+    discard: vi.fn(),
+    recheck: vi.fn(),
+    ...over,
+  };
+  const onClose = vi.fn();
+  const openSettings = vi.fn();
+  render(<FoxChat chat={chat} onClose={onClose} openSettings={openSettings} />);
+  return { chat, onClose, openSettings, input: screen.getByRole("textbox") as HTMLTextAreaElement };
+}
+
+const preview: FoxMessage["preview"] = { path: "a.md", target: { from: 0, to: 3, text: "abc" }, action: "fix" };
+
+describe("FoxChat", () => {
+  it("enter_sends_shift_enter_newlines", () => {
+    const { chat, input } = setup();
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(chat.send).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "   " } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(chat.send).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "ciao" } });
+    expect(fireEvent.keyDown(input, { key: "Enter", shiftKey: true })).toBe(true);
+    expect(chat.send).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(chat.send).toHaveBeenCalledWith("ciao");
+    expect(input.value).toBe("");
+  });
+
+  it("does not send while an IME composition is open", () => {
+    const { chat, input } = setup();
+    fireEvent.change(input, { target: { value: "かな" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(chat.send).not.toHaveBeenCalled();
+  });
+
+  it("preview_buttons_apply_or_discard", () => {
+    const msg: FoxMessage = { id: "m1", role: "assistant", content: "abc!", status: "done", preview };
+    const { chat } = setup({ messages: [msg] });
+    fireEvent.click(screen.getByRole("button", { name: "Sostituisci" }));
+    expect(chat.apply).toHaveBeenCalledWith("m1", "replace");
+    fireEvent.click(screen.getByRole("button", { name: "Inserisci sotto" }));
+    expect(chat.apply).toHaveBeenCalledWith("m1", "below");
+    fireEvent.click(screen.getByRole("button", { name: "Scarta" }));
+    expect(chat.discard).toHaveBeenCalledWith("m1");
+  });
+
+  it("hides the preview buttons while the reply is streaming", () => {
+    const msg: FoxMessage = { id: "m1", role: "assistant", content: "ab", status: "streaming", preview };
+    setup({ messages: [msg], busy: true });
+    expect(screen.queryByRole("button", { name: "Sostituisci" })).toBeNull();
+  });
+
+  it("renders model output as text, not HTML", () => {
+    const msg: FoxMessage = { id: "m1", role: "assistant", content: "<img src=x onerror=alert(1)>\nriga 2", status: "done" };
+    setup({ messages: [msg] });
+    expect(document.querySelector(".fox-chat img")).toBeNull();
+    expect(screen.getByText(/<img src=x/).textContent).toContain("\nriga 2");
+  });
+
+  it("marks stopped and error messages", () => {
+    setup({
+      messages: [
+        { id: "a", role: "assistant", content: "mezza", status: "stopped" },
+        { id: "b", role: "assistant", content: "motore spento", status: "error" },
+      ],
+    });
+    expect(screen.getByText("Interrotto")).toBeTruthy();
+    expect(screen.getByText("motore spento").closest(".fox-msg")!.classList).toContain("error");
+  });
+
+  it("stop_visible_only_while_busy", () => {
+    const { chat } = setup({ busy: true });
+    fireEvent.click(screen.getByRole("button", { name: "Ferma" }));
+    expect(chat.stop).toHaveBeenCalled();
+  });
+
+  it("has no stop button when idle", () => {
+    setup();
+    expect(screen.queryByRole("button", { name: "Ferma" })).toBeNull();
+  });
+
+  it("blocked_shows_settings_button", () => {
+    const { openSettings, input } = setup({ blocked: "no-model" });
+    expect(screen.getByText("Scarica il modello Rapido per usare la volpe.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Apri impostazioni" }));
+    expect(openSettings).toHaveBeenCalled();
+    expect(input.disabled).toBe(false);
+  });
+
+  it("says when the local AI is off", () => {
+    setup({ blocked: "disabled" });
+    expect(screen.getByText("L'IA locale è spenta.")).toBeTruthy();
+  });
+
+  it("action chips and new chat call the hook", () => {
+    const { chat } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Correggi" }));
+    expect(chat.runAction).toHaveBeenCalledWith("fix");
+    fireEvent.click(screen.getByRole("button", { name: "Nuova chat" }));
+    expect(chat.clear).toHaveBeenCalled();
+  });
+
+  it("rechecks the model when opened", () => {
+    const { chat } = setup();
+    expect(chat.recheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("escape_closes", () => {
+    const { onClose, input } = setup();
+    expect(screen.getByRole("dialog", { name: "Volpe IA" })).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

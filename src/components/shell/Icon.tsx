@@ -24,6 +24,7 @@ export type IconName =
   | "trash"
   | "link"
   | "fox"
+  | "foxFace"
   | "command"
   | "list"
   | "hash"
@@ -108,6 +109,12 @@ const paths: Record<IconName, JSX.Element> = {
       <path d="M5 18.5C4.2 13.1 8.3 7 17 5c-2 3.6-3.3 7.6-5.9 10.7-1.6 1.8-3.6 2.7-6.1 2.8Z" />
       <path d="M17 5c-1 1.8-1.9 3.4-2.8 4.8" />
       <path d="M4 21c3.5.4 8-.8 13.5 0" />
+    </>
+  ),
+  foxFace: (
+    <>
+      <path d="M4 3l4.5 5h7L20 3v8c0 4-3.5 7.5-8 10-4.5-2.5-8-6-8-10V3Z" />
+      <path d="M9 12h.01M15 12h.01M11 16h2" />
     </>
   ),
   command: <path d="M15 6a3 3 0 1 1 3 3h-3V6ZM9 6a3 3 0 1 0-3 3h3V6ZM15 18a3 3 0 1 0 3-3h-3v3ZM9 18a3 3 0 1 1-3-3h3v3ZM9 9h6v6H9z" />,
