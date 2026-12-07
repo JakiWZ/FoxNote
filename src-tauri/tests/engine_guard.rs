@@ -1,4 +1,4 @@
-//! Runs the real app binary in `--engine-guard` mode, as the app does.
+//! Runs the real app binary in `--engine-guard` mode, as anyone could.
 #![cfg(unix)]
 
 use std::fs;
@@ -6,43 +6,36 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-fn pid_exists(pid: u32) -> bool {
-    Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .status()
-        .unwrap()
-        .success()
-}
-
 #[test]
-fn engine_dies_when_the_app_side_of_the_pipe_closes() {
+fn guard_refuses_a_foreign_binary_without_starting_it() {
     let tmp = std::env::temp_dir().join(format!("foxnote-guard-it-{}", std::process::id()));
     fs::create_dir_all(&tmp).unwrap();
-    let pid_file = tmp.join("foxnote-engine.pid");
     let mut guard = Command::new(env!("CARGO_BIN_EXE_foxnote-app"))
         .args(["--engine-guard", "/bin/sleep", "30"])
         .env("TMPDIR", &tmp)
+        // Kept open: a guard that accepted the binary would keep running.
         .stdin(Stdio::piped())
         .spawn()
         .unwrap();
 
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let engine_pid: u32 = loop {
-        let pids = fs::read_to_string(&pid_file).unwrap_or_default();
-        if let Some(pid) = pids.split_whitespace().nth(1) {
-            break pid.parse().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = guard.try_wait().unwrap() {
+            break Some(status);
         }
-        assert!(Instant::now() < deadline, "pid file never written");
+        if Instant::now() >= deadline {
+            let _ = guard.kill();
+            let _ = guard.wait();
+            break None;
+        }
         thread::sleep(Duration::from_millis(20));
     };
-    assert!(pid_exists(engine_pid));
-
-    // What the kernel does when the app is killed: the write end closes.
-    drop(guard.stdin.take());
-    let closed = Instant::now();
-    guard.wait().unwrap();
-    assert!(closed.elapsed() < Duration::from_secs(2), "guard was slow");
-    assert!(!pid_exists(engine_pid), "engine {engine_pid} orphaned");
-    assert!(!pid_file.exists(), "pid file left behind");
+    let pid_file_written = tmp.join("foxnote-engine.pid").exists();
     let _ = fs::remove_dir_all(&tmp);
+    assert_eq!(
+        status.and_then(|s| s.code()),
+        Some(2),
+        "foreign binary not refused"
+    );
+    assert!(!pid_file_written, "an engine was started");
 }

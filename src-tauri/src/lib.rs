@@ -37,7 +37,10 @@ pub fn run() {
         // La master key del vault vive qui, solo in memoria, per la sessione.
         .manage(CryptoState::default())
         .setup(|_| {
-            engine::clean_leftover();
+            // The engine only ever runs on macOS.
+            if cfg!(target_os = "macos") {
+                engine::clean_leftover();
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
