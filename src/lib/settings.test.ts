@@ -13,14 +13,9 @@ import {
 beforeEach(() => localStorage.clear());
 
 describe("loadSettings", () => {
-  it.each(["qwen3:8b", "", 7, null, "embed"])("turns the old AI model %j into fast", (old) => {
-    localStorage.setItem("foxnote.settings", JSON.stringify({ aiModel: old }));
-    expect(loadSettings().aiModel).toBe("fast");
-  });
-
-  it("keeps a valid AI model", () => {
-    localStorage.setItem("foxnote.settings", JSON.stringify({ aiModel: "agent" }));
-    expect(loadSettings().aiModel).toBe("agent");
+  it("shows the fox by default", () => {
+    expect(DEFAULT_SETTINGS.aiShowFox).toBe(true);
+    expect(loadSettings().aiShowFox).toBe(true);
   });
 
   it("returns the defaults when nothing is stored", () => {

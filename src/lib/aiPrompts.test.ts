@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import {
+  ACTION_LABELS,
+  HISTORY_LIMIT,
+  NOTE_CHAR_LIMIT,
+  noteMessages,
+  selectionMessages,
+  type AiAction,
+} from "./aiPrompts";
+import type { ChatMessage } from "./api";
+
+const ACTIONS: AiAction[] = ["summarize", "fix", "translate", "continue"];
+
+describe("selectionMessages", () => {
+  it("selection_prompt_has_system_and_user", () => {
+    const m = selectionMessages("fix", "ciao  mondo 🦊\n");
+    expect(m.map((x) => x.role)).toEqual(["system", "user"]);
+    expect(m[1].content).toBe("ciao  mondo 🦊\n");
+  });
+
+  it("each_action_has_its_own_instruction", () => {
+    const systems = ACTIONS.map((a) => selectionMessages(a, "x")[0].content);
+    expect(new Set(systems).size).toBe(4);
+    const t = selectionMessages("translate", "x")[0].content;
+    expect(t).toContain("italiano");
+    expect(t).toContain("inglese");
+    systems.forEach((s) => expect(s).toContain("Rispondi solo con il testo risultante"));
+  });
+
+  it("long_selection_is_truncated", () => {
+    const m = selectionMessages("summarize", "a".repeat(NOTE_CHAR_LIMIT * 2));
+    expect(m[1].content.length).toBeLessThanOrEqual(NOTE_CHAR_LIMIT + 10);
+  });
+
+  it("has_a_label_per_action", () => {
+    expect(ACTION_LABELS).toEqual({
+      summarize: "Riassumi",
+      fix: "Correggi",
+      translate: "Traduci",
+      continue: "Continua",
+    });
+  });
+});
+
+describe("noteMessages", () => {
+  it("long_note_is_truncated", () => {
+    const m = noteMessages({ name: "n", text: "x".repeat(30000) }, [], "q");
+    expect(m[0].content.length).toBeLessThanOrEqual(NOTE_CHAR_LIMIT + 500);
+    expect(m[0].content).toContain("[…]");
+  });
+
+  it("short_note_is_kept_whole", () => {
+    const m = noteMessages({ name: "Idee", text: "testo breve" }, [], "q");
+    expect(m[0].content).toContain("Idee");
+    expect(m[0].content).toContain("testo breve");
+    expect(m[0].content).not.toContain("[…]");
+  });
+
+  it("history_keeps_last_messages", () => {
+    const history: ChatMessage[] = Array.from({ length: 20 }, (_, i) => ({
+      role: i % 2 ? "assistant" : "user",
+      content: `m${i}`,
+    }));
+    const m = noteMessages(null, history, "nuova");
+    expect(m).toHaveLength(1 + HISTORY_LIMIT + 1);
+    expect(m[1].content).toBe("m8");
+    expect(m[m.length - 1]).toEqual({ role: "user", content: "nuova" });
+  });
+
+  it("no_note_open_still_works", () => {
+    const m = noteMessages(null, [], "ciao");
+    expect(m[0].role).toBe("system");
+    expect(m[0].content).toMatch(/nessuna nota/i);
+    expect(m).toHaveLength(2);
+  });
+});

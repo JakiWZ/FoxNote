@@ -7,7 +7,7 @@ vi.mock("../lib/api", () => ({ aiUnload: (...a: unknown[]) => aiUnload(...a) }))
 import { useAiUnload } from "./useAiUnload";
 import { DEFAULT_SETTINGS, type Settings } from "../lib/settings";
 
-const on: Settings = { ...DEFAULT_SETTINGS, aiEnabled: true, aiModel: "fast", aiBackgroundSeconds: 60 };
+const on: Settings = { ...DEFAULT_SETTINGS, aiEnabled: true, aiBackgroundSeconds: 60 };
 const fire = (name: "blur" | "focus") => window.dispatchEvent(new Event(name));
 const setHidden = (hidden: boolean) => {
   Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });

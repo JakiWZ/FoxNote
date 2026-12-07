@@ -2,21 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { aiDownload, aiDownloadCancel, aiModels, type AiModel } from "../../lib/api";
 import { streamChat } from "../../lib/ai";
-import type { AiChatModel } from "../../lib/settings";
 
 // Peak RAM measured on the target Mac; the catalog only knows download sizes.
-const CHOICES: { id: AiChatModel; label: string; ramGb: string }[] = [
+const CHOICES: { id: string; label: string; ramGb: string }[] = [
   { id: "fast", label: "Rapido — Gemma 4 E4B", ramGb: "5.5" },
   { id: "agent", label: "Agente — Qwen3.6 35B-A3B", ramGb: "18" },
 ];
 
 interface Props {
-  model: AiChatModel;
   idleMinutes: number;
-  onModel: (m: AiChatModel) => void;
 }
 
-export default function AiModelPicker({ model, idleMinutes, onModel }: Props) {
+export default function AiModelPicker({ idleMinutes }: Props) {
   const [models, setModels] = useState<AiModel[]>([]);
   // Percent per model while it downloads; a key is present for the whole download.
   const [progress, setProgress] = useState<Record<string, number>>({});
@@ -67,7 +64,7 @@ export default function AiModelPicker({ model, idleMinutes, onModel }: Props) {
     setReply("");
     try {
       await streamChat({
-        modelId: model,
+        modelId: "fast",
         idleMinutes,
         messages: [{ role: "user", content: "Rispondi solo: ok" }],
         onChunk: (t) => setReply((r) => (r ?? "") + t),
@@ -80,7 +77,7 @@ export default function AiModelPicker({ model, idleMinutes, onModel }: Props) {
     }
   };
 
-  const selectedReady = models.find((m) => m.id === model)?.downloaded ?? false;
+  const fastReady = models.find((m) => m.id === "fast")?.downloaded ?? false;
 
   return (
     <div className="ai-models">
@@ -89,15 +86,7 @@ export default function AiModelPicker({ model, idleMinutes, onModel }: Props) {
         const pct = progress[id];
         return (
           <div className="ai-model-row" key={id}>
-            <label>
-              <input
-                type="radio"
-                name="ai-model"
-                checked={model === id}
-                onChange={() => onModel(id)}
-              />{" "}
-              {label}
-            </label>
+            <span>{label}</span>
             <span className="setting-hint">
               {info ? `${(info.size / 1e9).toFixed(1)} GB · ` : ""}
               {ramGb} GB di RAM
@@ -126,7 +115,7 @@ export default function AiModelPicker({ model, idleMinutes, onModel }: Props) {
         <div className="hint" role="alert" key={id}>{msg}</div>
       ))}
       <div className="ai-model-row">
-        <button className="btn-secondary" disabled={!selectedReady || trying} onClick={prova}>
+        <button className="btn-secondary" disabled={!fastReady || trying} onClick={prova}>
           Prova
         </button>
         {reply !== null && <span aria-live="polite">{reply}</span>}

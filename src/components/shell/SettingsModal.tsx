@@ -509,16 +509,23 @@ export default function SettingsModal({
       },
       {
         cat: "ia",
-        title: "Modello",
-        stacked: true,
-        hint: "Scegli il modello e scaricalo: serve la connessione solo per il download.",
+        title: "Mostra la volpe dell'IA",
+        hint: "La volpe in un angolo apre la chat sulla nota aperta.",
         render: (d, set) => (
-          <AiModelPicker
-            model={d.aiModel}
-            idleMinutes={d.aiIdleMinutes}
-            onModel={(m) => set("aiModel", m)}
+          <input
+            type="checkbox"
+            aria-label="Mostra la volpe dell'IA"
+            checked={d.aiShowFox}
+            onChange={(e) => set("aiShowFox", e.target.checked)}
           />
         ),
+      },
+      {
+        cat: "ia",
+        title: "Modelli",
+        stacked: true,
+        hint: "Rapido per chat e comandi sul testo, Agente per le azioni. Serve la connessione solo per il download.",
+        render: (d) => <AiModelPicker idleMinutes={d.aiIdleMinutes} />,
       },
       {
         cat: "ia",

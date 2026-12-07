@@ -59,12 +59,6 @@ describe("SettingsModal — IA locale", () => {
     expect(screen.queryByText(/embed/i)).toBeNull();
   });
 
-  it("offers one radio per chat model, fast selected", async () => {
-    await open();
-    expect((screen.getByRole("radio", { name: /Rapido/ }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getAllByRole("radio")).toHaveLength(2);
-  });
-
   it("progress_updates_from_events", async () => {
     await open();
     fireEvent.click(screen.getAllByRole("button", { name: "Scarica" })[0]);
@@ -136,7 +130,14 @@ describe("SettingsModal — IA locale", () => {
     await waitFor(() => expect(unlisten).toHaveBeenCalledTimes(2));
   });
 
-  it("Prova is disabled while the selected model is missing", async () => {
+  it("has no model radios and a fox checkbox bound to aiShowFox", async () => {
+    await open();
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    const box = screen.getByRole("checkbox", { name: /Mostra la volpe dell'IA/ }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+  });
+
+  it("Prova is disabled while the fast model is missing", async () => {
     await open(false);
     expect((screen.getByRole("button", { name: "Prova" }) as HTMLButtonElement).disabled).toBe(true);
   });
