@@ -1,0 +1,152 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+const aiModels = vi.fn();
+const aiDownload = vi.fn();
+const aiDownloadCancel = vi.fn();
+const streamChat = vi.fn();
+vi.mock("../../lib/api", () => ({
+  aiModels: () => aiModels(),
+  aiDownload: (id: string) => aiDownload(id),
+  aiDownloadCancel: (id: string) => aiDownloadCancel(id),
+}));
+vi.mock("../../lib/ai", () => ({ streamChat: (o: unknown) => streamChat(o) }));
+
+const handlers = new Map<string, (e: { payload: unknown }) => void>();
+const unlisten = vi.fn();
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (name: string, cb: (e: { payload: unknown }) => void) => {
+    handlers.set(name, cb);
+    return unlisten;
+  },
+}));
+
+import SettingsModal from "./SettingsModal";
+import { DEFAULT_SETTINGS } from "../../lib/settings";
+
+const GB = 1e9;
+const catalog = (fast = false) => [
+  { id: "fast", size: 3.2 * GB, downloaded: fast },
+  { id: "agent", size: 21.4 * GB, downloaded: false },
+  { id: "embed", size: 0.3 * GB, downloaded: true },
+];
+const emit = (name: string, payload: unknown) => act(() => handlers.get(name)!({ payload }));
+
+async function open(fastDownloaded = false) {
+  aiModels.mockResolvedValue(catalog(fastDownloaded));
+  render(<SettingsModal settings={DEFAULT_SETTINGS} onSave={() => {}} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /IA locale/ }));
+  await screen.findByText("Rapido — Gemma 4 E4B");
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  handlers.clear();
+  aiDownload.mockResolvedValue(undefined);
+  aiDownloadCancel.mockResolvedValue(undefined);
+});
+
+describe("SettingsModal — IA locale", () => {
+  it("shows_size_and_download_button_for_missing_model", async () => {
+    await open();
+    expect(screen.getByText(/3\.2 GB/)).toBeTruthy();
+    expect(screen.getByText(/21\.4 GB/)).toBeTruthy();
+    expect(screen.getByText(/5\.5 GB di RAM/)).toBeTruthy();
+    expect(screen.getByText(/18 GB di RAM/)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Scarica" })).toHaveLength(2);
+    expect(screen.queryByText(/embed/i)).toBeNull();
+  });
+
+  it("offers one radio per chat model, fast selected", async () => {
+    await open();
+    expect((screen.getByRole("radio", { name: /Rapido/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+  });
+
+  it("progress_updates_from_events", async () => {
+    await open();
+    fireEvent.click(screen.getAllByRole("button", { name: "Scarica" })[0]);
+    await screen.findAllByRole("button", { name: "Annulla" });
+    await emit("ai_download_progress", { id: "fast", done: 45, total: 100 });
+    expect(screen.getByText("45%")).toBeTruthy();
+  });
+
+  it("double_click_on_download_starts_once", async () => {
+    await open();
+    const btn = screen.getAllByRole("button", { name: "Scarica" })[0];
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    expect(aiDownload).toHaveBeenCalledTimes(1);
+    expect(aiDownload).toHaveBeenCalledWith("fast");
+  });
+
+  it("download_error_shows_generic_message", async () => {
+    await open();
+    fireEvent.click(screen.getAllByRole("button", { name: "Scarica" })[0]);
+    await screen.findAllByRole("button", { name: "Annulla" });
+    await emit("ai_download_done", { id: "fast", error: "Download non riuscito." });
+    expect(screen.getByText("Download non riuscito.")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Scarica" })).toHaveLength(2);
+  });
+
+  it("refreshes the catalog after a successful download", async () => {
+    await open();
+    fireEvent.click(screen.getAllByRole("button", { name: "Scarica" })[0]);
+    await screen.findAllByRole("button", { name: "Annulla" });
+    aiModels.mockResolvedValue(catalog(true));
+    await emit("ai_download_done", { id: "fast", error: null });
+    expect(await screen.findByText("Scaricato")).toBeTruthy();
+  });
+
+  it("cancel calls aiDownloadCancel", async () => {
+    await open();
+    fireEvent.click(screen.getAllByRole("button", { name: "Scarica" })[0]);
+    // The modal footer has its own «Annulla»; the download one comes first.
+    fireEvent.click((await screen.findAllByRole("button", { name: "Annulla" }))[0]);
+    expect(aiDownloadCancel).toHaveBeenCalledWith("fast");
+  });
+
+  it("stops listening on unmount", async () => {
+    aiModels.mockResolvedValue(catalog());
+    const { unmount } = render(
+      <SettingsModal settings={DEFAULT_SETTINGS} onSave={() => {}} onClose={() => {}} />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /IA locale/ }));
+    await screen.findByText("Rapido — Gemma 4 E4B");
+    unmount();
+    await waitFor(() => expect(unlisten).toHaveBeenCalledTimes(2));
+  });
+
+  it("Prova is disabled while the selected model is missing", async () => {
+    await open(false);
+    expect((screen.getByRole("button", { name: "Prova" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("Prova streams the reply once even on double click", async () => {
+    await open(true);
+    streamChat.mockImplementation(async ({ onChunk }) => {
+      onChunk("ok");
+      return "ok";
+    });
+    const btn = screen.getByRole("button", { name: "Prova" });
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    expect(await screen.findByText("ok")).toBeTruthy();
+    expect(streamChat).toHaveBeenCalledTimes(1);
+    expect(streamChat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelId: "fast",
+        idleMinutes: 5,
+        messages: [{ role: "user", content: "Rispondi solo: ok" }],
+      })
+    );
+  });
+
+  it("Prova shows the error message when the engine fails", async () => {
+    await open(true);
+    streamChat.mockRejectedValue(new Error("Motore non disponibile."));
+    fireEvent.click(screen.getByRole("button", { name: "Prova" }));
+    await waitFor(() => expect(screen.getByText("Motore non disponibile.")).toBeTruthy());
+    expect((screen.getByRole("button", { name: "Prova" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});

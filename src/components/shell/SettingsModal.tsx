@@ -14,6 +14,7 @@ import {
 } from "../../lib/settings";
 import Icon, { type IconName } from "./Icon";
 import appIcon from "../../../assets/logo/foxnote-icon.svg";
+import AiModelPicker from "./AiModelPicker";
 import CryptoSettings from "../crypto/CryptoSettings";
 import { APP_VERSION, fetchAppVersion } from "../../lib/version";
 
@@ -502,12 +503,12 @@ export default function SettingsModal({
       {
         cat: "ia",
         title: "Modello",
-        hint: "Nome del modello scaricato (es. fast).",
+        hint: "Scegli il modello e scaricalo: serve la connessione solo per il download.",
         render: (d, set) => (
-          <input
-            value={d.aiModel}
-            placeholder="fast"
-            onChange={(e) => set("aiModel", e.target.value.trim())}
+          <AiModelPicker
+            model={d.aiModel}
+            idleMinutes={d.aiIdleMinutes}
+            onModel={(m) => set("aiModel", m)}
           />
         ),
       },

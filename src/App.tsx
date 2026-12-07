@@ -32,6 +32,7 @@ import {
 } from "./state";
 import { useVaultTree } from "./hooks/useVaultTree";
 import { useCryptoSession } from "./hooks/useCryptoSession";
+import { useAiUnload } from "./hooks/useAiUnload";
 import { useGitAutomation } from "./hooks/useGitAutomation";
 import { useTabs } from "./hooks/useTabs";
 import { useGraph } from "./hooks/useGraph";
@@ -142,6 +143,9 @@ export default function App() {
     settings.autoLockOnBlur,
     notify
   );
+
+  // ---- Local AI: free the model's memory when FoxNote is not in use ----
+  useAiUnload(settings);
 
   // ---- Tabs (open notes, autosave, history) ----
   const {

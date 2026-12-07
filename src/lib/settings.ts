@@ -28,6 +28,8 @@ export const ACCENT_PRESETS = [
   "#c9a227",
 ] as const;
 
+export type AiChatModel = "fast" | "agent";
+
 export interface Settings {
   dailyFolder: string; // relative to vault, "" = root
   templateFolder: string; // relative to vault
@@ -76,11 +78,11 @@ export interface Settings {
   lifeProps: string[];
   /** The pies count notes changed in the last `lifeDays` days. */
   lifeDays: number;
-  // --- Local AI through Ollama. Off by default: it needs Ollama installed.
+  // --- Local AI through the bundled engine. Off by default: it needs a model download.
   aiEnabled: boolean;
-  /** Ollama model name, e.g. "qwen3:8b"; "" until the user picks one. */
-  aiModel: string;
-  /** Ollama frees the model after this many idle minutes (its keep_alive). */
+  /** Catalog id of the chat model. */
+  aiModel: AiChatModel;
+  /** The engine frees the model after this many idle minutes. */
   aiIdleMinutes: number;
   /** Free the model after the app has been in the background this long. */
   aiBackgroundSeconds: number;
@@ -114,7 +116,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lifeProps: ["umore", "abitudini"],
   lifeDays: 30,
   aiEnabled: false,
-  aiModel: "",
+  aiModel: "fast",
   aiIdleMinutes: 5,
   aiBackgroundSeconds: 60,
   hotkeys: {
@@ -152,6 +154,8 @@ export function loadSettings(): Settings {
     if (!Array.isArray(merged.repoFolders)) merged.repoFolders = [];
     if (!Array.isArray(merged.lifeProps)) merged.lifeProps = DEFAULT_SETTINGS.lifeProps;
     merged.lifeDays = parseDays(String(merged.lifeDays));
+    // Older builds stored an Ollama model name (or "") here.
+    if (merged.aiModel !== "fast" && merged.aiModel !== "agent") merged.aiModel = "fast";
     return merged;
   } catch {
     return DEFAULT_SETTINGS;
