@@ -1751,3 +1751,14 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
   font-family: var(--font-ui); font-size: 13px;
 }
 .fox-chat-input:focus { outline: none; border-color: var(--accent); }
+/* Chat replies rendered from Markdown: compact spacing inside the bubble. */
+.fox-msg-md { overflow-wrap: anywhere; user-select: text; line-height: 1.5; }
+.fox-msg-md > :first-child { margin-top: 0; }
+.fox-msg-md > :last-child { margin-bottom: 0; }
+.fox-msg-md p, .fox-msg-md ul, .fox-msg-md ol, .fox-msg-md pre { margin: 0 0 6px; }
+.fox-msg-md ul, .fox-msg-md ol { padding-left: 18px; }
+.fox-msg-md h1, .fox-msg-md h2, .fox-msg-md h3 { margin: 8px 0 4px; font-size: 13.5px; font-weight: 600; }
+.fox-msg-md code { font-family: var(--font-mono); font-size: 12px; background: var(--bg-alt); padding: 1px 4px; border-radius: 4px; }
+.fox-msg-md pre { background: var(--bg-alt); padding: 6px 8px; border-radius: 6px; overflow-x: auto; }
+.fox-msg-md pre code { padding: 0; background: none; }
+.fox-msg-md a { color: var(--link); }

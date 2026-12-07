@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+
+const { openUrl } = vi.hoisted(() => ({ openUrl: vi.fn<(u: string) => Promise<void>>(() => Promise.resolve()) }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (u: string) => openUrl(u) }));
 import { fireEvent, render, screen } from "@testing-library/react";
 import FoxChat, { type FoxChatState } from "./FoxChat";
 import type { FoxMessage } from "../../hooks/useFoxChat";
@@ -69,10 +72,45 @@ describe("FoxChat", () => {
   });
 
   it("renders model output as text, not HTML", () => {
-    const msg: FoxMessage = { id: "m1", role: "assistant", content: "<img src=x onerror=alert(1)>\nriga 2", status: "done" };
+    const content = '<img src=x onerror=alert(1)>\n<script>alert(2)</script>\n[x](javascript:alert(3)) <a href="#" onclick="alert(4)">y</a>\n\nriga 2';
+    const msg: FoxMessage = { id: "m1", role: "assistant", content, status: "done" };
     setup({ messages: [msg] });
-    expect(document.querySelector(".fox-chat img")).toBeNull();
-    expect(screen.getByText(/<img src=x/).textContent).toContain("\nriga 2");
+    const bubble = document.querySelector(".fox-msg")!;
+    expect(bubble.querySelector("img, script")).toBeNull();
+    for (const el of Array.from(bubble.querySelectorAll("*"))) {
+      expect(el.getAttributeNames().filter((n) => n.startsWith("on"))).toEqual([]);
+      expect(el.getAttribute("href") ?? "").not.toMatch(/^javascript:/i);
+    }
+    expect(bubble.textContent).toContain("riga 2");
+  });
+
+  it("renders chat replies as Markdown", () => {
+    setup({ messages: [{ id: "m1", role: "assistant", content: "**ciao**\n\n## Titolo", status: "done" }] });
+    expect(screen.getByText("ciao").tagName).toBe("STRONG");
+    expect(screen.getByRole("heading", { name: "Titolo" })).toBeTruthy();
+  });
+
+  it("keeps selection results and user messages raw", () => {
+    setup({
+      messages: [
+        { id: "u", role: "user", content: "**domanda**", status: "done" },
+        { id: "m1", role: "assistant", content: "**x**", status: "done", preview },
+      ],
+    });
+    expect(screen.getByText("**x**")).toBeTruthy();
+    expect(screen.getByText("**domanda**")).toBeTruthy();
+    expect(document.querySelector(".fox-chat strong")).toBeNull();
+  });
+
+  it("opens http links in the browser and ignores other links", () => {
+    setup({ messages: [{ id: "m1", role: "assistant", content: "[sito](https://example.com) [file](file:///etc/passwd)", status: "done" }] });
+    const web = screen.getByRole("link", { name: "sito" });
+    expect(fireEvent.click(web)).toBe(false); // default prevented: the webview does not navigate
+    expect(openUrl).toHaveBeenCalledWith("https://example.com");
+    openUrl.mockClear();
+    const file = screen.getByText("file").closest("a");
+    if (file) expect(fireEvent.click(file)).toBe(false);
+    expect(openUrl).not.toHaveBeenCalled();
   });
 
   it("marks stopped and error messages", () => {

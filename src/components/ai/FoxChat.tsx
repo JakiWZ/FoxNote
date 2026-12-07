@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import Icon from "../shell/Icon";
 import { ACTION_LABELS, type AiAction } from "../../lib/aiPrompts";
 import type { useFoxChat } from "../../hooks/useFoxChat";
+import { foxMarkdown } from "./foxMarkdown";
 
 export type FoxChatState = ReturnType<typeof useFoxChat>;
 
@@ -63,10 +65,26 @@ export default function FoxChat({ chat, onClose, openSettings }: Props) {
           <button onClick={openSettings}>Apri impostazioni</button>
         </div>
       )}
-      <div className="fox-chat-list" ref={listRef}>
+      <div
+        className="fox-chat-list"
+        ref={listRef}
+        onClick={(e) => {
+          // Never let a reply navigate the webview: http(s) opens in the browser, the rest is ignored.
+          const link = (e.target as HTMLElement).closest("a");
+          if (!link) return;
+          e.preventDefault();
+          const href = link.getAttribute("href") ?? "";
+          if (/^https?:\/\//i.test(href)) void openUrl(href).catch(() => {});
+        }}
+      >
         {messages.map((m) => (
           <div key={m.id} className={`fox-msg ${m.role} ${m.status}`}>
-            <div className="fox-msg-text">{m.content || (m.status === "streaming" ? "…" : "")}</div>
+            {/* Selection results stay raw: they are exactly what goes into the note. */}
+            {m.role === "assistant" && !m.preview && m.status !== "error" && m.content ? (
+              <div className="fox-msg-md" dangerouslySetInnerHTML={{ __html: foxMarkdown(m.content) }} />
+            ) : (
+              <div className="fox-msg-text">{m.content || (m.status === "streaming" ? "…" : "")}</div>
+            )}
             {m.status === "stopped" && <div className="fox-msg-note">Interrotto</div>}
             {m.preview && m.status === "done" && (
               <div className="fox-msg-actions">
