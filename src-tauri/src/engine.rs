@@ -46,6 +46,16 @@ pub fn args(model: &Path, port: u16, key_file: &Path, idle_secs: u64) -> Vec<Str
         "16384",
         "-ngl",
         "99",
+        "-np",
+        "1",
+        "-cram",
+        "0",
+        "-fa",
+        "on",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
         "--host",
         "127.0.0.1",
         "--port",
@@ -445,6 +455,10 @@ mod tests {
         assert!(a.contains("--no-webui"), "{a}");
         assert!(a.contains("-m /m/model.gguf"), "{a}");
         assert!(a.contains("-c 16384") && a.contains("-ngl 99"), "{a}");
+        // One user: one slot, no host prompt cache, quantized KV cache (needs flash attention).
+        for flag in ["-np 1", "-cram 0", "-fa on", "-ctk q8_0", "-ctv q8_0"] {
+            assert!(a.contains(flag), "{flag} missing: {a}");
+        }
         assert!(!a.contains("--tools") && !a.contains("--agent"), "{a}");
     }
 
