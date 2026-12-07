@@ -18,9 +18,9 @@ describe("loadSettings", () => {
     expect(loadSettings().aiModel).toBe("fast");
   });
 
-  it("keeps a valid AI model", () => {
-    localStorage.setItem("foxnote.settings", JSON.stringify({ aiModel: "agent" }));
-    expect(loadSettings().aiModel).toBe("agent");
+  it.each(["agent", "light"])("keeps the valid AI model %s", (id) => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ aiModel: id }));
+    expect(loadSettings().aiModel).toBe(id);
   });
 
   it("returns the defaults when nothing is stored", () => {

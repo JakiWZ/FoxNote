@@ -28,7 +28,7 @@ export const ACCENT_PRESETS = [
   "#c9a227",
 ] as const;
 
-export type AiChatModel = "fast" | "agent";
+export type AiChatModel = "fast" | "light" | "agent";
 
 export interface Settings {
   dailyFolder: string; // relative to vault, "" = root
@@ -155,7 +155,7 @@ export function loadSettings(): Settings {
     if (!Array.isArray(merged.lifeProps)) merged.lifeProps = DEFAULT_SETTINGS.lifeProps;
     merged.lifeDays = parseDays(String(merged.lifeDays));
     // Older builds stored an Ollama model name (or "") here.
-    if (merged.aiModel !== "fast" && merged.aiModel !== "agent") merged.aiModel = "fast";
+    if (!["fast", "light", "agent"].includes(merged.aiModel)) merged.aiModel = "fast";
     return merged;
   } catch {
     return DEFAULT_SETTINGS;
