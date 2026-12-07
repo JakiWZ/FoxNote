@@ -27,6 +27,7 @@ import { DEFAULT_SETTINGS } from "../../lib/settings";
 const GB = 1e9;
 const catalog = (fast = false) => [
   { id: "fast", size: 3.2 * GB, downloaded: fast },
+  { id: "light", size: 2.8 * GB, downloaded: false },
   { id: "agent", size: 21.4 * GB, downloaded: false },
   { id: "embed", size: 0.3 * GB, downloaded: true },
 ];
@@ -53,9 +54,11 @@ describe("SettingsModal — IA locale", () => {
     await open();
     expect(screen.getByText(/3\.2 GB/)).toBeTruthy();
     expect(screen.getByText(/21\.4 GB/)).toBeTruthy();
+    expect(screen.getByText("Leggero — Gemma 4 E2B")).toBeTruthy();
+    expect(screen.getByText(/2\.8 GB · 3\.5 GB di RAM/)).toBeTruthy();
     expect(screen.getByText(/5\.5 GB di RAM/)).toBeTruthy();
     expect(screen.getByText(/18 GB di RAM/)).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Scarica" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Scarica" })).toHaveLength(3);
     expect(screen.queryByText(/embed/i)).toBeNull();
   });
 
@@ -82,12 +85,12 @@ describe("SettingsModal — IA locale", () => {
     await screen.findByRole("button", { name: "Annulla download Rapido — Gemma 4 E4B" });
     await emit("ai_download_done", { id: "fast", error: "Download non riuscito." });
     expect(screen.getByText("Download non riuscito.")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Scarica" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Scarica" })).toHaveLength(3);
   });
 
   it("a successful download keeps the error of another model", async () => {
     await open();
-    const [fast, agent] = screen.getAllByRole("button", { name: "Scarica" });
+    const [fast, , agent] = screen.getAllByRole("button", { name: "Scarica" });
     fireEvent.click(fast);
     fireEvent.click(agent);
     await emit("ai_download_done", { id: "agent", error: "Spazio su disco insufficiente." });

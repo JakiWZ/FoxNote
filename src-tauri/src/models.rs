@@ -22,13 +22,20 @@ pub struct ModelSpec {
     pub size: u64,
 }
 
-pub const CATALOG: [ModelSpec; 3] = [
+pub const CATALOG: [ModelSpec; 4] = [
     ModelSpec {
         id: "fast",
         file: "gemma-4-E4B-it-Q4_0.gguf",
         url: "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_0.gguf",
         sha256: "a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2",
         size: 4_590_807_392,
+    },
+    ModelSpec {
+        id: "light",
+        file: "gemma-4-E2B-it-Q4_0.gguf",
+        url: "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf",
+        sha256: "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
+        size: 2_841_481_184,
     },
     ModelSpec {
         id: "agent",
@@ -626,5 +633,17 @@ mod tests {
             assert!(!m.file.contains('/') && !m.file.contains(".."));
             assert_eq!(m.sha256.len(), 64);
         }
+    }
+
+    #[test]
+    fn light_chat_model_is_gemma_e2b_from_the_same_publisher_as_fast() {
+        let m = spec("light").unwrap();
+        assert_eq!(m.file, "gemma-4-E2B-it-Q4_0.gguf");
+        assert_eq!(
+            m.url,
+            "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf"
+        );
+        assert_eq!(m.size, 2_841_481_184);
+        assert!(m.size < spec("fast").unwrap().size);
     }
 }

@@ -6,6 +6,7 @@ import { streamChat } from "../../lib/ai";
 // Peak RAM measured on the target Mac; the catalog only knows download sizes.
 const CHOICES: { id: string; label: string; ramGb: string }[] = [
   { id: "fast", label: "Rapido — Gemma 4 E4B", ramGb: "5.5" },
+  { id: "light", label: "Leggero — Gemma 4 E2B", ramGb: "3.5" },
   { id: "agent", label: "Agente — Qwen3.6 35B-A3B", ramGb: "18" },
 ];
 
