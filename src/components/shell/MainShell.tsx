@@ -184,17 +184,6 @@ export default function MainShell(props: MainShellProps) {
               <button onClick={() => setShowHelp(true)} title="Aiuto">
                 <Icon name="command" />
               </button>
-              {/* Home in fondo assoluto: secondo spacer + bottone volpe. */}
-              <div className="spacer" />
-              <FoxButton
-                chat={fox}
-                open={foxOpen}
-                setOpen={setFoxOpen}
-                openSettings={() => setShowSettings(true)}
-                showFox={settings.aiShowFox}
-                focusFallback={() => editorRef.current?.focus()}
-                askConfirm={askConfirm}
-              />
               <button
                 className="home-btn"
                 onClick={onHome}
@@ -354,6 +343,20 @@ export default function MainShell(props: MainShellProps) {
           layout={layout}
           onToggle={(id) => applyLayout(togglePanel(layout, id))}
           onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
+          extras={
+            <>
+              <div className="spacer" />
+              <FoxButton
+              chat={fox}
+              open={foxOpen}
+              setOpen={setFoxOpen}
+              openSettings={() => setShowSettings(true)}
+              showFox={settings.aiShowFox}
+              focusFallback={() => editorRef.current?.focus()}
+              askConfirm={askConfirm}
+            />
+            </>
+          }
         />
       </div>
       <div className="statusbar">

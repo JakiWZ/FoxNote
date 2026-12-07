@@ -1710,7 +1710,7 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
 
 /* Above the bubble like a support chat; overlays the panels, never pushes the editor. */
 .fox-chat {
-  position: absolute; left: 6px; bottom: calc(100% + 10px); z-index: 2400;
+  position: absolute; right: 6px; bottom: calc(100% + 10px); z-index: 2400;
   width: 340px; max-width: calc(100vw - 24px); height: min(480px, 70vh);
   max-height: calc(100vh - 120px);
   display: flex; flex-direction: column;

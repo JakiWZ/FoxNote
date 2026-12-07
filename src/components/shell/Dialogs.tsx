@@ -21,17 +21,29 @@ export function InputDialog({
 }) {
   const [value, setValue] = useState(initial);
   const inputRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    inputRef.current?.focus();
+    const el = kind === "confirm" ? confirmRef.current : inputRef.current;
+    el?.focus();
     inputRef.current?.select();
-  }, []);
+  }, [kind]);
   const submit = () => {
     if (kind === "confirm") return onConfirm("ok");
     if (value.trim()) onConfirm(value);
     else onCancel();
   };
   return (
-    <div className="modal-overlay" onClick={onCancel}>
+    <div
+      className="modal-overlay"
+      onClick={onCancel}
+      // Also covers the confirm button's focus; the input handles Escape itself.
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && kind === "confirm") {
+          e.stopPropagation();
+          onCancel();
+        }
+      }}
+    >
       <div
         className="settings-modal"
         style={{ maxWidth: 420 }}
@@ -56,7 +68,7 @@ export function InputDialog({
           <button className="btn-secondary" onClick={onCancel}>
             Annulla
           </button>
-          <button className="btn-primary" onClick={submit}>
+          <button ref={confirmRef} className="btn-primary" onClick={submit}>
             {kind === "confirm" ? "Conferma" : "OK"}
           </button>
         </div>

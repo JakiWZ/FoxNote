@@ -14,7 +14,7 @@ interface Props {
   askConfirm: (title: string, message?: string) => Promise<boolean>;
 }
 
-/** The fox circle in the left bar and the chat anchored above it. */
+/** The fox circle in the right bar and the chat anchored above it. */
 export default function FoxButton({ chat, open, setOpen, openSettings, showFox, focusFallback, askConfirm }: Props) {
   const circleRef = useRef<HTMLButtonElement>(null);
   const showCircle = showFox && hasLocalAi();
