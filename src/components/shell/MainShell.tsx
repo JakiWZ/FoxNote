@@ -62,6 +62,7 @@ export interface MainShellProps {
   fox: FoxChatState;
   foxOpen: boolean;
   setFoxOpen: (open: boolean) => void;
+  askConfirm: (title: string, message?: string) => Promise<boolean>;
   // Status bar (in fondo alla finestra)
   vaults: RecentVault[];
   onSwitchVault: (path: string) => void;
@@ -138,7 +139,7 @@ export default function MainShell(props: MainShellProps) {
     layout, applyLayout, panelHostProps,
     sidebarW, setSidebarW, rightSidebarW, setRightSidebarW,
     dark, toggleTheme, setShowTerminal, setShowTrash, setShowSettings, setShowHelp,
-    onHome, fox, foxOpen, setFoxOpen, vaults, onSwitchVault, onOpenPalette,
+    onHome, fox, foxOpen, setFoxOpen, askConfirm, vaults, onSwitchVault, onOpenPalette,
     center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasData, saveCanvas,
     mdFiles, vault,
@@ -192,6 +193,7 @@ export default function MainShell(props: MainShellProps) {
                 openSettings={() => setShowSettings(true)}
                 showFox={settings.aiShowFox}
                 focusFallback={() => editorRef.current?.focus()}
+                askConfirm={askConfirm}
               />
               <button
                 className="home-btn"

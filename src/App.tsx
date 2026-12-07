@@ -811,6 +811,7 @@ export default function App() {
         fox={fox}
         foxOpen={foxOpen}
         setFoxOpen={setFoxOpen}
+        askConfirm={askConfirm}
         vaults={vaults}
         onSwitchVault={onSwitchVault}
         onOpenPalette={() => setPalette(true)}

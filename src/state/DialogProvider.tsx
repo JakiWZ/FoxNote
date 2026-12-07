@@ -14,13 +14,14 @@ type Resolver = (v: string | null) => void;
 interface DialogState {
   kind: "input" | "confirm";
   title: string;
+  message?: string;
   initial: string;
   resolve: Resolver;
 }
 
 interface DialogCtx {
   askInput: (title: string, initial?: string) => Promise<string | null>;
-  askConfirm: (title: string) => Promise<boolean>;
+  askConfirm: (title: string, message?: string) => Promise<boolean>;
   /** The current dialog, if any. The provider renders the box. */
   state: DialogState | null;
   close: (v: string | null) => void;
@@ -46,11 +47,12 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   );
 
   const askConfirm = useCallback(
-    (title: string) =>
+    (title: string, message?: string) =>
       new Promise<boolean>((resolve) =>
         setState({
           kind: "confirm",
           title,
+          message,
           initial: "",
           resolve: (v) => resolve(v !== null),
         })

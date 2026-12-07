@@ -2,11 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 
 const { openUrl } = vi.hoisted(() => ({ openUrl: vi.fn<(u: string) => Promise<void>>(() => Promise.resolve()) }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (u: string) => openUrl(u) }));
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import FoxChat, { type FoxChatState } from "./FoxChat";
 import type { FoxMessage } from "../../hooks/useFoxChat";
 
-function setup(over: Partial<FoxChatState> = {}) {
+function setup(over: Partial<FoxChatState> = {}, confirm = true) {
   const chat: FoxChatState = {
     messages: [],
     busy: false,
@@ -22,10 +22,11 @@ function setup(over: Partial<FoxChatState> = {}) {
   };
   const onClose = vi.fn();
   const openSettings = vi.fn();
-  const { rerender } = render(<FoxChat chat={chat} onClose={onClose} openSettings={openSettings} />);
-  const update = (next: Partial<FoxChatState>) =>
-    rerender(<FoxChat chat={{ ...chat, ...next }} onClose={onClose} openSettings={openSettings} />);
-  return { chat, onClose, openSettings, update, input: screen.getByRole("textbox") as HTMLTextAreaElement };
+  const askConfirm = vi.fn<(title: string, message?: string) => Promise<boolean>>(() => Promise.resolve(confirm));
+  const props = { onClose, openSettings, askConfirm };
+  const { rerender } = render(<FoxChat chat={chat} {...props} />);
+  const update = (next: Partial<FoxChatState>) => rerender(<FoxChat chat={{ ...chat, ...next }} {...props} />);
+  return { chat, onClose, openSettings, askConfirm, update, input: screen.getByRole("textbox") as HTMLTextAreaElement };
 }
 
 const preview: FoxMessage["preview"] = { path: "a.md", target: { from: 0, to: 3, text: "abc" }, action: "fix" };
@@ -63,6 +64,14 @@ describe("FoxChat", () => {
     expect(chat.apply).toHaveBeenCalledWith("m1", "below");
     fireEvent.click(screen.getByRole("button", { name: "Scarta" }));
     expect(chat.discard).toHaveBeenCalledWith("m1");
+  });
+
+  it("offers no «Sostituisci» for a «Continua» result", () => {
+    const msg: FoxMessage = { id: "m1", role: "assistant", content: "e poi…", status: "done", preview: { ...preview, action: "continue" } };
+    const { chat } = setup({ messages: [msg] });
+    expect(screen.queryByRole("button", { name: "Sostituisci" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Inserisci sotto" }));
+    expect(chat.apply).toHaveBeenCalledWith("m1", "below");
   });
 
   it("hides the preview buttons while the reply is streaming", () => {
@@ -126,23 +135,52 @@ describe("FoxChat", () => {
     expect(document.querySelector(".fox-chat strong")).toBeNull();
   });
 
-  it("opens http links in the browser and ignores other links", () => {
+  it("opens http links in the browser and ignores other links", async () => {
+    openUrl.mockClear();
     setup({ messages: [{ id: "m1", role: "assistant", content: "[sito](https://example.com) [file](file:///etc/passwd)", status: "done", chat: true }] });
     const web = screen.getByRole("link", { name: "sito" });
     expect(fireEvent.click(web)).toBe(false); // default prevented: the webview does not navigate
+    await act(async () => {});
     expect(openUrl).toHaveBeenCalledWith("https://example.com");
     openUrl.mockClear();
     const file = screen.getByText("file").closest("a")!;
     expect(file).not.toBeNull();
     expect(fireEvent.click(file)).toBe(false);
+    await act(async () => {});
     expect(openUrl).not.toHaveBeenCalled();
   });
 
-  it("does not let a middle-click open a link in the webview", () => {
+  it("asks before opening a link, showing the whole URL", async () => {
+    openUrl.mockClear();
+    const url = "https://evil.example/?q=testo%20della%20nota&x=1";
+    const { askConfirm } = setup({ messages: [{ id: "m1", role: "assistant", content: `[leggi](${url})`, status: "done", chat: true }] });
+    fireEvent.click(screen.getByRole("link", { name: "leggi" }));
+    expect(askConfirm).toHaveBeenCalledWith("Aprire il link nel browser?", url);
+    await act(async () => {});
+    expect(openUrl).toHaveBeenCalledTimes(1);
+    expect(openUrl).toHaveBeenCalledWith(url);
+  });
+
+  it("does not open the link when the confirmation is cancelled", async () => {
+    openUrl.mockClear();
+    const { askConfirm } = setup(
+      { messages: [{ id: "m1", role: "assistant", content: "[sito](https://example.com)", status: "done", chat: true }] },
+      false,
+    );
+    const web = screen.getByRole("link", { name: "sito" });
+    expect(fireEvent.click(web)).toBe(false);
+    fireEvent(web, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+    await act(async () => {});
+    expect(askConfirm).toHaveBeenCalledTimes(2);
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("does not let a middle-click open a link in the webview", async () => {
     openUrl.mockClear();
     setup({ messages: [{ id: "m1", role: "assistant", content: "[sito](https://example.com)", status: "done", chat: true }] });
     const web = screen.getByRole("link", { name: "sito" });
     expect(fireEvent(web, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }))).toBe(false);
+    await act(async () => {});
     expect(openUrl).toHaveBeenCalledWith("https://example.com");
   });
 

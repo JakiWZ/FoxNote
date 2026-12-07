@@ -7,12 +7,14 @@ import { resolveEmbed } from "../../lib/embeds";
 export function InputDialog({
   kind,
   title,
+  message,
   initial,
   onCancel,
   onConfirm,
 }: {
   kind: "input" | "confirm";
   title: string;
+  message?: string;
   initial: string;
   onCancel: () => void;
   onConfirm: (v: string) => void;
@@ -36,6 +38,7 @@ export function InputDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <h2 style={{ fontSize: 15 }}>{title}</h2>
+        {message && <p style={{ fontSize: 13, overflowWrap: "anywhere", userSelect: "text" }}>{message}</p>}
         {kind === "input" && (
           <input
             ref={inputRef}

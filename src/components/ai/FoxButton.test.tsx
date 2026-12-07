@@ -27,6 +27,7 @@ function Harness({ busy = false, showFox = true, initial = false, focusFallback 
       openSettings={() => {}}
       showFox={showFox}
       focusFallback={focusFallback}
+      askConfirm={() => Promise.resolve(false)}
     />
   );
 }

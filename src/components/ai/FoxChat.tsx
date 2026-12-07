@@ -11,6 +11,7 @@ interface Props {
   chat: FoxChatState;
   onClose: () => void;
   openSettings: () => void;
+  askConfirm: (title: string, message?: string) => Promise<boolean>;
 }
 
 const BLOCKED_TEXT = {
@@ -19,7 +20,7 @@ const BLOCKED_TEXT = {
 };
 
 /** The floating fox chat window. */
-export default function FoxChat({ chat, onClose, openSettings }: Props) {
+export default function FoxChat({ chat, onClose, openSettings, askConfirm }: Props) {
   const { messages, busy, blocked, send, runAction, stop, clear, apply, discard, recheck } = chat;
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -35,12 +36,16 @@ export default function FoxChat({ chat, onClose, openSettings }: Props) {
   }, [messages]);
 
   // Never let a reply navigate the webview: http(s) opens in the browser, the rest is ignored.
+  // Ask first: a prompt-injected note can make the model put the note's text into a URL.
   const openLink = (e: React.MouseEvent) => {
     const link = (e.target as HTMLElement).closest("a");
     if (!link) return;
     e.preventDefault();
     const href = link.getAttribute("href") ?? "";
-    if (/^https?:\/\//i.test(href)) void openUrl(href).catch(() => {});
+    if (!/^https?:\/\//i.test(href)) return;
+    void askConfirm("Aprire il link nel browser?", href)
+      .then((ok) => (ok ? openUrl(href) : undefined))
+      .catch(() => {});
   };
 
   const submit = () => {
@@ -91,7 +96,8 @@ export default function FoxChat({ chat, onClose, openSettings }: Props) {
             {m.status === "stopped" && <div className="fox-msg-note">Interrotto</div>}
             {m.preview && m.status === "done" && (
               <div className="fox-msg-actions">
-                <button onClick={() => apply(m.id, "replace")}>Sostituisci</button>
+                {/* «Continua» returns only the continuation: replacing would delete the selection. */}
+                {m.preview.action !== "continue" && <button onClick={() => apply(m.id, "replace")}>Sostituisci</button>}
                 <button onClick={() => apply(m.id, "below")}>Inserisci sotto</button>
                 <button onClick={() => discard(m.id)}>Scarta</button>
               </div>

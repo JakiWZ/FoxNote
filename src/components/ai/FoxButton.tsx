@@ -11,10 +11,11 @@ interface Props {
   showFox: boolean;
   // Where focus goes on close when there is no circle to return to.
   focusFallback: () => void;
+  askConfirm: (title: string, message?: string) => Promise<boolean>;
 }
 
 /** The fox circle in the left bar and the chat anchored above it. */
-export default function FoxButton({ chat, open, setOpen, openSettings, showFox, focusFallback }: Props) {
+export default function FoxButton({ chat, open, setOpen, openSettings, showFox, focusFallback, askConfirm }: Props) {
   const circleRef = useRef<HTMLButtonElement>(null);
   const showCircle = showFox && hasLocalAi();
   return (
@@ -36,6 +37,7 @@ export default function FoxButton({ chat, open, setOpen, openSettings, showFox, 
         <FoxChat
           chat={chat}
           openSettings={openSettings}
+          askConfirm={askConfirm}
           onClose={() => {
             setOpen(false);
             if (circleRef.current) circleRef.current.focus();
