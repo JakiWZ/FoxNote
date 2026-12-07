@@ -33,9 +33,12 @@ describe("AppModals — overlay caricati su richiesta", () => {
     expect(await screen.findByText(/Continua bloccato/i)).toBeTruthy();
   });
 
-  it("covers the app with an overlay while the unlock chunk loads", () => {
+  it("covers the app, with focus on the cover, while the unlock chunk loads", () => {
     const { container } = render(<AppModals {...base} needsUnlock />);
-    expect(container.querySelector(".modal-overlay")).not.toBeNull();
+    const cover = container.querySelector("[data-cover]");
+    expect(cover).not.toBeNull();
+    expect(document.activeElement).toBe(cover);
+    expect(container.querySelector(".settings-modal")).toBeNull();
   });
 
   it("does not show the unlock panel without a vault", () => {
@@ -67,5 +70,54 @@ describe("AppModals — overlay caricati su richiesta", () => {
   it("renders nothing for overlays that are closed", () => {
     const { container } = render(<AppModals {...base} />);
     expect(container.innerHTML).toBe("");
+  });
+});
+
+// Failure path: the chunk import is mocked to reject, then the module is
+// re-imported so AppModals sees the mock.
+describe("AppModals — caricamento fallito", () => {
+  const withImport = async (path: string, impl: () => unknown) => {
+    vi.resetModules();
+    vi.doMock(path, impl as () => object);
+    return (await import("./AppModals")).default;
+  };
+  const fail = () => Promise.reject(new Error("chunk"));
+
+  it("keeps the cover and offers only «Continua bloccato» when the unlock chunk fails", async () => {
+    const Modals = await withImport("../crypto/UnlockPanel", fail);
+    const onSkipUnlock = vi.fn();
+    const { container } = render(<Modals {...base} needsUnlock onSkipUnlock={onSkipUnlock} />);
+    expect(await screen.findByText("Impossibile caricare il pannello.")).toBeTruthy();
+    expect(container.querySelector("[data-cover]")).not.toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    screen.getByRole("button", { name: "Continua bloccato" }).click();
+    expect(onSkipUnlock).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["Settings", "./SettingsModal", "onSettingsClose", "showSettings"],
+    ["Trash", "./TrashModal", "onTrashClose", "showTrash"],
+  ])("%s: shows the Italian message and closes when the chunk fails", async (_n, path, closeProp, showProp) => {
+    const Modals = await withImport(path, fail);
+    const onClose = vi.fn();
+    render(<Modals {...base} {...{ [showProp]: true, [closeProp]: onClose }} />);
+    expect(await screen.findByText("Impossibile caricare il pannello.")).toBeTruthy();
+    expect(document.querySelector("[data-cover]")).toBeNull();
+    screen.getByText("Impossibile caricare il pannello.").click();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("retries the import when the overlay is opened again", async () => {
+    let calls = 0;
+    const Modals = await withImport("./SettingsModal", () =>
+      ++calls === 1
+        ? Promise.reject(new Error("chunk"))
+        : { default: () => <h2>Pannello impostazioni</h2> },
+    );
+    const { rerender } = render(<Modals {...base} showSettings />);
+    await screen.findByText("Impossibile caricare il pannello.");
+    rerender(<Modals {...base} showSettings={false} />);
+    rerender(<Modals {...base} showSettings />);
+    expect(await screen.findByText("Pannello impostazioni")).toBeTruthy();
   });
 });
