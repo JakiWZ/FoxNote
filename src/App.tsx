@@ -46,6 +46,7 @@ import { useFileOps } from "./hooks/useFileOps";
 import { useMenuActions } from "./hooks/useMenuActions";
 import { useVaultTabs } from "./hooks/useVaultTabs";
 import { useFoxChat } from "./hooks/useFoxChat";
+import { hasLocalAi } from "./lib/platform";
 import type { AiAction } from "./lib/aiPrompts";
 import "./styles.css";
 
@@ -748,6 +749,7 @@ export default function App() {
         refreshTree,
         notify,
         setGitRefresh,
+        localAi: hasLocalAi(),
         openFox,
         runAiAction,
       }),
@@ -888,7 +890,11 @@ export default function App() {
         settings={settings}
         vault={vault}
         onSettingsSave={(s) => setSettings(s)}
-        onSettingsClose={() => setShowSettings(false)}
+        onSettingsClose={() => {
+          setShowSettings(false);
+          // A model may have been downloaded meanwhile: clear the «no-model» banner.
+          fox.recheck();
+        }}
         onCryptoChanged={() => { setNeedsUnlock(false); void refreshTree(vault); }}
         menu={menu}
         starred={starred}

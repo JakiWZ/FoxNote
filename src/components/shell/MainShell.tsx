@@ -190,7 +190,8 @@ export default function MainShell(props: MainShellProps) {
                 open={foxOpen}
                 setOpen={setFoxOpen}
                 openSettings={() => setShowSettings(true)}
-                showCircle={settings.aiShowFox}
+                showFox={settings.aiShowFox}
+                focusFallback={() => editorRef.current?.focus()}
               />
               <button
                 className="home-btn"

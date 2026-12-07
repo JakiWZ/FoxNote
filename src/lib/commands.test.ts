@@ -26,7 +26,7 @@ describe("dashboard command", () => {
 describe("fox AI commands", () => {
   it("opens the chat", () => {
     const openFox = vi.fn();
-    const cmd = commands({ openFox }).find((c) => c.label === "IA: Apri chat");
+    const cmd = commands({ openFox, localAi: true }).find((c) => c.label === "IA: Apri chat");
     cmd!.run();
     expect(openFox).toHaveBeenCalledTimes(1);
   });
@@ -38,7 +38,11 @@ describe("fox AI commands", () => {
     ["IA: Continua", "continue"],
   ])("%s runs the %s action", (label, action) => {
     const runAiAction = vi.fn();
-    commands({ runAiAction }).find((c) => c.label === label)!.run();
+    commands({ runAiAction, localAi: true }).find((c) => c.label === label)!.run();
     expect(runAiAction).toHaveBeenCalledWith(action);
   });
+});
+
+it("has no IA commands without local AI", () => {
+  expect(commands({ localAi: false }).filter((c) => c.label.startsWith("IA:"))).toEqual([]);
 });

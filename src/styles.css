@@ -1712,6 +1712,7 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
 .fox-chat {
   position: absolute; left: 6px; bottom: calc(100% + 10px); z-index: 2400;
   width: 340px; max-width: calc(100vw - 24px); height: min(480px, 70vh);
+  max-height: calc(100vh - 120px);
   display: flex; flex-direction: column;
   background: var(--bg-alt); border: 1px solid var(--border); border-radius: 10px;
   box-shadow: 0 12px 36px rgba(0,0,0,0.45);

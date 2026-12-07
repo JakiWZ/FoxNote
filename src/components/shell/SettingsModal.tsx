@@ -17,6 +17,7 @@ import appIcon from "../../../assets/logo/foxnote-icon.svg";
 import AiModelPicker from "./AiModelPicker";
 import CryptoSettings from "../crypto/CryptoSettings";
 import { APP_VERSION, fetchAppVersion } from "../../lib/version";
+import { hasLocalAi } from "../../lib/platform";
 
 interface Props {
   settings: Settings;
@@ -45,8 +46,6 @@ type Category =
   | "scorciatoie"
   | "info";
 
-// The engine sidecar ships for macOS only. Read at call time so tests can mock it.
-const hasLocalAi = () => /Mac/.test(navigator.platform);
 
 const CATEGORIES: { id: Category; label: string; icon: IconName }[] = [
   { id: "generale", label: "Generale", icon: "folder" },

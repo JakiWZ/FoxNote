@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import Icon from "../shell/Icon";
+import { hasLocalAi } from "../../lib/platform";
 import FoxChat, { type FoxChatState } from "./FoxChat";
 
 interface Props {
@@ -7,12 +8,15 @@ interface Props {
   open: boolean;
   setOpen: (open: boolean) => void;
   openSettings: () => void;
-  showCircle: boolean;
+  showFox: boolean;
+  // Where focus goes on close when there is no circle to return to.
+  focusFallback: () => void;
 }
 
 /** The fox circle in the left bar and the chat anchored above it. */
-export default function FoxButton({ chat, open, setOpen, openSettings, showCircle }: Props) {
+export default function FoxButton({ chat, open, setOpen, openSettings, showFox, focusFallback }: Props) {
   const circleRef = useRef<HTMLButtonElement>(null);
+  const showCircle = showFox && hasLocalAi();
   return (
     <div className="fox-anchor">
       {showCircle && (
@@ -34,7 +38,8 @@ export default function FoxButton({ chat, open, setOpen, openSettings, showCircl
           openSettings={openSettings}
           onClose={() => {
             setOpen(false);
-            circleRef.current?.focus();
+            if (circleRef.current) circleRef.current.focus();
+            else focusFallback();
           }}
         />
       )}

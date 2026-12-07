@@ -19,8 +19,10 @@ function setup(over: Partial<FoxChatState> = {}) {
   };
   const onClose = vi.fn();
   const openSettings = vi.fn();
-  render(<FoxChat chat={chat} onClose={onClose} openSettings={openSettings} />);
-  return { chat, onClose, openSettings, input: screen.getByRole("textbox") as HTMLTextAreaElement };
+  const { rerender } = render(<FoxChat chat={chat} onClose={onClose} openSettings={openSettings} />);
+  const update = (next: Partial<FoxChatState>) =>
+    rerender(<FoxChat chat={{ ...chat, ...next }} onClose={onClose} openSettings={openSettings} />);
+  return { chat, onClose, openSettings, update, input: screen.getByRole("textbox") as HTMLTextAreaElement };
 }
 
 const preview: FoxMessage["preview"] = { path: "a.md", target: { from: 0, to: 3, text: "abc" }, action: "fix" };
@@ -119,6 +121,18 @@ describe("FoxChat", () => {
   it("rechecks the model when opened", () => {
     const { chat } = setup();
     expect(chat.recheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not steal focus back when recheck changes", () => {
+    const { update, input } = setup();
+    const outside = document.body.appendChild(document.createElement("button"));
+    outside.focus();
+    const recheck = vi.fn();
+    update({ recheck });
+    expect(recheck).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(outside);
+    expect(document.activeElement).not.toBe(input);
+    outside.remove();
   });
 
   it("escape_closes", () => {

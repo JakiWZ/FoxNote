@@ -23,10 +23,9 @@ export default function FoxChat({ chat, onClose, openSettings }: Props) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    inputRef.current?.focus();
-    recheck();
-  }, [recheck]);
+  useEffect(() => inputRef.current?.focus(), []);
+  // Own effect: recheck changes when IA is toggled in Settings, and must not refocus the chat then.
+  useEffect(() => recheck(), [recheck]);
 
   useEffect(() => {
     const list = listRef.current;
