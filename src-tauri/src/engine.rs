@@ -25,6 +25,7 @@ struct Running {
     key: String,
     key_file: PathBuf,
     model: String,
+    idle_secs: u64,
 }
 
 #[derive(Default)]
@@ -289,7 +290,7 @@ impl Engine {
         // Held until the server is ready, so concurrent callers never start two.
         let mut guard = lock_or_recover(&self.inner);
         if let Some(r) = guard.as_mut() {
-            if r.model == model_id && alive(&mut r.child) {
+            if r.model == model_id && r.idle_secs == idle_secs && alive(&mut r.child) {
                 return Ok((r.port, r.key.clone()));
             }
         }
@@ -338,6 +339,7 @@ impl Engine {
                     key: key.clone(),
                     key_file,
                     model: model_id.to_string(),
+                    idle_secs,
                 });
                 return Ok((port, key));
             }
@@ -367,7 +369,8 @@ impl Engine {
     }
 }
 
-#[cfg(test)]
+// The helpers shell out to kill, sleep, cat, ps and symlinks, so Windows skips them.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::io::{Read, Write};
@@ -468,6 +471,24 @@ mod tests {
         let second = engine.ensure(fake(&n), "a", Path::new("/a"), 300).unwrap();
         assert_eq!(first, second);
         assert_eq!(n.load(Ordering::SeqCst), 1);
+        engine.stop();
+    }
+
+    #[test]
+    fn ensure_restarts_when_idle_time_changes() {
+        let _serial = serial();
+        let (engine, n) = (Engine::default(), AtomicUsize::new(0));
+        engine.ensure(fake(&n), "a", Path::new("/a"), 300).unwrap();
+        engine.ensure(fake(&n), "a", Path::new("/a"), 300).unwrap();
+        assert_eq!(n.load(Ordering::SeqCst), 1);
+        let seen = std::cell::RefCell::new(Vec::new());
+        let spawn = |a: &[String]| {
+            seen.borrow_mut().push(a.join(" "));
+            fake(&n)(a)
+        };
+        engine.ensure(spawn, "a", Path::new("/a"), 60).unwrap();
+        assert_eq!(n.load(Ordering::SeqCst), 2);
+        assert!(seen.borrow()[0].contains("--sleep-idle-seconds 60"));
         engine.stop();
     }
 
