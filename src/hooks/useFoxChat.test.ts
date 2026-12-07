@@ -19,6 +19,7 @@ vi.mock("../lib/api", () => ({
 
 import { useFoxChat } from "./useFoxChat";
 import { DEFAULT_SETTINGS } from "../lib/settings";
+import { NOTE_CHAR_LIMIT } from "../lib/aiPrompts";
 import type { AiTarget } from "../components/editor/aiApply";
 
 const on = { ...DEFAULT_SETTINGS, aiEnabled: true, aiIdleMinutes: 7 };
@@ -147,6 +148,28 @@ describe("useFoxChat", () => {
     expect(r().busy).toBe(false);
   });
 
+  it("refuses a selection too long to send whole", async () => {
+    const big = { from: 0, to: NOTE_CHAR_LIMIT + 1, text: "a".repeat(NOTE_CHAR_LIMIT + 1) };
+    const { r } = setup({ getTarget: vi.fn(() => big) });
+    await act(async () => r().runAction("fix"));
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(last(r)).toMatchObject({
+      role: "assistant",
+      content: "Selezione troppo lunga: selezionane una parte.",
+      status: "done",
+    });
+    expect(last(r).preview).toBeUndefined();
+    expect(r().busy).toBe(false);
+  });
+
+  it("accepts a selection exactly at the limit", async () => {
+    const s = pending();
+    const edge = { from: 0, to: NOTE_CHAR_LIMIT, text: "a".repeat(NOTE_CHAR_LIMIT) };
+    const { r } = setup({ getTarget: vi.fn(() => edge) });
+    await act(async () => r().runAction("fix"));
+    expect(s.args().messages.at(-1)).toEqual({ role: "user", content: edge.text });
+  });
+
   it("action_result_carries_preview", async () => {
     const s = pending();
     const { r } = setup();
@@ -222,6 +245,17 @@ describe("useFoxChat", () => {
     await s.finish("Testo.");
     act(() => r().apply(last(r).id, "replace"));
     expect(deps.notify).toHaveBeenCalledWith("La nota è cambiata: rilancia il comando.");
+    expect(last(r).preview).toBeDefined();
+  });
+
+  it("asks to go back to the editor when none is open", async () => {
+    const s = pending();
+    const { r, deps } = setup({ applyAi: vi.fn(() => null) });
+    await act(async () => r().runAction("fix"));
+    await s.finish("Testo.");
+    act(() => r().apply(last(r).id, "replace"));
+    expect(deps.notify).toHaveBeenCalledWith("Torna all'editor per applicare il risultato.");
+    expect(deps.notify).toHaveBeenCalledTimes(1);
     expect(last(r).preview).toBeDefined();
   });
 

@@ -201,7 +201,7 @@ export default function App() {
       [activeTab]
     ),
     getTarget: useCallback(() => editorRef.current?.getAiTarget() ?? null, []),
-    applyAi: useCallback((t, result, mode) => editorRef.current?.applyAi(t, result, mode) ?? false, []),
+    applyAi: useCallback((t, result, mode) => editorRef.current?.applyAi(t, result, mode) ?? null, []),
     notify,
   });
   const openFox = useCallback(() => setFoxOpen(true), []);

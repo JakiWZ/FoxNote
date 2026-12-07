@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { streamChat } from "../lib/ai";
 import { aiCancel, aiModels, type ChatMessage } from "../lib/api";
-import { ACTION_LABELS, noteMessages, selectionMessages, type AiAction } from "../lib/aiPrompts";
+import { ACTION_LABELS, NOTE_CHAR_LIMIT, noteMessages, selectionMessages, type AiAction } from "../lib/aiPrompts";
 import type { Settings } from "../lib/settings";
 import type { AiApplyMode, AiTarget } from "../components/editor/aiApply";
 
@@ -19,7 +19,8 @@ interface Deps {
   settings: Settings;
   getNote: () => { path: string; name: string; text: string } | null;
   getTarget: () => AiTarget | null;
-  applyAi: (t: AiTarget, result: string, mode: AiApplyMode) => boolean;
+  // null: no editor is mounted (preview, Kanban…); false: the editor refused the change.
+  applyAi: (t: AiTarget, result: string, mode: AiApplyMode) => boolean | null;
   notify: (msg: string) => void;
 }
 
@@ -159,14 +160,14 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
   const runAction = useCallback(
     (action: AiAction) => {
       void start(() => {
-        const target = getTarget();
-        if (!target) {
-          update((ms) => [
-            ...ms,
-            { id: crypto.randomUUID(), role: "assistant", content: "Seleziona del testo nella nota.", status: "done" },
-          ]);
+        const notice = (content: string) => {
+          update((ms) => [...ms, { id: crypto.randomUUID(), role: "assistant", content, status: "done" }]);
           return null;
-        }
+        };
+        const target = getTarget();
+        if (!target) return notice("Seleziona del testo nella nota.");
+        // A longer selection would be clipped for the model, and «Sostituisci» would then drop its tail.
+        if (target.text.length > NOTE_CHAR_LIMIT) return notice("Selezione troppo lunga: selezionane una parte.");
         return {
           prompt: selectionMessages(action, target.text),
           user: ACTION_LABELS[action],
@@ -185,8 +186,9 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
         notify("Apri la nota originale per applicare il risultato.");
         return;
       }
-      if (!applyAi(msg.preview.target, msg.content, mode)) {
-        notify("La nota è cambiata: rilancia il comando.");
+      const applied = applyAi(msg.preview.target, msg.content, mode);
+      if (!applied) {
+        notify(applied === null ? "Torna all'editor per applicare il risultato." : "La nota è cambiata: rilancia il comando.");
         return;
       }
       patch(messageId, { preview: undefined });
