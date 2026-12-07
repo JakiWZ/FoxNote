@@ -39,6 +39,8 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
   const messagesRef = useRef(messages);
   const busyRef = useRef(false);
   const current = useRef<{ id: string; messageId: string } | null>(null);
+  // Messages from send(): only these go back to the model as history.
+  const chatIds = useRef(new Set<string>());
   const { aiEnabled, aiIdleMinutes } = settings;
 
   const update = useCallback((fn: (m: FoxMessage[]) => FoxMessage[]) => {
@@ -49,6 +51,10 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
     (id: string, p: Partial<FoxMessage>) => update((ms) => ms.map((m) => (m.id === id ? { ...m, ...p } : m))),
     [update],
   );
+
+  const recheck = useCallback(() => {
+    if (aiEnabled) void hasModel().then(setModelReady);
+  }, [aiEnabled]);
 
   useEffect(() => {
     if (!aiEnabled) return;
@@ -71,38 +77,42 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
 
   useEffect(() => () => {
     if (current.current) aiCancel(current.current.id).catch(() => {});
+    current.current = null;
   }, []);
 
   // Runs one request; `build` is called only once the engine is known to be usable.
   const start = useCallback(
-    async (build: () => { prompt: ChatMessage[]; user: string; preview?: FoxMessage["preview"] } | null) => {
+    async (
+      build: () => { prompt: ChatMessage[]; user: string; preview?: FoxMessage["preview"]; chat?: boolean } | null,
+    ) => {
       if (busyRef.current || !aiEnabled) return;
+      const id = crypto.randomUUID();
+      const messageId = crypto.randomUUID();
+      // Claimed before the model check, so stop/clear/unmount during it call the request off.
+      current.current = { id, messageId };
       busyRef.current = true;
       setBusy(true);
+      const mine = () => current.current?.id === id;
+      const release = () => {
+        current.current = null;
+        busyRef.current = false;
+        setBusy(false);
+      };
       if (modelReady !== true) {
         const ok = await hasModel();
         setModelReady(ok);
-        if (!ok) {
-          busyRef.current = false;
-          setBusy(false);
-          return;
-        }
+        if (!mine()) return;
+        if (!ok) return release();
       }
       const req = build();
-      if (!req) {
-        busyRef.current = false;
-        setBusy(false);
-        return;
-      }
-      const id = crypto.randomUUID();
-      const messageId = crypto.randomUUID();
-      current.current = { id, messageId };
+      if (!req) return release();
+      const userId = crypto.randomUUID();
+      if (req.chat) chatIds.current.add(userId).add(messageId);
       update((ms) => [
         ...ms,
-        { id: crypto.randomUUID(), role: "user", content: req.user, status: "done" },
+        { id: userId, role: "user", content: req.user, status: "done" },
         { id: messageId, role: "assistant", content: "", status: "streaming", preview: req.preview },
       ]);
-      const mine = () => current.current?.id === id;
       const append = (text: string) =>
         update((ms) => ms.map((m) => (m.id === messageId ? { ...m, content: m.content + text } : m)));
       let done: Partial<FoxMessage>;
@@ -119,9 +129,7 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
         done = { status: "error", content: e instanceof Error ? e.message : String(e), preview: undefined };
       }
       if (!mine()) return;
-      current.current = null;
-      busyRef.current = false;
-      setBusy(false);
+      release();
       patch(messageId, done);
     },
     [aiEnabled, aiIdleMinutes, modelReady, update, patch],
@@ -132,10 +140,15 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
       const question = q.trim();
       if (!question) return;
       void start(() => {
-        const history = messagesRef.current
-          .filter((m) => m.status === "done")
-          .map(({ role, content }) => ({ role, content }));
-        return { prompt: noteMessages(getNote(), history, question), user: question };
+        // Complete question/answer pairs only, so the roles alternate.
+        const ms = messagesRef.current;
+        const history = ms.flatMap((m, i) => {
+          const reply = ms[i + 1];
+          return chatIds.current.has(m.id) && m.role === "user" && reply?.status === "done" && chatIds.current.has(reply.id)
+            ? [m, reply].map(({ role, content }) => ({ role, content }))
+            : [];
+        });
+        return { prompt: noteMessages(getNote(), history, question), user: question, chat: true };
       });
     },
     [start, getNote],
@@ -183,9 +196,10 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
 
   const clear = useCallback(() => {
     stop();
+    chatIds.current.clear();
     update(() => []);
   }, [stop, update]);
 
   const blocked = !aiEnabled ? "disabled" : modelReady === false ? "no-model" : null;
-  return { messages, busy, blocked, send, runAction, stop, clear, apply, discard } as const;
+  return { messages, busy, blocked, send, runAction, stop, clear, apply, discard, recheck } as const;
 }

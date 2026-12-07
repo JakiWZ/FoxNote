@@ -294,5 +294,74 @@ describe("useFoxChat", () => {
     hook.unmount();
     expect(aiCancel).toHaveBeenCalledWith(s.args().id);
   });
-});
 
+  it("keeps action turns and notices out of the chat history", async () => {
+    const getTarget = vi.fn(() => target as AiTarget | null);
+    const s1 = pending();
+    const { r } = setup({ getTarget });
+    await act(async () => r().runAction("fix"));
+    await s1.finish("RISULTATO");
+    getTarget.mockReturnValue(null);
+    await act(async () => r().runAction("fix"));
+    const s2 = pending();
+    await act(async () => r().send("domanda"));
+    const sent = JSON.stringify(s2.args().messages);
+    expect(sent).not.toContain("Correggi");
+    expect(sent).not.toContain("RISULTATO");
+    expect(sent).not.toContain("Seleziona del testo");
+    expect(s2.args().messages.slice(1)).toEqual([{ role: "user", content: "domanda" }]);
+  });
+
+  it("drops a question whose reply was stopped or failed", async () => {
+    const s1 = pending();
+    const { r } = setup();
+    await act(async () => r().send("fermata"));
+    s1.chunk("mez");
+    act(() => r().stop());
+    const s2 = pending();
+    await act(async () => r().send("fallita"));
+    await s2.fail(new Error("errore"));
+    const s3 = pending();
+    await act(async () => r().send("ultima"));
+    expect(s3.args().messages.slice(1)).toEqual([{ role: "user", content: "ultima" }]);
+  });
+
+  it("clear during the model check makes no request", async () => {
+    let answer!: (m: unknown) => void;
+    aiModels.mockReturnValue(new Promise((res) => (answer = res)));
+    const { r } = setup();
+    act(() => r().send("ciao"));
+    expect(r().busy).toBe(true);
+    act(() => r().clear());
+    await act(async () => answer([{ id: "fast", size: 1, downloaded: true }]));
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(r().messages).toEqual([]);
+    expect(r().busy).toBe(false);
+  });
+
+  it("a stopped reply's late events do not touch the next one", async () => {
+    const s1 = pending();
+    const { r } = setup();
+    await act(async () => r().send("uno"));
+    act(() => r().stop());
+    const s2 = pending();
+    await act(async () => r().send("due"));
+    s1.chunk("vecchio");
+    await s1.finish("vecchio");
+    expect(last(r)).toMatchObject({ content: "", status: "streaming" });
+    expect(r().busy).toBe(true);
+    s2.chunk("nuovo");
+    await s2.finish("nuovo");
+    expect(last(r)).toMatchObject({ content: "nuovo", status: "done" });
+  });
+
+  it("recheck unblocks once the model is downloaded", async () => {
+    aiModels.mockResolvedValue([{ id: "fast", size: 1, downloaded: false }]);
+    const { r } = setup();
+    await waitFor(() => expect(r().blocked).toBe("no-model"));
+    aiModels.mockResolvedValue([{ id: "fast", size: 1, downloaded: true }]);
+    await act(async () => r().recheck());
+    expect(r().blocked).toBeNull();
+    expect(streamChat).not.toHaveBeenCalled();
+  });
+});
