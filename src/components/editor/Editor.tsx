@@ -11,6 +11,7 @@ import { livePreview } from "./livePreview";
 import { wikilinkField } from "./wikilinkDecorations";
 import { wikilinkComplete } from "./wikilinkComplete";
 import { slashComplete, slashAddToOptions } from "./slashComplete";
+import { selectionTarget, applyAiResult, type AiTarget, type AiApplyMode } from "./aiApply";
 import { savePastedImage } from "../../lib/api";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
@@ -41,6 +42,8 @@ export interface EditorHandle {
   wrapSelection: (before: string, after?: string) => void;
   toggleLinePrefix: (prefix: string) => void;
   insertBlock: (text: string) => void;
+  getAiTarget: () => AiTarget | null;
+  applyAi: (target: AiTarget, result: string, mode: AiApplyMode) => boolean;
   undo: () => void;
   redo: () => void;
   focus: () => void;
@@ -161,6 +164,15 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
     },
     insertBlock: (text) => {
       if (viewRef.current) insertBlock(viewRef.current, text);
+    },
+    getAiTarget: () => (viewRef.current ? selectionTarget(viewRef.current.state) : null),
+    applyAi: (target, result, mode) => {
+      const view = viewRef.current;
+      const spec = view && applyAiResult(view.state, target, result, mode);
+      if (!view || !spec) return false;
+      view.dispatch(spec);
+      view.focus();
+      return true;
     },
     undo: () => {
       if (viewRef.current) undo(viewRef.current);
