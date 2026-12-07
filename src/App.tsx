@@ -205,12 +205,12 @@ export default function App() {
   // ---- Local AI: free the model's memory when FoxNote is not in use ----
   useAiUnload(settings, fox.busy);
   const closeFox = useCallback(() => setFoxOpen(false), []);
+  const closeSettingsModal = useCallback(() => setShowSettings(false), []);
   const { closeSettings } = useFoxShell({
     recheck: fox.recheck,
     open: foxOpen,
-    modalOpen: palette || showSettings || showTrash || showHelp || templatePicker || embedDialog || !!dialog,
     onCloseChat: closeFox,
-    onCloseSettings: () => setShowSettings(false),
+    onCloseSettings: closeSettingsModal,
   });
   const openFox = useCallback(() => setFoxOpen(true), []);
   const { runAction: foxRunAction } = fox;
