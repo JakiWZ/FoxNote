@@ -28,7 +28,6 @@ export const ACCENT_PRESETS = [
   "#c9a227",
 ] as const;
 
-
 export interface Settings {
   dailyFolder: string; // relative to vault, "" = root
   templateFolder: string; // relative to vault
