@@ -2,17 +2,56 @@
 // template picker, the trash/settings/unlock/help modals, the file-tree
 // context menu, the toast and the embed / input dialogs. App.tsx renders a
 // single <AppModals {...} /> at the end of its tree.
+import { Component, Suspense, lazy } from "react";
+import type { ReactNode } from "react";
 import type { Command } from "../panels/CommandPalette";
 import CommandPalette from "../panels/CommandPalette";
-import SettingsModal from "./SettingsModal";
-import UnlockPanel from "../crypto/UnlockPanel";
-import TrashModal from "./TrashModal";
 import ContextMenu from "./ContextMenu";
 import { EmbedDialog, InputDialog, ToastBox } from "./Dialogs";
 import type { MenuState } from "../../hooks/useMenuActions";
 import type { Settings } from "../../lib/settings";
 import type { EditorHandle } from "../editor/Editor";
 import { HelpPanel } from "./Welcome";
+
+// Rarely opened overlays: their code is fetched on first use. The palette,
+// menu, dialogs and toast stay eager because they must open instantly.
+const SettingsModal = lazy(() => import("./SettingsModal"));
+const TrashModal = lazy(() => import("./TrashModal"));
+const UnlockPanel = lazy(() => import("../crypto/UnlockPanel"));
+
+// A chunk that fails to load must not take the whole app down.
+class OverlayBoundary extends Component<
+  { onClose: () => void; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (this.state.failed) {
+      return <ToastBox msg="Impossibile caricare il pannello." onClose={this.props.onClose} />;
+    }
+    return this.props.children;
+  }
+}
+
+function Overlay({
+  onClose,
+  covering,
+  children,
+}: {
+  onClose: () => void;
+  // The unlock screen must hide the app even while its chunk is loading.
+  covering?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <OverlayBoundary onClose={onClose}>
+      <Suspense fallback={covering ? <div className="modal-overlay" /> : null}>{children}</Suspense>
+    </OverlayBoundary>
+  );
+}
 
 interface DialogState {
   kind: "input" | "confirm";
@@ -114,24 +153,28 @@ export default function AppModals(props: Props) {
 
       {/* Trash */}
       {showTrash && (
-        <TrashModal
-          vault={vault}
-          onChanged={onTrashChanged}
-          onClose={onTrashClose}
-          confirm={askConfirm}
-          notify={notify}
-        />
+        <Overlay onClose={onTrashClose}>
+          <TrashModal
+            vault={vault}
+            onChanged={onTrashChanged}
+            onClose={onTrashClose}
+            confirm={askConfirm}
+            notify={notify}
+          />
+        </Overlay>
       )}
 
       {/* Settings */}
       {showSettings && (
-        <SettingsModal
-          settings={settings}
-          onSave={onSettingsSave}
-          onClose={onSettingsClose}
-          vault={vault}
-          onCryptoChanged={onCryptoChanged}
-        />
+        <Overlay onClose={onSettingsClose}>
+          <SettingsModal
+            settings={settings}
+            onSave={onSettingsSave}
+            onClose={onSettingsClose}
+            vault={vault}
+            onCryptoChanged={onCryptoChanged}
+          />
+        </Overlay>
       )}
 
       {/* Context menu */}
@@ -147,11 +190,13 @@ export default function AppModals(props: Props) {
 
       {/* Unlock screen for a vault that has encryption turned on */}
       {needsUnlock && vault && (
-        <UnlockPanel
-          vault={vault}
-          onUnlocked={onUnlocked}
-          onSkip={onSkipUnlock}
-        />
+        <Overlay onClose={onSkipUnlock} covering>
+          <UnlockPanel
+            vault={vault}
+            onUnlocked={onUnlocked}
+            onSkip={onSkipUnlock}
+          />
+        </Overlay>
       )}
 
       {/* Help / shortcuts reference */}

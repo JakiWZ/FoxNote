@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "node:url";
 import pkg from "./package.json";
 
 // @ts-expect-error process is a nodejs global
@@ -8,6 +9,12 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig(async () => ({
   plugins: [react()],
+
+  // Mermaid only pulls in elkjs (~1.5 MB) for diagrams that ask for the ELK
+  // layout. FoxNote always renders with dagre, so ELK is replaced by a stub.
+  resolve: {
+    alias: { "elkjs/lib/elk.bundled.js": fileURLToPath(new URL("./src/lib/elkStub.ts", import.meta.url)) },
+  },
 
   // Inject the package version as a build-time constant so the UI can show it
   // synchronously, with no IPC round-trip. In the Tauri runtime we still call
