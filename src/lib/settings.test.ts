@@ -179,3 +179,14 @@ describe("repository folders", () => {
     for (const bad of ["", "0", "-3", "2.5", "3651", "abc", "1e3x", "🦊"]) expect(parseDays(bad)).toBe(30);
   });
 });
+
+describe("loadSettings obsolete keys", () => {
+  it("drops the old aiModel key and does not save it back", () => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ aiModel: "fast", aiChatModel: "light" }));
+    const s = loadSettings();
+    expect("aiModel" in s).toBe(false);
+    expect(s.aiChatModel).toBe("light");
+    saveSettings(s);
+    expect(localStorage.getItem("foxnote.settings")).not.toContain("aiModel");
+  });
+});

@@ -46,6 +46,7 @@ import { useFileOps } from "./hooks/useFileOps";
 import { useMenuActions } from "./hooks/useMenuActions";
 import { useVaultTabs } from "./hooks/useVaultTabs";
 import { useFoxChat } from "./hooks/useFoxChat";
+import { useFoxShell } from "./hooks/useFoxShell";
 import { hasLocalAi } from "./lib/platform";
 import type { AiAction } from "./lib/aiPrompts";
 import "./styles.css";
@@ -203,6 +204,14 @@ export default function App() {
   });
   // ---- Local AI: free the model's memory when FoxNote is not in use ----
   useAiUnload(settings, fox.busy);
+  const closeFox = useCallback(() => setFoxOpen(false), []);
+  const { closeSettings } = useFoxShell({
+    recheck: fox.recheck,
+    open: foxOpen,
+    modalOpen: palette || showSettings || showTrash || showHelp || templatePicker || embedDialog || !!dialog,
+    onCloseChat: closeFox,
+    onCloseSettings: () => setShowSettings(false),
+  });
   const openFox = useCallback(() => setFoxOpen(true), []);
   const { runAction: foxRunAction } = fox;
   const runAiAction = useCallback(
@@ -890,11 +899,7 @@ export default function App() {
         settings={settings}
         vault={vault}
         onSettingsSave={(s) => setSettings(s)}
-        onSettingsClose={() => {
-          setShowSettings(false);
-          // A model may have been downloaded meanwhile: clear the «no-model» banner.
-          fox.recheck();
-        }}
+        onSettingsClose={closeSettings}
         onCryptoChanged={() => { setNeedsUnlock(false); void refreshTree(vault); }}
         menu={menu}
         starred={starred}

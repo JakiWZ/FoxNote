@@ -162,6 +162,7 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
 
   const runAction = useCallback(
     (action: AiAction) => {
+      if (busyRef.current) return notify("La volpe sta già rispondendo.");
       void start(() => {
         const notice = (content: string) => {
           update((ms) => [...ms, { id: crypto.randomUUID(), role: "assistant", content, status: "done" }]);
@@ -178,7 +179,7 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
         };
       });
     },
-    [start, getTarget, getNote, update],
+    [start, getTarget, getNote, update, notify],
   );
 
   const apply = useCallback(

@@ -122,6 +122,22 @@ describe("useFoxChat", () => {
     expect(r().messages).toHaveLength(2);
   });
 
+  it("palette_action_while_busy_tells_the_user", async () => {
+    pending();
+    const { deps, r } = setup();
+    await act(async () => r().send("uno"));
+    act(() => r().runAction("fix"));
+    expect(deps.notify).toHaveBeenCalledWith("La volpe sta già rispondendo.");
+    expect(streamChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("palette_action_when_idle_does_not_notify", async () => {
+    pending();
+    const { deps, r } = setup();
+    await act(async () => r().runAction("fix"));
+    expect(deps.notify).not.toHaveBeenCalled();
+  });
+
   it("stop_marks_stopped_and_drops_late_chunks", async () => {
     const s = pending();
     const { r } = setup();

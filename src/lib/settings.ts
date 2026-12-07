@@ -156,6 +156,8 @@ export function loadSettings(): Settings {
     if (!Array.isArray(merged.lifeProps)) merged.lifeProps = DEFAULT_SETTINGS.lifeProps;
     if (merged.aiChatModel !== "light") merged.aiChatModel = "fast";
     merged.lifeDays = parseDays(String(merged.lifeDays));
+    // Replaced by aiChatModel: do not carry it along or save it back.
+    delete (merged as { aiModel?: unknown }).aiModel;
     return merged;
   } catch {
     return DEFAULT_SETTINGS;
