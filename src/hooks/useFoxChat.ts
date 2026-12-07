@@ -133,7 +133,7 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
       release();
       patch(messageId, done);
     },
-    [aiEnabled, aiIdleMinutes, modelReady, update, patch],
+    [aiEnabled, aiIdleMinutes, aiChatModel, modelReady, update, patch],
   );
 
   const send = useCallback(

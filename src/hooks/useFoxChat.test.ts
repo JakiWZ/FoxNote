@@ -301,6 +301,19 @@ describe("useFoxChat", () => {
     expect(s.args().modelId).toBe("light");
   });
 
+  it("sends with the model chosen after the hook was first rendered", async () => {
+    aiModels.mockResolvedValue([
+      { id: "fast", size: 1, downloaded: true },
+      { id: "light", size: 1, downloaded: true },
+    ]);
+    const { r, hook, deps } = setup();
+    await waitFor(() => expect(r().blocked).toBeNull());
+    hook.rerender({ ...deps, settings: { ...on, aiChatModel: "light" } });
+    const s = pending();
+    await act(async () => r().send("ciao"));
+    expect(s.args().modelId).toBe("light");
+  });
+
   it("rechecks the models when AI is turned on", async () => {
     const { r, hook, deps } = setup({ settings: { ...on, aiEnabled: false } });
     expect(aiModels).not.toHaveBeenCalled();
