@@ -154,7 +154,9 @@ fn stream_chat(
             None => {}
         }
     }
-    Ok(())
+    // A clean EOF without [DONE] means the engine died or was replaced mid-reply.
+    eprintln!("ai_chat: stream ended without [DONE]");
+    Err(CHAT_FAILED.to_string())
 }
 
 /// The model file, or a «download it first» error when the id is unknown or not downloaded.
@@ -383,6 +385,16 @@ mod tests {
         let req = req_json(&server.join().unwrap()[0]);
         assert_eq!(req["stream"], true);
         assert_eq!(req["messages"][0]["content"], "ciao");
+    }
+
+    #[test]
+    fn stream_cut_before_done_is_an_error_but_keeps_received_chunks() {
+        let (base, _server) =
+            fake_engine(vec![http("200 OK", &format!("{}{}", sse("Ci"), sse("ao")))]);
+        let mut got = vec![];
+        let r = run(&base, &AtomicBool::new(false), &mut got);
+        assert_eq!(r, Err(CHAT_FAILED.into()));
+        assert_eq!(got, vec!["Ci", "ao"]);
     }
 
     #[test]
