@@ -13,6 +13,7 @@ mod watcher;
 // misuriamo prendono un `KeySet` invece dello State di Tauri, così non serve
 // una runtime Tauri per provarle.
 pub use crypto::KeySet;
+pub use engine::engine_guard;
 pub use vault::{collect_tags_keyed, list_markdown_files, search_vault_keyed};
 
 use ai::AiManager;
@@ -35,6 +36,13 @@ pub fn run() {
         .manage(WatcherState::default())
         // La master key del vault vive qui, solo in memoria, per la sessione.
         .manage(CryptoState::default())
+        .setup(|_| {
+            // The engine only ever runs on macOS.
+            if cfg!(target_os = "macos") {
+                engine::clean_leftover();
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             // git
             git::git_available,
