@@ -80,6 +80,8 @@ export interface Settings {
   aiEnabled: boolean;
   /** Show the floating fox that opens the AI chat. */
   aiShowFox: boolean;
+  /** Chat model of the fox (chat, selection commands, «Prova»); actions keep the agent model. */
+  aiChatModel: "fast" | "light";
   /** The engine frees the model after this many idle minutes. */
   aiIdleMinutes: number;
   /** Free the model after the app has been in the background this long. */
@@ -115,6 +117,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lifeDays: 30,
   aiEnabled: false,
   aiShowFox: true,
+  aiChatModel: "fast",
   aiIdleMinutes: 5,
   aiBackgroundSeconds: 60,
   hotkeys: {
@@ -151,6 +154,7 @@ export function loadSettings(): Settings {
     }
     if (!Array.isArray(merged.repoFolders)) merged.repoFolders = [];
     if (!Array.isArray(merged.lifeProps)) merged.lifeProps = DEFAULT_SETTINGS.lifeProps;
+    if (merged.aiChatModel !== "light") merged.aiChatModel = "fast";
     merged.lifeDays = parseDays(String(merged.lifeDays));
     return merged;
   } catch {

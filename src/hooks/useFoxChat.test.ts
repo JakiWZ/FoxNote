@@ -285,6 +285,22 @@ describe("useFoxChat", () => {
     expect(streamChat).toHaveBeenCalledTimes(1);
   });
 
+  it("uses the chosen light model for the stream and for the missing-model check", async () => {
+    const light = { ...on, aiChatModel: "light" as const };
+    aiModels.mockResolvedValue([
+      { id: "fast", size: 1, downloaded: true },
+      { id: "light", size: 1, downloaded: false },
+    ]);
+    const { r } = setup({ settings: light });
+    await waitFor(() => expect(r().blocked).toBe("no-model"));
+
+    aiModels.mockResolvedValue([{ id: "light", size: 1, downloaded: true }]);
+    const s = pending();
+    await act(async () => r().send("ciao"));
+    expect(r().blocked).toBeNull();
+    expect(s.args().modelId).toBe("light");
+  });
+
   it("rechecks the models when AI is turned on", async () => {
     const { r, hook, deps } = setup({ settings: { ...on, aiEnabled: false } });
     expect(aiModels).not.toHaveBeenCalled();

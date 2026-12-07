@@ -33,9 +33,11 @@ const catalog = (fast = false) => [
 ];
 const emit = (name: string, payload: unknown) => act(() => handlers.get(name)!({ payload }));
 
-async function open(fastDownloaded = false) {
-  aiModels.mockResolvedValue(catalog(fastDownloaded));
-  render(<SettingsModal settings={DEFAULT_SETTINGS} onSave={() => {}} onClose={() => {}} />);
+async function open(fastDownloaded = false, over: Partial<typeof DEFAULT_SETTINGS> = {}, lightDownloaded = false) {
+  aiModels.mockResolvedValue(
+    catalog(fastDownloaded).map((m) => (m.id === "light" ? { ...m, downloaded: lightDownloaded } : m))
+  );
+  render(<SettingsModal settings={{ ...DEFAULT_SETTINGS, ...over }} onSave={() => {}} onClose={() => {}} />);
   fireEvent.click(screen.getByRole("button", { name: /IA locale/ }));
   await screen.findByText("Rapido — Gemma 4 E4B");
 }
@@ -171,5 +173,30 @@ describe("SettingsModal — IA locale", () => {
     fireEvent.click(screen.getByRole("button", { name: "Prova" }));
     await waitFor(() => expect(screen.getByText("Motore non disponibile.")).toBeTruthy());
     expect((screen.getByRole("button", { name: "Prova" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("offers the fox model choice, Rapido by default, and saves Leggero", async () => {
+    const onSave = vi.fn();
+    aiModels.mockResolvedValue(catalog(true));
+    render(<SettingsModal settings={DEFAULT_SETTINGS} onSave={onSave} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /IA locale/ }));
+    await screen.findByText("Rapido — Gemma 4 E4B");
+    const sel = screen.getByRole("combobox", { name: "Modello della volpe" }) as HTMLSelectElement;
+    expect(sel.value).toBe("fast");
+    fireEvent.change(sel, { target: { value: "light" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Salva/ }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ aiChatModel: "light" }));
+  });
+
+  it("Prova uses the chosen light model and waits for it to be downloaded", async () => {
+    await open(true, { aiChatModel: "light" }, false);
+    expect((screen.getByRole("button", { name: "Prova" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("Prova streams from the light model when it is chosen and ready", async () => {
+    await open(false, { aiChatModel: "light" }, true);
+    streamChat.mockResolvedValue("ok");
+    fireEvent.click(screen.getByRole("button", { name: "Prova" }));
+    await waitFor(() => expect(streamChat).toHaveBeenCalledWith(expect.objectContaining({ modelId: "light" })));
   });
 });

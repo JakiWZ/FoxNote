@@ -24,11 +24,9 @@ interface Deps {
   notify: (msg: string) => void;
 }
 
-const MODEL_ID = "fast";
-
-const hasModel = () =>
+const hasModel = (modelId: string) =>
   aiModels().then(
-    (models) => models.some((m) => m.id === MODEL_ID && m.downloaded),
+    (models) => models.some((m) => m.id === modelId && m.downloaded),
     () => false,
   );
 
@@ -44,7 +42,7 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
   const current = useRef<{ id: string; messageId: string } | null>(null);
   // Messages from send(): only these go back to the model as history.
   const chatIds = useRef(new Set<string>());
-  const { aiEnabled, aiIdleMinutes } = settings;
+  const { aiEnabled, aiIdleMinutes, aiChatModel } = settings;
 
   const update = useCallback((fn: (m: FoxMessage[]) => FoxMessage[]) => {
     messagesRef.current = fn(messagesRef.current);
@@ -56,17 +54,17 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
   );
 
   const recheck = useCallback(() => {
-    if (aiEnabled) void hasModel().then(setModelReady);
-  }, [aiEnabled]);
+    if (aiEnabled) void hasModel(aiChatModel).then(setModelReady);
+  }, [aiEnabled, aiChatModel]);
 
   useEffect(() => {
     if (!aiEnabled) return;
     let live = true;
-    void hasModel().then((ok) => live && setModelReady(ok));
+    void hasModel(aiChatModel).then((ok) => live && setModelReady(ok));
     return () => {
       live = false;
     };
-  }, [aiEnabled]);
+  }, [aiEnabled, aiChatModel]);
 
   const stop = useCallback(() => {
     const run = current.current;
@@ -102,7 +100,7 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
         setBusy(false);
       };
       if (modelReady !== true) {
-        const ok = await hasModel();
+        const ok = await hasModel(aiChatModel);
         setModelReady(ok);
         if (!mine()) return;
         if (!ok) return release();
@@ -121,7 +119,7 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
       let done: Partial<FoxMessage>;
       try {
         const content = await streamChat({
-          modelId: MODEL_ID,
+          modelId: aiChatModel,
           messages: req.prompt,
           idleMinutes: aiIdleMinutes,
           id,

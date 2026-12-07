@@ -521,10 +521,25 @@ export default function SettingsModal({
       },
       {
         cat: "ia",
+        title: "Modello della volpe",
+        hint: "Per chat, comandi sul testo e «Prova». Rapido risponde meglio, Leggero usa meno RAM.",
+        render: (d, set) => (
+          <select
+            aria-label="Modello della volpe"
+            value={d.aiChatModel}
+            onChange={(e) => set("aiChatModel", e.target.value as Settings["aiChatModel"])}
+          >
+            <option value="fast">Rapido</option>
+            <option value="light">Leggero</option>
+          </select>
+        ),
+      },
+      {
+        cat: "ia",
         title: "Modelli",
         stacked: true,
-        hint: "Rapido per chat e comandi sul testo, Agente per le azioni. Serve la connessione solo per il download.",
-        render: (d) => <AiModelPicker idleMinutes={d.aiIdleMinutes} />,
+        hint: "Il modello della volpe fa chat e comandi sul testo, Agente fa le azioni. Serve la connessione solo per il download.",
+        render: (d) => <AiModelPicker idleMinutes={d.aiIdleMinutes} chatModel={d.aiChatModel} />,
       },
       {
         cat: "ia",

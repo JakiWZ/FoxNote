@@ -13,6 +13,21 @@ import {
 beforeEach(() => localStorage.clear());
 
 describe("loadSettings", () => {
+  it("chats with the fast model by default", () => {
+    expect(DEFAULT_SETTINGS.aiChatModel).toBe("fast");
+    expect(loadSettings().aiChatModel).toBe("fast");
+  });
+
+  it("keeps a stored light chat model", () => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ aiChatModel: "light" }));
+    expect(loadSettings().aiChatModel).toBe("light");
+  });
+
+  it.each(["agent", "", 7, null])("falls back to fast for the stored chat model %j", (v) => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ aiChatModel: v }));
+    expect(loadSettings().aiChatModel).toBe("fast");
+  });
+
   it("shows the fox by default", () => {
     expect(DEFAULT_SETTINGS.aiShowFox).toBe(true);
     expect(loadSettings().aiShowFox).toBe(true);

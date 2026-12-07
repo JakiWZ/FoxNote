@@ -12,9 +12,10 @@ const CHOICES: { id: string; label: string; ramGb: string }[] = [
 
 interface Props {
   idleMinutes: number;
+  chatModel: string;
 }
 
-export default function AiModelPicker({ idleMinutes }: Props) {
+export default function AiModelPicker({ idleMinutes, chatModel }: Props) {
   const [models, setModels] = useState<AiModel[]>([]);
   // Percent per model while it downloads; a key is present for the whole download.
   const [progress, setProgress] = useState<Record<string, number>>({});
@@ -65,7 +66,7 @@ export default function AiModelPicker({ idleMinutes }: Props) {
     setReply("");
     try {
       await streamChat({
-        modelId: "fast",
+        modelId: chatModel,
         idleMinutes,
         messages: [{ role: "user", content: "Rispondi solo: ok" }],
         onChunk: (t) => setReply((r) => (r ?? "") + t),
@@ -78,7 +79,7 @@ export default function AiModelPicker({ idleMinutes }: Props) {
     }
   };
 
-  const fastReady = models.find((m) => m.id === "fast")?.downloaded ?? false;
+  const chatReady = models.find((m) => m.id === chatModel)?.downloaded ?? false;
 
   return (
     <div className="ai-models">
@@ -116,7 +117,7 @@ export default function AiModelPicker({ idleMinutes }: Props) {
         <div className="hint" role="alert" key={id}>{msg}</div>
       ))}
       <div className="ai-model-row">
-        <button className="btn-secondary" disabled={!fastReady || trying} onClick={prova}>
+        <button className="btn-secondary" disabled={!chatReady || trying} onClick={prova}>
           Prova
         </button>
         {reply !== null && <span aria-live="polite">{reply}</span>}
