@@ -24,8 +24,12 @@ export function applyAiResult(
   mode: AiApplyMode,
 ): TransactionSpec | null {
   if (target.to > state.doc.length || state.sliceDoc(target.from, target.to) !== target.text) return null;
-  const at = mode === "replace" ? target.to : state.doc.lineAt(target.to).to;
-  const insert = mode === "replace" ? result : `\n\n${result}`;
+  // A selection ending after "\n" ends at the next line's start; anchor on the selected line.
+  const anchor = target.text.endsWith("\n") ? target.to - 1 : target.to;
+  const at = mode === "replace" ? target.to : state.doc.lineAt(anchor).to;
+  // CodeMirror stores "\n" only, so measure the cursor on normalized text.
+  const body = result.replace(/\r\n?/g, "\n");
+  const insert = mode === "replace" ? body : `\n\n${body}`;
   const from = mode === "replace" ? target.from : at;
   return {
     changes: { from, to: at, insert },

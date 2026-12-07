@@ -36,4 +36,20 @@ describe("aiApply", () => {
     const state = make("ciao mondi");
     expect(applyAiResult(state, { from: 5, to: 10, text: "mondo" }, "x", "replace")).toBeNull();
   });
+
+  it("crlf_result_is_normalized_and_cursor_stays_in_doc", () => {
+    for (const mode of ["replace", "below"] as const) {
+      const state = make("ciao mondo");
+      const spec = applyAiResult(state, { from: 5, to: 10, text: "mondo" }, "a\r\nb", mode);
+      const next = state.update(spec!).state;
+      expect(next.doc.toString()).toContain("a\nb");
+      expect(next.selection.main.head).toBeLessThanOrEqual(next.doc.length);
+    }
+  });
+
+  it("below_uses_the_selected_line_when_selection_ends_with_newline", () => {
+    const state = make("a\nb c\nd");
+    const spec = applyAiResult(state, { from: 2, to: 6, text: "b c\n" }, "R", "below");
+    expect(state.update(spec!).state.doc.toString()).toBe("a\nb c\n\nR\nd");
+  });
 });
