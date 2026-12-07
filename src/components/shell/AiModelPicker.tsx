@@ -104,7 +104,10 @@ export default function AiModelPicker({ model, idleMinutes, onModel }: Props) {
             {pct !== undefined ? (
               <>
                 <span>{pct}%</span>
-                <button className="btn-secondary" onClick={() => aiDownloadCancel(id).catch(() => {})}>
+                <button
+                  className="btn-secondary"
+                  aria-label={`Annulla download ${label}`}
+                  onClick={() => aiDownloadCancel(id).catch(() => {})}>
                   Annulla
                 </button>
               </>

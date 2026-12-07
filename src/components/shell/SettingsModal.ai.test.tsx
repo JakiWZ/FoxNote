@@ -66,7 +66,7 @@ describe("SettingsModal — IA locale", () => {
   it("progress_updates_from_events", async () => {
     await open();
     fireEvent.click(screen.getAllByRole("button", { name: "Scarica" })[0]);
-    await screen.findAllByRole("button", { name: "Annulla" });
+    await screen.findByRole("button", { name: "Annulla download Rapido — Gemma 4 E4B" });
     await emit("ai_download_progress", { id: "fast", done: 45, total: 100 });
     expect(screen.getByText("45%")).toBeTruthy();
   });
@@ -83,7 +83,7 @@ describe("SettingsModal — IA locale", () => {
   it("download_error_shows_generic_message", async () => {
     await open();
     fireEvent.click(screen.getAllByRole("button", { name: "Scarica" })[0]);
-    await screen.findAllByRole("button", { name: "Annulla" });
+    await screen.findByRole("button", { name: "Annulla download Rapido — Gemma 4 E4B" });
     await emit("ai_download_done", { id: "fast", error: "Download non riuscito." });
     expect(screen.getByText("Download non riuscito.")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Scarica" })).toHaveLength(2);
@@ -92,7 +92,7 @@ describe("SettingsModal — IA locale", () => {
   it("refreshes the catalog after a successful download", async () => {
     await open();
     fireEvent.click(screen.getAllByRole("button", { name: "Scarica" })[0]);
-    await screen.findAllByRole("button", { name: "Annulla" });
+    await screen.findByRole("button", { name: "Annulla download Rapido — Gemma 4 E4B" });
     aiModels.mockResolvedValue(catalog(true));
     await emit("ai_download_done", { id: "fast", error: null });
     expect(await screen.findByText("Scaricato")).toBeTruthy();
@@ -101,8 +101,7 @@ describe("SettingsModal — IA locale", () => {
   it("cancel calls aiDownloadCancel", async () => {
     await open();
     fireEvent.click(screen.getAllByRole("button", { name: "Scarica" })[0]);
-    // The modal footer has its own «Annulla»; the download one comes first.
-    fireEvent.click((await screen.findAllByRole("button", { name: "Annulla" }))[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Annulla download Rapido — Gemma 4 E4B" }));
     expect(aiDownloadCancel).toHaveBeenCalledWith("fast");
   });
 

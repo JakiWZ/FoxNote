@@ -60,14 +60,17 @@ const CATEGORIES: { id: Category; label: string; icon: IconName }[] = [
 function Row({
   title,
   hint,
+  stacked,
   children,
 }: {
   title: string;
   hint?: string;
+  /** Wide control: goes under the description instead of beside it. */
+  stacked?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <div className="setting-row">
+    <div className={"setting-row" + (stacked ? " stacked" : "")}>
       <div className="setting-info">
         <div className="setting-title">{title}</div>
         {hint && <div className="setting-hint">{hint}</div>}
@@ -86,6 +89,7 @@ interface SettingDef {
   group?: string;
   title: string;
   hint?: string;
+  stacked?: boolean;
   render: (draft: Settings, set: SetFn) => React.ReactNode;
 }
 
@@ -503,6 +507,7 @@ export default function SettingsModal({
       {
         cat: "ia",
         title: "Modello",
+        stacked: true,
         hint: "Scegli il modello e scaricalo: serve la connessione solo per il download.",
         render: (d, set) => (
           <AiModelPicker
@@ -607,7 +612,7 @@ export default function SettingsModal({
           key={group || "card"}
         >
           {items.map((d) => (
-            <Row title={d.title} hint={d.hint} key={d.title}>
+            <Row title={d.title} hint={d.hint} stacked={d.stacked} key={d.title}>
               {d.render(draft, set)}
             </Row>
           ))}

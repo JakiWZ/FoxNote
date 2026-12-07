@@ -83,7 +83,7 @@ describe("useAiUnload", () => {
     expect(aiUnload).not.toHaveBeenCalled();
   });
 
-  it("stops listening when unmounted, and survives Ollama errors", async () => {
+  it("stops listening when unmounted, and survives engine errors", async () => {
     aiUnload.mockRejectedValue("motore non risponde");
     const { unmount } = renderHook(() => useAiUnload(on));
     setHidden(true);
