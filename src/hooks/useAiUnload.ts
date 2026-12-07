@@ -5,11 +5,12 @@ import type { Settings } from "../lib/settings";
 /**
  * Frees the local model's memory when FoxNote is not in use: at once when the
  * window is minimized or the app hidden (cmd-H), after `aiBackgroundSeconds`
- * when another app takes the focus. Idle time is handled by the engine itself.
+ * when another app takes the focus. Runs even with AI off: a model started by
+ * «Prova» must be released too, and `aiUnload` is a no-op without an engine.
+ * Idle time is handled by the engine itself.
  */
-export function useAiUnload({ aiEnabled, aiBackgroundSeconds }: Settings) {
+export function useAiUnload({ aiBackgroundSeconds }: Settings) {
   useEffect(() => {
-    if (!aiEnabled) return;
     let timer: number | undefined;
     const unload = () => {
       clearTimeout(timer);
@@ -32,5 +33,5 @@ export function useAiUnload({ aiEnabled, aiBackgroundSeconds }: Settings) {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [aiEnabled, aiBackgroundSeconds]);
+  }, [aiBackgroundSeconds]);
 }

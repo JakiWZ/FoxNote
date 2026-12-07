@@ -75,12 +75,12 @@ describe("useAiUnload", () => {
     expect(aiUnload).toHaveBeenCalledTimes(1);
   });
 
-  it("stays quiet when AI is off", () => {
+  it("unloads even when AI is off", () => {
     renderHook(() => useAiUnload({ ...on, aiEnabled: false }));
     fire("blur");
     setHidden(true);
     vi.advanceTimersByTime(120_000);
-    expect(aiUnload).not.toHaveBeenCalled();
+    expect(aiUnload).toHaveBeenCalled();
   });
 
   it("stops listening when unmounted, and survives engine errors", async () => {
