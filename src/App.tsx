@@ -147,9 +147,6 @@ export default function App() {
     notify
   );
 
-  // ---- Local AI: free the model's memory when FoxNote is not in use ----
-  useAiUnload(settings);
-
   // ---- Tabs (open notes, autosave, history) ----
   const {
     tabs,
@@ -204,6 +201,8 @@ export default function App() {
     applyAi: useCallback((t, result, mode) => editorRef.current?.applyAi(t, result, mode) ?? null, []),
     notify,
   });
+  // ---- Local AI: free the model's memory when FoxNote is not in use ----
+  useAiUnload(settings, fox.busy);
   const openFox = useCallback(() => setFoxOpen(true), []);
   const { runAction: foxRunAction } = fox;
   const runAiAction = useCallback(

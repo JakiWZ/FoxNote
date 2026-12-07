@@ -83,6 +83,48 @@ describe("useAiUnload", () => {
     expect(aiUnload).toHaveBeenCalled();
   });
 
+  it("does not count down while a fox reply is streaming", () => {
+    renderHook(() => useAiUnload(on, true));
+    fire("blur");
+    vi.advanceTimersByTime(120_000);
+    expect(aiUnload).not.toHaveBeenCalled();
+  });
+
+  it("counts down once the reply ends if the window is still away", () => {
+    const { rerender } = renderHook(({ busy }) => useAiUnload(on, busy), { initialProps: { busy: true } });
+    fire("blur");
+    vi.advanceTimersByTime(90_000);
+    rerender({ busy: false });
+    vi.advanceTimersByTime(59_999);
+    expect(aiUnload).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(aiUnload).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not count down when the reply ends after the user came back", () => {
+    const { rerender } = renderHook(({ busy }) => useAiUnload(on, busy), { initialProps: { busy: true } });
+    fire("blur");
+    fire("focus");
+    rerender({ busy: false });
+    vi.advanceTimersByTime(120_000);
+    expect(aiUnload).not.toHaveBeenCalled();
+  });
+
+  it("stops a running countdown when a reply starts", () => {
+    const { rerender } = renderHook(({ busy }) => useAiUnload(on, busy), { initialProps: { busy: false } });
+    fire("blur");
+    vi.advanceTimersByTime(30_000);
+    rerender({ busy: true });
+    vi.advanceTimersByTime(120_000);
+    expect(aiUnload).not.toHaveBeenCalled();
+  });
+
+  it("still unloads at once when hidden during a reply", () => {
+    renderHook(() => useAiUnload(on, true));
+    setHidden(true);
+    expect(aiUnload).toHaveBeenCalledTimes(1);
+  });
+
   it("stops listening when unmounted, and survives engine errors", async () => {
     aiUnload.mockRejectedValue("motore non risponde");
     const { unmount } = renderHook(() => useAiUnload(on));
