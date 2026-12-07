@@ -76,12 +76,28 @@ Only one chat model is loaded at a time.
 - **Downloads**: to the app data dir, `.part` file, progress events, resume,
   SHA-256 check, free-space check before starting.
 
+## Decisions added on 2026-12-07 (after PR 1)
+- One entry point: a small orange **circle with the fox** at the bottom of the
+  left bar, just above the existing Home fox button. It opens a **floating chat
+  window** above it (Esc closes). The circle shows a spinning ring while a model
+  loads or answers (none with "Reduce motion"). A setting hides the circle.
+- The assistant should eventually do everything the user can: notes, vault
+  organisation and **all settings, encryption included, each change approved**.
+- Roles are fixed: **fast model for chat and selection commands, agent model for
+  actions**; the chat shows which one is working. The model radio in Settings
+  goes away (both rows keep their download buttons).
+- Selection commands (Riassumi, Correggi, Traduci IT↔EN, Continua) show the
+  result **as a preview in the chat** with Sostituisci / Inserisci sotto /
+  Scarta; nothing changes in the note until the user picks.
+- The conversation lives in memory while FoxNote is open (no file on disk,
+  so no note text, encrypted or not, is written anywhere); "Nuova chat" clears it.
+
 ## Order of work (one PR each)
 1. Engine: build script + sidecar + process manager + streaming; replaces the
    Ollama client. Unload hook. Settings: model choice and download.
-2. Selection commands (fast model).
-3. Chat panel about the open note.
-4. Agent on the vault with Manual / Auto / Mixed and undo.
+2. Fox circle + floating chat about the open note + selection commands with preview.
+3. (merged into 2)
+4. Agent on the vault and settings with Manual / Auto / Mixed and undo.
 5. Agent on repositories (read, edit code) and git commit of the vault.
 6. Vault Q&A with embeddings; link/tag suggestions.
 
