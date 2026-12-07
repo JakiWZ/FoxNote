@@ -194,13 +194,14 @@ pub fn ai_chat(
         let result = resolve_model(model_path(&app, &model_id))
             .and_then(|path| {
                 app.state::<Engine>().ensure(
-                    // Null stdio: the engine logs every request, which would leak prompts to our stderr.
+                    // Through the guard, so the engine dies with the app even on SIGKILL.
                     |args| {
-                        Command::new(engine_bin())
+                        Command::new(std::env::current_exe()?)
+                            .arg("--engine-guard")
+                            .arg(engine_bin())
                             .args(args)
-                            .stdin(Stdio::null())
+                            .stdin(Stdio::piped())
                             .stdout(Stdio::null())
-                            .stderr(Stdio::null())
                             .spawn()
                     },
                     &model_id,

@@ -1,13 +1,14 @@
 //! Starts the bundled `llama-server` on demand and stops it on exit.
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::net::TcpListener;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Child;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,6 +17,7 @@ use crate::crypto::lock_or_recover;
 
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(120);
 const START_FAILED: &str = "Il motore IA non è partito.";
+const GUARD_GRACE: Duration = Duration::from_secs(3);
 
 struct Running {
     child: Child,
@@ -77,21 +79,142 @@ fn new_key() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Owner-only file in the temp dir holding `key`.
-fn write_key_file(key: &str) -> io::Result<PathBuf> {
-    let path = std::env::temp_dir().join(format!("foxnote-engine-{}.key", new_key()));
+/// New owner-only file; `create_new` refuses to follow a planted symlink.
+fn write_private(path: &Path, data: &str) -> io::Result<()> {
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
     opts.mode(0o600);
     let written = opts
-        .open(&path)
-        .and_then(|mut f| f.write_all(key.as_bytes()));
-    if let Err(e) = written {
-        let _ = fs::remove_file(&path);
-        return Err(e);
+        .open(path)
+        .and_then(|mut f| f.write_all(data.as_bytes()));
+    if written.is_err() {
+        let _ = fs::remove_file(path);
     }
+    written
+}
+
+/// Owner-only file in the temp dir holding `key`.
+fn write_key_file(key: &str) -> io::Result<PathBuf> {
+    let path = std::env::temp_dir().join(format!("foxnote-engine-{}.key", new_key()));
+    write_private(&path, key)?;
     Ok(path)
+}
+
+/// Guard and engine PIDs, so the next start can remove an engine whose guard was killed.
+fn pid_file() -> PathBuf {
+    std::env::temp_dir().join("foxnote-engine.pid")
+}
+
+/// `foxnote-app --engine-guard <llama-server> <args>...`: runs the engine as a child
+/// and kills it when stdin closes, which the kernel does even when the app is SIGKILLed.
+pub fn engine_guard(args: Vec<String>) -> i32 {
+    run_guard(&args, io::stdin(), &pid_file())
+}
+
+fn run_guard(args: &[String], mut stdin: impl Read + Send + 'static, pid_file: &Path) -> i32 {
+    let Some((bin, rest)) = args.split_first() else {
+        eprintln!("engine guard: no engine given");
+        return 2;
+    };
+    // Null stdio: the engine logs every request, which would leak prompts to our stderr.
+    let spawned = Command::new(bin)
+        .args(rest)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(e) => {
+            eprintln!("engine guard: spawn failed: {e}");
+            return 1;
+        }
+    };
+    let _ = fs::remove_file(pid_file);
+    if let Err(e) = write_private(pid_file, &format!("{} {}", std::process::id(), child.id())) {
+        eprintln!("engine guard: cannot write pid file: {e}");
+    }
+    let (closed_tx, closed) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = io::copy(&mut stdin, &mut io::sink());
+        let _ = closed_tx.send(());
+    });
+    let code = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.code().unwrap_or(1),
+            Ok(None) => {}
+            Err(e) => {
+                eprintln!("engine guard: cannot wait for the engine: {e}");
+                let _ = child.kill();
+                break 1;
+            }
+        }
+        if closed.recv_timeout(Duration::from_millis(100)) != Err(RecvTimeoutError::Timeout) {
+            let _ = child.kill();
+            let _ = child.wait();
+            break 0;
+        }
+    };
+    let _ = fs::remove_file(pid_file);
+    code
+}
+
+fn parse_pids(s: &str) -> Option<(u32, u32)> {
+    // 0 and 1 are never ours, and `kill 0` would hit our whole process group.
+    let mut pids = s
+        .split_whitespace()
+        .map(|p| p.parse::<u32>().ok().filter(|&p| p > 1));
+    match (pids.next(), pids.next(), pids.next()) {
+        (Some(Some(guard)), Some(Some(engine)), None) => Some((guard, engine)),
+        _ => None,
+    }
+}
+
+fn ps(pid: u32, field: &str) -> Option<String> {
+    let out = Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", field])
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+fn runs(pid: u32, exe: &Path) -> bool {
+    ps(pid, "comm=").is_some_and(|comm| Path::new(&comm) == exe)
+}
+
+fn force_kill(pid: u32) {
+    let killed = Command::new("kill")
+        .args(["-KILL", &pid.to_string()])
+        .status();
+    if !killed.is_ok_and(|s| s.success()) {
+        eprintln!("engine: cannot kill leftover process {pid}");
+    }
+}
+
+/// Removes an engine left running by an earlier run whose guard was killed.
+pub fn clean_leftover() {
+    clean_leftover_at(&pid_file(), &engine_bin());
+}
+
+// A PID may have been reused since: kill only processes still running our binaries.
+fn clean_leftover_at(path: &Path, engine: &Path) {
+    let Ok(content) = fs::read_to_string(path) else {
+        return;
+    };
+    if let Some((guard, engine_pid)) = parse_pids(&content) {
+        let is_guard = std::env::current_exe().is_ok_and(|exe| runs(guard, &exe))
+            && ps(guard, "args=").is_some_and(|a| a.contains(" --engine-guard "));
+        if is_guard {
+            force_kill(guard);
+        }
+        if runs(engine_pid, engine) {
+            force_kill(engine_pid);
+        }
+    }
+    let _ = fs::remove_file(path);
 }
 
 fn healthy(agent: &ureq::Agent, port: u16, key: &str) -> bool {
@@ -107,6 +230,13 @@ fn alive(child: &mut Child) -> bool {
 }
 
 fn kill(mut child: Child, key_file: &Path) {
+    // Closing the guard's stdin makes it stop the engine; SIGKILL alone would orphan it.
+    if child.stdin.take().is_some() {
+        let deadline = Instant::now() + GUARD_GRACE;
+        while alive(&mut child) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
     let _ = child.kill();
     let _ = child.wait();
     let _ = fs::remove_file(key_file);
@@ -548,5 +678,132 @@ mod tests {
     #[test]
     fn stop_without_server_is_harmless() {
         Engine::default().stop();
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("foxnote-test-{name}-{}", new_key()));
+        fs::create_dir(&dir).unwrap();
+        dir
+    }
+
+    fn wait_for_pids(path: &Path) -> (u32, u32) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(pids) = fs::read_to_string(path).ok().and_then(|s| parse_pids(&s)) {
+                return pids;
+            }
+            assert!(Instant::now() < deadline, "pid file never written");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn sleep_args() -> Vec<String> {
+        vec!["sleep".into(), "30".into()]
+    }
+
+    #[test]
+    fn guard_kills_its_child_when_stdin_closes() {
+        let pid_file = scratch("guard-eof").join("foxnote-engine.pid");
+        let (reader, writer) = io::pipe().unwrap();
+        let guarded = {
+            let pid_file = pid_file.clone();
+            thread::spawn(move || run_guard(&sleep_args(), reader, &pid_file))
+        };
+        let (guard_pid, engine_pid) = wait_for_pids(&pid_file);
+        assert_eq!(guard_pid, std::process::id());
+        assert!(pid_exists(engine_pid));
+        let closed = Instant::now();
+        drop(writer);
+        guarded.join().unwrap();
+        assert!(closed.elapsed() < Duration::from_secs(2), "guard was slow");
+        assert!(!pid_exists(engine_pid), "engine {engine_pid} still running");
+        assert!(!pid_file.exists(), "pid file left behind");
+    }
+
+    #[test]
+    fn guard_exits_with_the_child_exit_code() {
+        let pid_file = scratch("guard-exit").join("foxnote-engine.pid");
+        let (reader, _writer) = io::pipe().unwrap();
+        let args = ["sh", "-c", "exit 3"].map(String::from);
+        assert_eq!(run_guard(&args, reader, &pid_file), 3);
+        assert!(!pid_file.exists(), "pid file left behind");
+    }
+
+    #[test]
+    fn guard_reports_a_missing_engine() {
+        let pid_file = scratch("guard-missing").join("foxnote-engine.pid");
+        let (reader, _writer) = io::pipe().unwrap();
+        let args = ["/nonexistent/llama-server".to_string()];
+        assert_ne!(run_guard(&args, reader, &pid_file), 0);
+        assert_ne!(run_guard(&[], io::empty(), &pid_file), 0);
+    }
+
+    #[test]
+    fn kill_closes_stdin_and_waits_for_the_guard() {
+        // `cat` stands in for the guard: it exits as soon as its stdin closes.
+        let child = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+        let pid = child.id();
+        let started = Instant::now();
+        kill(child, Path::new("/nonexistent/key"));
+        assert!(started.elapsed() < Duration::from_secs(2), "kill waited");
+        assert!(!pid_exists(pid));
+    }
+
+    #[test]
+    fn kill_forces_a_guard_that_ignores_stdin() {
+        let child = Command::new("sleep")
+            .arg("30")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        kill(child, Path::new("/nonexistent/key"));
+        assert!(!pid_exists(pid));
+    }
+
+    fn leftover(dir: &Path, pids: &str) -> PathBuf {
+        let path = dir.join("foxnote-engine.pid");
+        fs::write(&path, pids).unwrap();
+        path
+    }
+
+    #[test]
+    fn leftover_unrelated_process_is_not_killed() {
+        let dir = scratch("leftover-other");
+        let mut other = sleeper().unwrap();
+        let path = leftover(&dir, &format!("{0} {0}", other.id()));
+        clean_leftover_at(&path, &dir.join("llama-server"));
+        assert!(alive(&mut other), "unrelated process killed");
+        assert!(!path.exists(), "pid file left behind");
+        other.kill().unwrap();
+        other.wait().unwrap();
+    }
+
+    #[test]
+    fn leftover_engine_is_killed() {
+        let dir = scratch("leftover-engine");
+        // A copied /bin/sleep is killed by code signing; a link keeps the name.
+        let fake = dir.join("llama-server");
+        std::os::unix::fs::symlink("/bin/sleep", &fake).unwrap();
+        let mut engine = Command::new(&fake).arg("30").spawn().unwrap();
+        let mut other = sleeper().unwrap();
+        let path = leftover(&dir, &format!("{} {}", other.id(), engine.id()));
+        clean_leftover_at(&path, &fake);
+        engine.wait().unwrap();
+        assert!(alive(&mut other), "unrelated process killed");
+        assert!(!path.exists(), "pid file left behind");
+        other.kill().unwrap();
+        other.wait().unwrap();
+    }
+
+    #[test]
+    fn leftover_garbage_is_ignored_and_removed() {
+        let dir = scratch("leftover-garbage");
+        for content in ["", "abc", "1", "1 2 3", "-1 5", "0 0", "🦊 1"] {
+            let path = leftover(&dir, content);
+            clean_leftover_at(&path, &dir.join("llama-server"));
+            assert!(!path.exists(), "{content:?} left behind");
+        }
+        clean_leftover_at(&dir.join("missing.pid"), &dir.join("llama-server"));
     }
 }
