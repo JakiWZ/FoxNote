@@ -20,7 +20,8 @@ export default function AiModelPicker({ model, idleMinutes, onModel }: Props) {
   const [models, setModels] = useState<AiModel[]>([]);
   // Percent per model while it downloads; a key is present for the whole download.
   const [progress, setProgress] = useState<Record<string, number>>({});
-  const [error, setError] = useState<string | null>(null);
+  // Per model, so one model finishing does not hide another one's failure.
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [reply, setReply] = useState<string | null>(null);
   const [trying, setTrying] = useState(false);
   // Synchronous guards: state updates land after a fast second click.
@@ -40,7 +41,7 @@ export default function AiModelPicker({ model, idleMinutes, onModel }: Props) {
         const { id, error } = e.payload;
         started.current.delete(id);
         setProgress(({ [id]: _, ...rest }) => rest);
-        setError(error);
+        setErrors(({ [id]: _, ...rest }) => (error ? { ...rest, [id]: error } : rest));
         if (!error) refresh();
       }),
     ];
@@ -50,12 +51,12 @@ export default function AiModelPicker({ model, idleMinutes, onModel }: Props) {
   const download = (id: string) => {
     if (started.current.has(id)) return;
     started.current.add(id);
-    setError(null);
+    setErrors(({ [id]: _, ...rest }) => rest);
     setProgress((p) => ({ ...p, [id]: 0 }));
     aiDownload(id).catch(() => {
       started.current.delete(id);
       setProgress(({ [id]: _, ...rest }) => rest);
-      setError("Download non riuscito.");
+      setErrors((e) => ({ ...e, [id]: "Download non riuscito." }));
     });
   };
 
@@ -121,7 +122,9 @@ export default function AiModelPicker({ model, idleMinutes, onModel }: Props) {
           </div>
         );
       })}
-      {error && <div className="hint" role="alert">{error}</div>}
+      {Object.entries(errors).map(([id, msg]) => (
+        <div className="hint" role="alert" key={id}>{msg}</div>
+      ))}
       <div className="ai-model-row">
         <button className="btn-secondary" disabled={!selectedReady || trying} onClick={prova}>
           Prova

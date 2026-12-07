@@ -40,6 +40,8 @@ async function open(fastDownloaded = false) {
 }
 
 beforeEach(() => {
+  vi.restoreAllMocks();
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   vi.clearAllMocks();
   handlers.clear();
   aiDownload.mockResolvedValue(undefined);
@@ -87,6 +89,24 @@ describe("SettingsModal — IA locale", () => {
     await emit("ai_download_done", { id: "fast", error: "Download non riuscito." });
     expect(screen.getByText("Download non riuscito.")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Scarica" })).toHaveLength(2);
+  });
+
+  it("a successful download keeps the error of another model", async () => {
+    await open();
+    const [fast, agent] = screen.getAllByRole("button", { name: "Scarica" });
+    fireEvent.click(fast);
+    fireEvent.click(agent);
+    await emit("ai_download_done", { id: "agent", error: "Spazio su disco insufficiente." });
+    await emit("ai_download_done", { id: "fast", error: null });
+    expect(screen.getByText("Spazio su disco insufficiente.")).toBeTruthy();
+  });
+
+  it("hides the category off macOS, also from search", () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    render(<SettingsModal settings={DEFAULT_SETTINGS} onSave={() => {}} onClose={() => {}} />);
+    expect(screen.queryByRole("button", { name: /IA locale/ })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText(/cerca/i), { target: { value: "IA locale" } });
+    expect(screen.queryByText("Usa l'IA locale")).toBeNull();
   });
 
   it("refreshes the catalog after a successful download", async () => {

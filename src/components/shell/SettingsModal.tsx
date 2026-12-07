@@ -45,6 +45,9 @@ type Category =
   | "scorciatoie"
   | "info";
 
+// The engine sidecar ships for macOS only. Read at call time so tests can mock it.
+const hasLocalAi = () => /Mac/.test(navigator.platform);
+
 const CATEGORIES: { id: Category; label: string; icon: IconName }[] = [
   { id: "generale", label: "Generale", icon: "folder" },
   { id: "aspetto", label: "Aspetto", icon: "sun" },
@@ -582,9 +585,10 @@ export default function SettingsModal({
   const hits = searching
     ? allSettings.filter(
         (s) =>
-          s.title.toLowerCase().includes(q) ||
+          (s.cat !== "ia" || hasLocalAi()) &&
+          (s.title.toLowerCase().includes(q) ||
           (s.hint?.toLowerCase().includes(q) ?? false) ||
-          s.cat.toLowerCase().includes(q)
+          s.cat.toLowerCase().includes(q))
       )
     : [];
 
@@ -628,7 +632,7 @@ export default function SettingsModal({
       <div className="settings-panel" onClick={(e) => e.stopPropagation()}>
         <nav className="settings-nav">
           <div className="settings-nav-title">Opzioni</div>
-          {CATEGORIES.map((c) => (
+          {CATEGORIES.filter((c) => c.id !== "ia" || hasLocalAi()).map((c) => (
             <button
               key={c.id}
               className={
