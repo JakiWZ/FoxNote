@@ -6,6 +6,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Read};
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -675,12 +676,19 @@ fn fetch_pdf(url: &str, path: &Path) -> Result<(), FetchError> {
 
 /// Write then rename: the viewer never sees a half-written file.
 fn write_whole(path: &Path, body: &[u8]) -> io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("part");
-    fs::write(&tmp, body)?;
-    fs::rename(&tmp, path)
+    // One temp file per call: two loads of the same PDF at once must not
+    // rename each other's file away.
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("{}-{n}.part", std::process::id()));
+    let written = fs::write(&tmp, body).and_then(|()| fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// Runs `fetch`; if it fails but an older copy is on disk, that copy is still good.
@@ -1173,6 +1181,32 @@ mod tests {
         assert!(is_fresh(&path, PDF_MAX_AGE));
         assert!(!is_fresh(&path, Duration::ZERO));
         assert!(!is_fresh(&dir.join("missing.pdf"), PDF_MAX_AGE));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn concurrent_writes_to_the_same_copy_both_succeed() {
+        let dir = std::env::temp_dir().join(format!("foxnote-race-{}", std::process::id()));
+        let dest = dir.join("copy.pdf");
+        for _ in 0..200 {
+            let barrier = std::sync::Barrier::new(2);
+            let results: Vec<io::Result<()>> = std::thread::scope(|s| {
+                let a = s.spawn(|| {
+                    barrier.wait();
+                    write_whole(&dest, b"%PDF-1.4 a")
+                });
+                let b = s.spawn(|| {
+                    barrier.wait();
+                    write_whole(&dest, b"%PDF-1.4 b")
+                });
+                vec![a.join().unwrap(), b.join().unwrap()]
+            });
+            for r in results {
+                r.unwrap();
+            }
+            let body = fs::read(&dest).unwrap();
+            assert!(body == b"%PDF-1.4 a" || body == b"%PDF-1.4 b");
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 
