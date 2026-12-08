@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useTabs, draftKey } from "./useTabs";
-import { writeFile } from "../lib/api";
+import { readFile, writeFile } from "../lib/api";
 
 vi.mock("../lib/api", () => ({
   readFile: vi.fn(async () => ""),
@@ -100,5 +100,22 @@ describe("testo scritto mentre un salvataggio è in corso", () => {
     await act(() => result.current.saveRight());
     expect(result.current.tabs[0].content).toBe("scritto a destra");
     expect(result.current.tabs[0].dirty).toBe(false);
+  });
+
+  it.fails("un openFile tenuto da prima (es. dal grafo) non riapre dal disco una nota già aperta", async () => {
+    const onDraftFound = vi.fn(async () => true);
+    const hook = renderHook(() => useTabs("/v", { ...opts, onDraftFound }));
+    const openedEarly = hook.result.current.openFile;
+    await act(async () => {
+      await hook.result.current.openFile(NOTE);
+    });
+    act(() => hook.result.current.updateContent(NOTE, "non ancora salvato"));
+    vi.mocked(readFile).mockClear();
+    await act(async () => {
+      await openedEarly(NOTE);
+    });
+    expect(readFile).not.toHaveBeenCalled();
+    expect(onDraftFound).not.toHaveBeenCalled();
+    expect(hook.result.current.tabs[0].content).toBe("non ancora salvato");
   });
 });
