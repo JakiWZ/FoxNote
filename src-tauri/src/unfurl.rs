@@ -273,22 +273,27 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     fs::write(path, serde_json::to_vec(value)?)
 }
 
-pub(crate) fn cache_get<T: DeserializeOwned>(
-    app: &AppHandle,
-    kind: &str,
-    key: &str,
+/// The value cached at `path` when fresher than `max_age`, else `fetch` (stored on success);
+/// if the fetch fails (offline, rate limit, 404), a cached copy of any age is still good.
+fn fresh_or_fetch<T: Serialize + DeserializeOwned>(
+    path: Option<PathBuf>,
     max_age: Duration,
-) -> Option<T> {
-    read_fresh(&cache_path(app, kind, key)?, max_age)
-}
-
-pub(crate) fn cache_put<T: Serialize>(app: &AppHandle, kind: &str, key: &str, value: &T) {
-    let Some(path) = cache_path(app, kind, key) else {
-        return;
+    fetch: impl FnOnce() -> Result<T, FetchError>,
+) -> Result<T, FetchError> {
+    let Some(path) = path else {
+        return fetch();
     };
-    if let Err(e) = write_json(&path, value) {
+    if let Some(value) = read_fresh(&path, max_age) {
+        return Ok(value);
+    }
+    let value = match fetch() {
+        Ok(value) => value,
+        Err(e) => return read_fresh(&path, Duration::MAX).ok_or(e),
+    };
+    if let Err(e) = write_json(&path, &value) {
         eprintln!("embed cache write failed: {e}");
     }
+    Ok(value)
 }
 
 static META: LazyLock<Regex> =
@@ -432,15 +437,13 @@ const GIST_FILE_CAP: usize = 200 * 1024;
 pub async fn embed_card(app: AppHandle, url: String) -> Result<Card, String> {
     // Blocking I/O goes to the blocking pool: on an async worker it would stall other IPC.
     tauri::async_runtime::spawn_blocking(move || {
-        if let Some(card) = cache_get(&app, "card", &url, CARD_MAX_AGE) {
-            return Ok(card);
-        }
-        let card = fetch_card(&url).map_err(|e| {
-            eprintln!("embed card failed for {}: {e}", loggable(&url));
-            UNAVAILABLE.to_string()
-        })?;
-        cache_put(&app, "card", &url, &card);
-        Ok(card)
+        let fetch = || {
+            fetch_card(&url).inspect_err(|e| {
+                eprintln!("embed card failed for {}: {e}", loggable(&url));
+            })
+        };
+        fresh_or_fetch(cache_path(&app, "card", &url), CARD_MAX_AGE, fetch)
+            .map_err(|_| UNAVAILABLE.to_string())
     })
     .await
     .map_err(|e| {
@@ -520,15 +523,13 @@ pub async fn embed_gist(app: AppHandle, id: String) -> Result<Vec<GistFile>, Str
         return Err(UNAVAILABLE.to_string());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        if let Some(files) = cache_get(&app, "gist", &id, GIST_MAX_AGE) {
-            return Ok(files);
-        }
-        let files = fetch_gist(&id).map_err(|e| {
-            eprintln!("embed gist {id} failed: {e}");
-            UNAVAILABLE.to_string()
-        })?;
-        cache_put(&app, "gist", &id, &files);
-        Ok(files)
+        let fetch = || {
+            fetch_gist(&id).inspect_err(|e| {
+                eprintln!("embed gist {id} failed: {e}");
+            })
+        };
+        fresh_or_fetch(cache_path(&app, "gist", &id), GIST_MAX_AGE, fetch)
+            .map_err(|_| UNAVAILABLE.to_string())
     })
     .await
     .map_err(|e| {
@@ -635,16 +636,14 @@ pub async fn embed_post(app: AppHandle, url: String) -> Result<Post, String> {
         return Err(UNAVAILABLE.to_string());
     };
     tauri::async_runtime::spawn_blocking(move || {
-        if let Some(post) = cache_get(&app, "post", &url, POST_MAX_AGE) {
-            return Ok(post);
-        }
         // The URL has no query string, so it can be logged.
-        let post = fetch_post(&url).map_err(|e| {
-            eprintln!("embed post {url} failed: {e}");
-            UNAVAILABLE.to_string()
-        })?;
-        cache_put(&app, "post", &url, &post);
-        Ok(post)
+        let fetch = || {
+            fetch_post(&url).inspect_err(|e| {
+                eprintln!("embed post {url} failed: {e}");
+            })
+        };
+        fresh_or_fetch(cache_path(&app, "post", &url), POST_MAX_AGE, fetch)
+            .map_err(|_| UNAVAILABLE.to_string())
     })
     .await
     .map_err(|e| {
@@ -1116,6 +1115,28 @@ mod tests {
         assert!(refresh_pdf(&dir.join("none.pdf"), fail).is_err());
         // A successful refresh is not touched by the fallback.
         assert!(refresh_pdf(&old, || Ok(())).is_ok());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn stale_cache_survives_a_failed_fetch() {
+        let dir = std::env::temp_dir().join(format!("foxnote-cache-{}", std::process::id()));
+        let path = dir.join("embeds/card/x.json");
+        let card = parse_card("<title>Old 🦊</title>", BASE);
+        write_json(&path, &card).unwrap();
+        let fail = || Err(FetchError::Net("offline".into()));
+        // Expired entry and a failed fetch: the old copy is still shown.
+        assert_eq!(
+            fresh_or_fetch(Some(path.clone()), Duration::ZERO, fail).ok(),
+            Some(card)
+        );
+        // Nothing cached: the error surfaces.
+        assert!(fresh_or_fetch::<Card>(Some(dir.join("none.json")), Duration::ZERO, fail).is_err());
+        // A successful fetch wins over the stale copy and replaces it.
+        let new = parse_card("<title>New</title>", BASE);
+        let fetched = fresh_or_fetch(Some(path.clone()), Duration::ZERO, || Ok(new.clone()));
+        assert_eq!(fetched.ok().as_ref(), Some(&new));
+        assert_eq!(read_fresh::<Card>(&path, CARD_MAX_AGE), Some(new));
         fs::remove_dir_all(&dir).unwrap();
     }
 }
