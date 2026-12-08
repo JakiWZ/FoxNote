@@ -44,6 +44,7 @@ import { useOutline } from "./hooks/useOutline";
 import { useFileOps } from "./hooks/useFileOps";
 import { useMenuActions } from "./hooks/useMenuActions";
 import { useVaultTabs } from "./hooks/useVaultTabs";
+import { useNoteIndex } from "./hooks/useNoteIndex";
 import "./styles.css";
 
 type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
@@ -253,44 +254,7 @@ export default function App() {
     [inVault]
   );
 
-  // note name (lower-case) -> every path with that name, for wikilink
-  // resolution. Kept as an array per name (not a single path) because two
-  // notes in different folders can share a name — collapsing them into one
-  // Map entry made the loser silently unreachable by [[link]], with whichever
-  // path the filesystem walk happened to see last winning at random (bug fix).
-  const noteIndex = useMemo(() => {
-    const m = new Map<string, string[]>();
-    for (const [name, path] of mdFiles) {
-      const key = name.toLowerCase();
-      const arr = m.get(key);
-      if (arr) arr.push(path);
-      else m.set(key, [path]);
-    }
-    return m;
-  }, [mdFiles]);
-  const knownNotes = useMemo(() => new Set([...noteIndex.keys()]), [noteIndex]);
-
-  // Resolve a [[link]]/embed name to a concrete path. When several notes
-  // share the name, prefer one in the same folder as the note doing the
-  // linking, then the shallowest path, then alphabetical — deterministic
-  // instead of arbitrary (bug fix, see noteIndex above).
-  const resolveNotePath = useCallback(
-    (name: string, fromPath: string | null): string | undefined => {
-      const candidates = noteIndex.get(name.toLowerCase().replace(/\.md$/, ""));
-      if (!candidates || candidates.length === 0) return undefined;
-      if (candidates.length === 1) return candidates[0];
-      const dirOf = (p: string) => p.slice(0, p.lastIndexOf("/"));
-      if (fromPath) {
-        const sameDir = candidates.find((c) => dirOf(c) === dirOf(fromPath));
-        if (sameDir) return sameDir;
-      }
-      return [...candidates].sort((a, b) => {
-        const depthDiff = a.split("/").length - b.split("/").length;
-        return depthDiff !== 0 ? depthDiff : a.localeCompare(b);
-      })[0];
-    },
-    [noteIndex]
-  );
+  const { knownNotes, resolveNotePath } = useNoteIndex(mdFiles);
 
   // Ref filled below by useVaultTabs, once openFile exists. switchToVault and
   // onHome need to save the tabs of the vault being left, but they're defined
