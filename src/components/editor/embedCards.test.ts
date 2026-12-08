@@ -225,6 +225,20 @@ describe("loadLinkCard — una richiesta per link nella sessione", () => {
     void loadLinkCard(detached, HREF);
     expect(detached.querySelector(".embed-card-title")?.textContent).toBe("tauri-apps/tauri");
   });
+
+  it("a request from before resetCardCache that answers late does not overwrite the newer card", async () => {
+    let answerOld!: (c: Card) => void;
+    api.embedCard.mockReturnValueOnce(new Promise<Card>((r) => (answerOld = r)));
+    const old = loadLinkCard(box(), HREF);
+    resetCardCache();
+    api.embedCard.mockResolvedValueOnce(card({ title: "nuovo" }));
+    await loadLinkCard(box(), HREF);
+    answerOld(card({ title: "vecchio" }));
+    await old;
+    const el = box();
+    void loadLinkCard(el, HREF);
+    expect(el.querySelector(".embed-card-title")?.textContent).toBe("nuovo");
+  });
 });
 
 describe("loadVideoCard", () => {

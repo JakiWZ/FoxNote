@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { marked } from "marked";
 import { markedHighlight } from "marked-highlight";
 import hljs from "highlight.js/lib/common";
@@ -7,7 +7,7 @@ import DOMPurify from "dompurify";
 import "katex/dist/katex.min.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { frameSandbox, isRemote, resolveEmbed } from "../../lib/embeds";
+import { frameSandbox, isRemote, resolveEmbed, type ResolvedEmbed } from "../../lib/embeds";
 import { loadGist, loadLinkCard, loadPdf, loadPost, loadVideoCard } from "./embedCards";
 
 interface Props {
@@ -182,8 +182,24 @@ function embedPlaceholder(provider: string, url: string): string {
   )}</div><button class="embed-load">Carica ${escapeAttr(provider)}</button></div>`;
 }
 
-/** Render ```embed blocks. Runs before marked, so the fence never reaches it. */
-function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
+/**
+ * What a placeholder stands for, worked out from the note's ```embed block.
+ * The DOM only carries the id: markup can be folded into a placeholder (an
+ * unclosed tag on the line before swallows it, and the first copy of a
+ * repeated attribute wins), so nothing an embed loads is ever read from it.
+ */
+type Embed = { key: string } & ({ html: string } | (ResolvedEmbed & { sandbox: string }));
+type Embeds = Map<string, Embed>;
+
+/** Render ```embed blocks into `embeds`. Runs before marked, so the fence never reaches it. */
+function replaceEmbedBlocks(src: string, vault: string, nonce: string, embeds: Embeds): string {
+  let frames = 0;
+  // Ids are unguessable per render, so a placeholder written by hand matches nothing.
+  const add = (e: Embed) => {
+    const id = `${nonce}-${embeds.size}`;
+    embeds.set(id, e);
+    return `data-embed-id="${id}"`;
+  };
   return src.replace(/^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm, (_m, body) => {
     const lines = String(body)
       .split("\n")
@@ -193,42 +209,25 @@ function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
     // An `html` first line means the rest is user HTML, not a URL.
     if (lines[0].toLowerCase() === "html") {
       const html = lines.slice(1).join("\n");
-      return `<div class="embed-box embed-video" data-embed-nonce="${nonce}" data-embed-html="${escapeAttr(html)}">${embedPlaceholder(
-        "HTML",
-        "Codice HTML della nota"
-      )}</div>`;
+      // "index:source": a frame the user loaded stays loaded while the note is edited.
+      const attr = add({ html, key: `${frames++}:${html}` });
+      return `<div class="embed-box embed-video" ${attr}>${embedPlaceholder("HTML", "Codice HTML della nota")}</div>`;
     }
     const r = resolveEmbed(lines[0], (p) => convertFileSrc(`${vault}/${p}`));
     if (!r) {
       return `<div class="embed-card embed-invalid">Embed non valido: ${escapeAttr(lines[0])}</div>`;
     }
-    const cls = `embed-box embed-${r.aspect}`;
+    const attr = add({ ...r, sandbox: frameSandbox(r), key: `${frames}:${r.src}` });
     if (r.kind === "iframe" || r.kind === "pdf") {
-      // A remote PDF is framed from a local copy (see fillEmbed), never from its site.
-      const remotePdf = r.kind === "pdf" && isRemote(r) ? " data-embed-pdf" : "";
-      return `<div class="${cls}" data-embed-nonce="${nonce}" data-embed-src="${escapeAttr(
-        r.src
-      )}" data-embed-sandbox="${frameSandbox(r)}"${remotePdf}>${embedPlaceholder(
-        r.provider,
-        lines[0]
-      )}</div>`;
+      frames++;
+      return `<div class="embed-box embed-${r.aspect}" ${attr}>${embedPlaceholder(r.provider, lines[0])}</div>`;
     }
-    // Cards are filled in after render, from data-embed-url (see fillCard).
-    if (r.kind === "post") {
-      return `<div class="embed-card embed-post" data-embed-nonce="${nonce}" data-embed-url="${escapeAttr(
-        r.href
-      )}" data-embed-post="${escapeAttr(r.src)}"></div>`;
-    }
-    if (r.kind === "gist") {
-      return `<div class="embed-card embed-gist" data-embed-nonce="${nonce}" data-embed-url="${escapeAttr(
-        r.href
-      )}" data-embed-gist="${escapeAttr(r.src)}"></div>`;
-    }
+    // Cards are filled in after render (see fillCard).
+    if (r.kind === "post") return `<div class="embed-card embed-post" ${attr}></div>`;
+    if (r.kind === "gist") return `<div class="embed-card embed-gist" ${attr}></div>`;
     const card = `<div class="embed-card ${
       r.kind === "video-card" ? "embed-video-card" : "embed-link"
-    }" data-embed-nonce="${nonce}" data-embed-url="${escapeAttr(r.href)}"${
-      r.kind === "video-card" ? ` data-embed-thumb="${escapeAttr(r.src)}"` : ""
-    }></div>`;
+    }" ${attr}></div>`;
     if (!r.src || r.kind === "video-card") return card;
     // Unknown domain: CSP frame-src would block it in a frame, so it opens outside.
     // The click goes through the Preview's link handler (openUrl, http(s) only).
@@ -259,79 +258,77 @@ function decodeEntities(s: string): string {
 }
 
 /**
+ * The placeholders this render emitted, with what each stands for. Markup
+ * with an unknown or repeated id is dropped: it is not one of ours.
+ */
+function placeholders(host: HTMLElement | null, embeds: Embeds): [HTMLElement, Embed][] {
+  const out: [HTMLElement, Embed][] = [];
+  const seen = new Set<string>();
+  host?.querySelectorAll<HTMLElement>("[data-embed-id]").forEach((el) => {
+    const id = el.getAttribute("data-embed-id") ?? "";
+    const e = embeds.get(id);
+    if (!e || seen.has(id)) return void el.remove();
+    seen.add(id);
+    out.push([el, e]);
+  });
+  return out;
+}
+
+const isFrame = (e: Embed) => "html" in e || e.kind === "iframe" || e.kind === "pdf";
+
+/**
  * Build the iframe for an embed placeholder. Iframes are created here, never
  * parsed from note markup, so a hand-written <iframe> in a note cannot load
  * anything: it is dropped by the sanitizer along with every other iframe.
  */
-function fillEmbed(box: HTMLElement, nonce: string) {
+function fillEmbed(box: HTMLElement, e: Embed) {
   if (box.querySelector("iframe")) return; // already done
-  // A note can write <div data-embed-src="..."> by hand, and the attribute
-  // survives sanitisation. Only placeholders stamped with this render's nonce
-  // — which note text cannot guess — are honoured.
-  if (box.getAttribute("data-embed-nonce") !== nonce) {
-    box.remove();
-    return;
-  }
   const frame = document.createElement("iframe");
   frame.loading = "lazy";
-  const html = box.getAttribute("data-embed-html");
-  if (html !== null) {
+  if ("html" in e) {
     // User-authored HTML: scripts may run, but without allow-same-origin they
     // get an opaque origin and cannot reach the app or its Tauri bridge.
     frame.setAttribute("sandbox", "allow-scripts");
-    frame.srcdoc = html;
+    frame.srcdoc = e.html;
   } else {
-    const src = box.getAttribute("data-embed-src");
-    if (!src) return;
-    if (box.hasAttribute("data-embed-pdf")) return void loadPdf(box, src);
-    // Defence in depth: even with a valid nonce, never load a URL the provider
-    // allowlist would not have produced.
-    if (!/^https?:\/\//i.test(src) && !src.startsWith("asset:")) return;
-    // Chosen at render time from the note's link (see frameSandbox); missing means strictest.
-    frame.setAttribute("sandbox", box.getAttribute("data-embed-sandbox") ?? "");
+    // A remote PDF is framed from a local copy, never from its site.
+    if (e.kind === "pdf" && isRemote(e)) return void loadPdf(box, e.src);
+    // Defence in depth: never load a URL the provider allowlist would not have produced.
+    if (!/^https?:\/\//i.test(e.src) && !e.src.startsWith("asset:")) return;
+    // Chosen from the note's link (see frameSandbox).
+    frame.setAttribute("sandbox", e.sandbox);
     frame.setAttribute("allow", "fullscreen; clipboard-write");
     frame.setAttribute("allowfullscreen", "");
-    frame.src = src;
+    frame.src = e.src;
   }
   box.replaceChildren(frame);
 }
 
 /** Start loading a card placeholder this render emitted; once per placeholder. */
-function fillCard(box: HTMLElement, nonce: string) {
-  if (box.hasAttribute("data-card")) return;
-  const href = box.getAttribute("data-embed-url") ?? "";
-  // Same nonce rule as fillEmbed: hand-written placeholders fetch nothing.
-  if (box.getAttribute("data-embed-nonce") !== nonce || !/^https?:\/\//i.test(href)) {
-    box.remove();
-    return;
-  }
+function fillCard(box: HTMLElement, e: Embed) {
+  if (box.hasAttribute("data-card") || "html" in e || isFrame(e)) return;
+  if (!/^https?:\/\//i.test(e.href)) return void box.remove();
   box.setAttribute("data-card", "");
-  const post = box.getAttribute("data-embed-post");
-  if (post) return void loadPost(box, post, href);
-  const gist = box.getAttribute("data-embed-gist");
-  if (gist) return void loadGist(box, gist, href);
-  const thumb = box.getAttribute("data-embed-thumb");
-  void (thumb ? loadVideoCard(box, href, thumb) : loadLinkCard(box, href));
+  if (e.kind === "post") return void loadPost(box, e.src, e.href);
+  if (e.kind === "gist") return void loadGist(box, e.src, e.href);
+  void (e.kind === "video-card" ? loadVideoCard(box, e.href, e.src) : loadLinkCard(box, e.href));
 }
 
-function embedKey(box: HTMLElement, index: number): string {
-  return `${index}:${box.getAttribute("data-embed-src") ?? box.getAttribute("data-embed-html")}`;
+function newNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export default function Preview({
   content, vault, knownNotes, resolveNote, onWikiClick, onTagClick, onToggleTask, dark = true,
   memorySaver = false,
 }: Props) {
-  // Unguessable marker for placeholders this component emitted, so markup that
-  // merely looks like an embed cannot get an iframe built for it.
-  const nonce = useMemo(() => {
-    const bytes = new Uint8Array(16);
-    crypto.getRandomValues(bytes);
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  }, []);
   const [html, setHtml] = useState("");
   const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
+  // What the placeholders in `html` stand for; replaced together with it.
+  const embedsRef = useRef<Embeds>(new Map());
   // Embeds the user clicked, as "index:source". Editing the note rebuilds the
   // DOM, and these come back loaded while every other embed stays a placeholder.
   const loadedEmbeds = useRef(new Set<string>());
@@ -372,7 +369,8 @@ export default function Preview({
         return `<div class="transclusion"><div class="transclusion-title">↪ ${name.trim()}</div>\n\n${inner}\n\n</div>`;
       });
 
-      src = replaceEmbedBlocks(src, vault, nonce);
+      const embeds: Embeds = new Map();
+      src = replaceEmbedBlocks(src, vault, newNonce(), embeds);
       const math: string[] = [];
       src = await extractMath(src, math);
       src = transformCallouts(src);
@@ -426,24 +424,24 @@ export default function Preview({
         // confirmation prompt for unknown domains.
         ADD_ATTR: [
           "data-wiki", "data-tag", "data-task", "class", "width", "target", "id",
-          "data-embed-url", "data-embed-src", "data-embed-nonce", "data-embed-sandbox",
-          "data-embed-html", "data-embed-thumb", "data-embed-gist", "data-embed-post", "data-embed-pdf", "rel",
+          "data-embed-id", "rel",
         ],
       });
-      if (!cancelled) setHtml(clean);
+      if (!cancelled) {
+        embedsRef.current = embeds;
+        setHtml(clean);
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [content, vault, resolveNote, nonce]);
+  }, [content, vault, resolveNote]);
 
   // Before paint, so a card already known never shows an empty box. Cards are
   // not iframes: they load whatever memory saver says.
   useLayoutEffect(() => {
-    hostRef.current
-      ?.querySelectorAll<HTMLElement>(".embed-link, .embed-video-card, .embed-gist, .embed-post")
-      .forEach((el) => fillCard(el, nonce));
-  }, [html, nonce]);
+    for (const [el, e] of placeholders(hostRef.current, embedsRef.current)) fillCard(el, e);
+  }, [html]);
 
   // Render any Mermaid diagrams after the HTML is in the DOM.
   useEffect(() => {
@@ -473,12 +471,10 @@ export default function Preview({
     // With memory saver on, embeds load on click only: restore those the user
     // already loaded. Off, every embed loads. Turning it on later leaves
     // frames already loaded in place.
-    hostRef.current
-      ?.querySelectorAll<HTMLElement>("[data-embed-src], [data-embed-html]")
-      .forEach((el, i) => {
-        if (!memorySaver || loadedEmbeds.current.has(embedKey(el, i))) fillEmbed(el, nonce);
-      });
-  }, [html, knownNotes, nonce, dark, memorySaver]);
+    for (const [el, e] of placeholders(hostRef.current, embedsRef.current)) {
+      if (isFrame(e) && (!memorySaver || loadedEmbeds.current.has(e.key))) fillEmbed(el, e);
+    }
+  }, [html, knownNotes, dark, memorySaver]);
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const el = e.target as HTMLElement;
@@ -506,16 +502,12 @@ export default function Preview({
     }
 
     // Embed placeholder: the iframe is only created by this click.
-    const embed = el.closest("button.embed-load")?.closest<HTMLElement>(
-      "[data-embed-src], [data-embed-html]"
-    );
-    if (embed) {
+    const box = el.closest("button.embed-load")?.closest<HTMLElement>("[data-embed-id]");
+    const embed = box && embedsRef.current.get(box.getAttribute("data-embed-id") ?? "");
+    if (box && embed && isFrame(embed)) {
       e.preventDefault();
-      const all = Array.from(
-        hostRef.current?.querySelectorAll<HTMLElement>("[data-embed-src], [data-embed-html]") ?? []
-      );
-      loadedEmbeds.current.add(embedKey(embed, all.indexOf(embed)));
-      fillEmbed(embed, nonce);
+      loadedEmbeds.current.add(embed.key);
+      fillEmbed(box, embed);
       return;
     }
     if (el.matches("input.task-cb")) {

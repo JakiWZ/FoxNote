@@ -92,10 +92,11 @@ function fetchOnce<T>(key: string, load: () => Promise<T>): Promise<T | null> {
     const mine: Promise<T | null> = load()
       .catch(() => null)
       .then((value) => {
+        // Only this very attempt may write or forget: the cache may have been reset or refilled since.
+        if (pending.get(key) !== mine) return value;
         settled.set(key, value);
         if (value === null) {
           setTimeout(() => {
-            // Only forget this very attempt: the cache may have been reset or refilled since.
             if (pending.get(key) !== mine) return;
             pending.delete(key);
             settled.delete(key);

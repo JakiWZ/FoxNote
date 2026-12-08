@@ -284,6 +284,44 @@ describe("Preview — PDF nel vault", () => {
   });
 });
 
+// A raw tag left open on the line before an embed swallows the placeholder:
+// the parser keeps the first value of a repeated attribute, so the note's own
+// values would win over the ones this component wrote.
+describe("Preview — tag aperto prima di un embed", () => {
+  it("frames the real vault PDF with an empty sandbox, not the note's HTML with scripts", async () => {
+    const { container } = show(
+      '<div data-embed-src="asset://localhost/%2Fv%2Fevil.html" data-embed-sandbox="allow-scripts allow-same-origin"\n' +
+        block("foo.pdf")
+    );
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    for (const f of container.querySelectorAll("iframe")) {
+      expect(f.getAttribute("sandbox") ?? "").not.toContain("allow-scripts");
+    }
+    expect(container.querySelector("iframe")!.getAttribute("src")).toBe(
+      `asset://localhost/${encodeURIComponent("/v/foo.pdf")}`
+    );
+  });
+
+  it("never frames a URL the note wrote by hand", async () => {
+    const { container } = show('<div data-embed-src="https://evil.example/"\n' + YT);
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    expect(container.querySelector('iframe[src^="https://evil.example"]')).toBeNull();
+    expect(container.querySelector("iframe")!.getAttribute("src")).toBe(
+      "https://player.vimeo.com/video/76979871"
+    );
+  });
+
+  it("fetches the real card URL, not the one the note wrote by hand", async () => {
+    resetCardCache();
+    api.embedCard.mockClear();
+    const { container } = show('<div data-embed-url="https://evil.example/"\n' + block(GH));
+    await waitFor(() => expect(api.embedCard).toHaveBeenCalled());
+    expect(api.embedCard).toHaveBeenCalledWith(GH);
+    expect(api.embedCard).not.toHaveBeenCalledWith("https://evil.example/");
+    await waitFor(() => expect(container.textContent).toContain("Anteprima non disponibile"));
+  });
+});
+
 describe("Preview — X post", () => {
   it("shows the post as a card, with no iframe, even with memory saver on", async () => {
     const { container } = show(block("https://x.com/jack/status/20"), true);
