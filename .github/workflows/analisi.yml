@@ -8,18 +8,15 @@ name: Analisi statica
 # strumenti di terze parti si installano invece dai loro canali ufficiali con
 # la versione fissata: preferibile a bloccare per hash un digest che non è
 # stato verificato davvero.
+# Manual only (Actions → Run workflow): the same checks run locally in the
+# git hooks (.githooks), and the private repo's Actions minutes are kept for
+# releases.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to the same PR makes the running check worthless.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   clippy:
@@ -82,16 +79,14 @@ jobs:
       # `-o` li lascia passare.
       - run: npm run lint
 
-  # Build check su tutte le piattaforme supportate. Senza questo, rotture di
-  # compilazione su Windows o macOS si vedono solo al tag, quando ormai la
-  # release è già in corso. Sulle PR solo Linux: Windows e macOS consumano i
-  # minuti 2 e 10 volte più in fretta, e restano controllati a ogni push su main.
+  # Build check on every supported platform: run it before tagging a release,
+  # so a Windows or Linux compile break shows up before the release starts.
   build-matrix:
     name: Build check (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
+        platform: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

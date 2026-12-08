@@ -5,15 +5,12 @@ name: Test end-to-end
 # il binario vero. Non girano su macOS — Apple non fornisce un WebDriver per
 # WKWebView — quindi senza questo workflow non li eseguirebbe nessuno, ed è
 # esattamente quello che stava succedendo.
+# Manual only (Actions → Run workflow): the same checks run locally in the
+# git hooks (.githooks), and the private repo's Actions minutes are kept for
+# releases.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
-# A new push to the same PR makes the running check worthless.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   e2e:
