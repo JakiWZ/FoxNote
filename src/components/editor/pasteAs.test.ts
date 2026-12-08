@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { history, undo } from "@codemirror/commands";
+import { history, insertNewline, undo } from "@codemirror/commands";
 import { pasteAs } from "./pasteAs";
 
 const views: EditorView[] = [];
@@ -30,9 +30,9 @@ function paste(view: EditorView, text: string) {
 }
 
 const labels = (v: EditorView) =>
-  [...v.dom.querySelectorAll(".cm-paste-menu button")].map((b) => b.textContent);
+  [...v.dom.querySelectorAll(".cm-paste-menu [role=option]")].map((b) => b.textContent);
 const pick = (v: EditorView, label: string) =>
-  ([...v.dom.querySelectorAll(".cm-paste-menu button")].find((b) => b.textContent === label) as HTMLElement).click();
+  ([...v.dom.querySelectorAll(".cm-paste-menu [role=option]")].find((b) => b.textContent === label) as HTMLElement).click();
 
 describe("pasteAs", () => {
   it("offers URL, Link, Embed YouTube and Scheda for a YouTube link", () => {
@@ -143,5 +143,59 @@ describe("pasteAs", () => {
     expect(v.state.doc.toString()).toBe("https://example.com text");
     pick(v, "Link");
     expect(v.state.doc.toString()).toBe("[example.com](https://example.com) text");
+  });
+
+  it("Enter right after the paste closes the menu and lets the newline through", () => {
+    const v = setup();
+    paste(v, "https://example.com");
+    const ev = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    v.contentDOM.dispatchEvent(ev);
+    expect(labels(v)).toEqual([]);
+    expect(ev.defaultPrevented).toBe(false);
+    expect(v.state.doc.toString()).toBe("https://example.com");
+    insertNewline(v);
+    expect(v.state.doc.toString()).toBe("https://example.com\n");
+  });
+
+  it("choosing URL changes nothing and adds no history entry", () => {
+    const v = setup("a ");
+    paste(v, "https://example.com");
+    pick(v, "URL");
+    expect(labels(v)).toEqual([]);
+    expect(v.state.doc.toString()).toBe("a https://example.com");
+    undo(v);
+    expect(v.state.doc.toString()).toBe("a ");
+  });
+
+  it("closes when the editor loses focus", () => {
+    const v = setup();
+    paste(v, "https://example.com");
+    v.contentDOM.dispatchEvent(new FocusEvent("blur"));
+    expect(v.dom.querySelector(".cm-paste-menu")).toBeNull();
+    expect(v.state.doc.toString()).toBe("https://example.com");
+  });
+
+  it("exposes a listbox and the active option to assistive tech, removed on close", () => {
+    const v = setup();
+    paste(v, "https://example.com");
+    const list = v.dom.querySelector("[role=listbox]")!;
+    const opts = [...v.dom.querySelectorAll("[role=option]")];
+    expect(opts.map((o) => o.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
+    expect(v.contentDOM.getAttribute("aria-activedescendant")).toBe(opts[0].id);
+    expect(v.contentDOM.getAttribute("aria-controls")).toBe(list.id);
+    v.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    const after = [...v.dom.querySelectorAll("[role=option]")];
+    expect(after[1].getAttribute("aria-selected")).toBe("true");
+    expect(v.contentDOM.getAttribute("aria-activedescendant")).toBe(after[1].id);
+    v.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(v.contentDOM.hasAttribute("aria-activedescendant")).toBe(false);
+  });
+
+  it("keeps the same tooltip element while arrowing", () => {
+    const v = setup();
+    paste(v, "https://example.com");
+    const dom = v.dom.querySelector(".cm-paste-menu");
+    v.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(v.dom.querySelector(".cm-paste-menu")).toBe(dom);
   });
 });

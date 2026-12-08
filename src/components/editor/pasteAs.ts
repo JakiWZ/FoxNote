@@ -15,11 +15,18 @@ interface Menu {
   to: number;
   items: Item[];
   sel: number;
+  /** False until an arrow key is used: Enter then still means «newline». */
+  moved: boolean;
+  /** Stable while the menu is open, so CodeMirror updates the view instead of rebuilding it. */
+  tooltip: Tooltip;
+  /** Prefix of the DOM ids used by aria-activedescendant. */
+  id: string;
 }
 
 const open = StateEffect.define<Menu>();
 const close = StateEffect.define<null>();
 const move = StateEffect.define<number>();
+let menuCount = 0;
 const ownChange = Annotation.define<boolean>();
 
 const EMBED_KINDS = new Set(["iframe", "video-card", "gist", "post", "pdf"]);
@@ -56,6 +63,11 @@ function menuItems(url: string): Item[] {
   return items;
 }
 
+function newMenu(from: number, to: number, url: string): Menu {
+  const tooltip: Tooltip = { pos: to, above: false, create: menuView };
+  return { from, to, items: menuItems(url), sel: 0, moved: false, tooltip, id: `cm-paste-${++menuCount}` };
+}
+
 const menuField = StateField.define<Menu | null>({
   create: () => null,
   update(value, tr) {
@@ -64,23 +76,37 @@ const menuField = StateField.define<Menu | null>({
       if (e.is(close)) return null;
       if (e.is(move) && value) {
         const n = value.items.length;
-        return { ...value, sel: (value.sel + e.value + n) % n };
+        return { ...value, sel: (value.sel + e.value + n) % n, moved: true };
       }
     }
     // Any edit or cursor move other than ours means the user went on typing.
     return value && (tr.docChanged || tr.selection) && !tr.annotation(ownChange) ? null : value;
   },
-  provide: (f) =>
-    showTooltip.compute([f], (state): Tooltip | null => {
+  provide: (f) => [
+    showTooltip.compute([f], (state) => state.field(f)?.tooltip ?? null),
+    EditorView.contentAttributes.compute([f], (state): Record<string, string> => {
       const m = state.field(f);
-      return m ? { pos: m.to, above: false, create: (view) => menuView(view) } : null;
+      return m
+        ? {
+            "aria-controls": `${m.id}-list`,
+            "aria-expanded": "true",
+            "aria-activedescendant": `${m.id}-${m.sel}`,
+          }
+        : {};
     }),
+  ],
 });
 
 function apply(view: EditorView, index: number) {
   const m = view.state.field(menuField);
   const item = m?.items[index];
   if (!m || !item) return;
+  // «URL» keeps the text as pasted: just close, no change and no history entry.
+  if (index === 0) {
+    view.dispatch({ effects: close.of(null) });
+    view.focus();
+    return;
+  }
   const { from, to } = m;
   let text = item.text;
   if (text.startsWith("```")) {
@@ -102,17 +128,18 @@ function apply(view: EditorView, index: number) {
 function menuView(view: EditorView) {
   const dom = document.createElement("div");
   dom.className = "cm-paste-menu";
-  dom.setAttribute("role", "menu");
+  dom.setAttribute("role", "listbox");
+  dom.id = `${view.state.field(menuField)!.id}-list`;
   // Keep focus (and the selection) in the editor when the menu is clicked.
   dom.addEventListener("mousedown", (e) => e.preventDefault());
   const render = (m: Menu) => {
     dom.replaceChildren(
       ...m.items.map((it, i) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.setAttribute("role", "menuitem");
+        const b = document.createElement("div");
+        b.setAttribute("role", "option");
+        b.id = `${m.id}-${i}`;
         b.textContent = it.label;
-        if (i === m.sel) b.setAttribute("aria-selected", "true");
+        b.setAttribute("aria-selected", String(i === m.sel));
         b.addEventListener("click", () => apply(view, i));
         return b;
       }),
@@ -154,11 +181,27 @@ export function pasteAs() {
       keymap.of([
         { key: "ArrowDown", run: run((v) => v.dispatch({ effects: move.of(1) })) },
         { key: "ArrowUp", run: run((v) => v.dispatch({ effects: move.of(-1) })) },
-        { key: "Enter", run: run((v, m) => apply(v, m.sel)) },
+        {
+          key: "Enter",
+          run(v) {
+            const m = v.state.field(menuField);
+            if (!m) return false;
+            if (m.moved) {
+              apply(v, m.sel);
+              return true;
+            }
+            // Untouched menu: behave like a normal paste, so Enter adds a newline.
+            v.dispatch({ effects: close.of(null) });
+            return false;
+          },
+        },
         { key: "Escape", run: run((v) => v.dispatch({ effects: close.of(null) })) },
       ]),
     ),
     EditorView.domEventHandlers({
+      blur(_e, view) {
+        if (view.state.field(menuField)) view.dispatch({ effects: close.of(null) });
+      },
       paste(event, view) {
         const data = event.clipboardData;
         if (!data || Array.from(data.items ?? []).some((it) => it.type.startsWith("image/"))) return false;
@@ -172,7 +215,7 @@ export function pasteAs() {
         view.dispatch({
           changes: { from, to, insert: url },
           selection: { anchor: from + url.length },
-          effects: open.of({ from, to: from + url.length, items: menuItems(url), sel: 0 }),
+          effects: open.of(newMenu(from, from + url.length, url)),
           annotations: [ownChange.of(true), isolateHistory.of("full")],
           userEvent: "input.paste",
           scrollIntoView: true,

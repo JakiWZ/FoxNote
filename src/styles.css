@@ -1745,14 +1745,14 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
 .git-history-diff .git-diff { flex: 1; max-height: none; margin: 0; }
 
 /* ---- «Incolla come…» menu ---- */
-.cm-tooltip .cm-paste-menu {
-  display: flex; flex-direction: column; min-width: 150px; padding: 4px;
+.cm-tooltip.cm-paste-menu {
+  min-width: 150px; padding: 4px;
   background: var(--bg-alt); border: 1px solid var(--border); border-radius: 8px;
   box-shadow: 0 10px 30px rgba(0,0,0,0.35); font-family: var(--font-ui);
 }
-.cm-paste-menu button {
-  padding: 6px 10px; text-align: left; cursor: pointer; border: none; border-radius: 5px;
-  background: none; color: var(--text); font: inherit; font-size: 13px; line-height: 1.4;
+.cm-paste-menu [role=option] {
+  padding: 6px 10px; cursor: pointer; border-radius: 5px;
+  color: var(--text); font-size: 13px; line-height: 1.4;
 }
-.cm-paste-menu button:hover,
-.cm-paste-menu button[aria-selected] { background: var(--accent-soft); }
+.cm-paste-menu [role=option]:hover,
+.cm-paste-menu [role=option][aria-selected=true] { background: var(--accent-soft); }
