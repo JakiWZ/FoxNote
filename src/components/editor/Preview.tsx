@@ -314,6 +314,61 @@ function fillCard(box: HTMLElement, e: Embed) {
   void (e.kind === "video-card" ? loadVideoCard(box, e.href, e.src) : loadLinkCard(box, e.href));
 }
 
+// The markup each top-level node had when inserted, with embed ids swapped for keys.
+const markup = new WeakMap<Node, string>();
+// The embed key of each placeholder when inserted; undefined for one that is not ours.
+const placeholderKey = new WeakMap<Element, string | undefined>();
+const placeholderEls = (e: Element) =>
+  [e, ...e.querySelectorAll("[data-embed-id]")].filter((x) => x.hasAttribute("data-embed-id"));
+
+/**
+ * Show `html` in `host`, keeping top-level nodes whose markup did not change.
+ * WebKit reloads an iframe that leaves the document, so a frame stays loaded
+ * only if its node is never removed; a block moved elsewhere still reloads.
+ */
+function patchHtml(host: HTMLElement, html: string, embeds: Embeds) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html;
+  const sig = (n: Node) =>
+    n instanceof Element
+      ? n.outerHTML.replace(/data-embed-id="([^"]*)"/g, (_m, id) => `data-embed-key="${embeds.get(id)?.key ?? id}"`)
+      : `${n.nodeType}:${n.textContent}`;
+  const old = new Map<string, Node[]>();
+  for (const n of host.childNodes) {
+    const k = markup.get(n);
+    if (k !== undefined) old.set(k, [...(old.get(k) ?? []), n]);
+  }
+  const next = [...tpl.content.childNodes].map((n) => {
+    const k = sig(n);
+    const kept = old.get(k)?.shift();
+    markup.set(kept ?? n, k);
+    if (!(n instanceof Element)) return kept ?? n;
+    const fresh = placeholderEls(n);
+    if (!(kept instanceof Element)) {
+      for (const e of fresh) placeholderKey.set(e, embeds.get(e.getAttribute("data-embed-id")!)?.key);
+      return n;
+    }
+    // Give the kept placeholders this render's ids, matched by key: some were removed
+    // after insertion (hand-written fakes, bad links), so positions no longer line up.
+    const ids = new Map<string | undefined, string[]>();
+    for (const e of fresh) {
+      const key = embeds.get(e.getAttribute("data-embed-id")!)?.key;
+      ids.set(key, [...(ids.get(key) ?? []), e.getAttribute("data-embed-id")!]);
+    }
+    for (const e of placeholderEls(kept)) {
+      const id = ids.get(placeholderKey.get(e))?.shift();
+      if (id && placeholderKey.get(e) !== undefined) e.setAttribute("data-embed-id", id);
+      else e.remove();
+    }
+    return kept;
+  });
+  const keep = new Set(next);
+  for (const n of [...host.childNodes]) if (!keep.has(n)) n.remove();
+  next.forEach((n, i) => {
+    if (host.childNodes[i] !== n) host.insertBefore(n, host.childNodes[i] ?? null);
+  });
+}
+
 function newNonce(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -440,6 +495,7 @@ export default function Preview({
   // Before paint, so a card already known never shows an empty box. Cards are
   // not iframes: they load whatever memory saver says.
   useLayoutEffect(() => {
+    if (hostRef.current) patchHtml(hostRef.current, html, embedsRef.current);
     for (const [el, e] of placeholders(hostRef.current, embedsRef.current)) fillCard(el, e);
   }, [html]);
 
@@ -466,7 +522,7 @@ export default function Preview({
     // Mark missing wikilinks.
     hostRef.current?.querySelectorAll("a.wikilink").forEach((el) => {
       const name = decodeURIComponent(el.getAttribute("data-wiki") || "").toLowerCase();
-      if (!knownNotes.has(name)) el.classList.add("missing");
+      el.classList.toggle("missing", !knownNotes.has(name));
     });
     // With memory saver on, embeds load on click only: restore those the user
     // already loaded. Off, every embed loads. Turning it on later leaves
@@ -544,7 +600,6 @@ export default function Preview({
         onMouseOver={handleMouseOver}
         onMouseOut={handleMouseOut}
         ref={hostRef}
-        dangerouslySetInnerHTML={{ __html: html }}
       />
       {hover && (
         <div className="hover-preview" style={{ left: hover.x, top: hover.y }}>

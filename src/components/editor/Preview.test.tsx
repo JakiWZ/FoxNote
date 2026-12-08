@@ -128,6 +128,59 @@ describe("Preview — embed legittimi", () => {
   });
 });
 
+describe("Preview — modifica della nota con embed già caricati", () => {
+  it("keeps the same iframe while text elsewhere changes, so a playing video does not reload", async () => {
+    const { container, rerender } = show("Testo\n\n" + YT);
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    const frame = container.querySelector("iframe");
+    rerender(<Preview {...base} content={"Testo cambiato\n\n" + YT} />);
+    await waitFor(() => expect(container.textContent).toContain("Testo cambiato"));
+    expect(container.querySelector("iframe")).toBe(frame);
+    rerender(<Preview {...base} content={"Nuova riga\n\nTesto cambiato\n\n" + YT} />);
+    await waitFor(() => expect(container.textContent).toContain("Nuova riga"));
+    expect(container.querySelector("iframe")).toBe(frame);
+  });
+
+  it("builds a new iframe when the embed's own link changes", async () => {
+    const { container, rerender } = show(YT);
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    const frame = container.querySelector("iframe");
+    rerender(<Preview {...base} content={"```embed\nhttps://vimeo.com/1\n```"} />);
+    await waitFor(() => expect(container.querySelector("iframe")).not.toBe(frame));
+    expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    expect(container.querySelector("iframe")?.getAttribute("src")).toContain("/1");
+  });
+
+  it("follows deleted and reordered blocks", async () => {
+    const { container, rerender } = show("Uno\n\nDue\n\nTre");
+    await waitFor(() => expect(container.textContent).toContain("Tre"));
+    rerender(<Preview {...base} content={"Tre\n\nUno"} />);
+    await waitFor(() => expect(container.textContent).not.toContain("Due"));
+    expect([...container.querySelectorAll(".preview > p")].map((p) => p.textContent)).toEqual(["Tre", "Uno"]);
+  });
+
+  it("a fake placeholder in a kept block does not shift the real embeds' ids", async () => {
+    // One block: a hand-written placeholder (removed) before two real ones, kept across the edit.
+    const block = `<div>\n<div data-embed-id="finto"></div>\n\n${YT}\n\n\`\`\`embed\nhttps://embed.figma.com/design/abc/x\n\`\`\`\n</div>`;
+    const { container, rerender } = render(<Preview {...base} content={block} memorySaver />);
+    await waitFor(() => expect(container.querySelectorAll("button.embed-load")).toHaveLength(2));
+    rerender(<Preview {...base} content={block + "\n\naltro"} memorySaver />);
+    await waitFor(() => expect(container.textContent).toContain("altro"));
+    const btns = container.querySelectorAll<HTMLButtonElement>("button.embed-load");
+    expect(btns).toHaveLength(2);
+    fireEvent.click(btns[1]);
+    expect(container.querySelector("iframe")?.getAttribute("src")).toContain("figma.com");
+  });
+
+  it("drops the missing mark of a kept link once the note exists", async () => {
+    const { container, rerender } = show("[[Nuova]]\n\naltro");
+    await waitFor(() => expect(container.querySelector("a.wikilink.missing")).toBeTruthy());
+    rerender(<Preview {...base} knownNotes={new Set(["nuova"])} content={"[[Nuova]]\n\naltro testo"} />);
+    await waitFor(() => expect(container.textContent).toContain("altro testo"));
+    expect(container.querySelector("a.wikilink.missing")).toBeNull();
+  });
+});
+
 describe("Preview — Risparmio memoria attivo", () => {
   it("keeps user HTML in an opaque origin once loaded", async () => {
     const { container } = show("```embed\nhtml\n<b>ciao</b>\n```", true);
