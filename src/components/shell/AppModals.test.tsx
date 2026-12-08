@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import AppModals from "./AppModals";
 import { DEFAULT_SETTINGS } from "../../lib/settings";
 
@@ -39,6 +39,15 @@ describe("AppModals — overlay caricati su richiesta", () => {
     expect(cover).not.toBeNull();
     expect(document.activeElement).toBe(cover);
     expect(container.querySelector(".settings-modal")).toBeNull();
+  });
+
+  it("keeps the focus on the cover across parent re-renders", () => {
+    const { container, rerender } = render(<AppModals {...base} needsUnlock />);
+    const cover = container.querySelector<HTMLElement>("[data-cover]")!;
+    const spy = vi.spyOn(cover, "focus");
+    rerender(<AppModals {...base} needsUnlock toast="x" />);
+    rerender(<AppModals {...base} needsUnlock toast="y" />);
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it("does not show the unlock panel without a vault", () => {
@@ -105,6 +114,23 @@ describe("AppModals — caricamento fallito", () => {
     expect(document.querySelector("[data-cover]")).toBeNull();
     screen.getByText("Impossibile caricare il pannello.").click();
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("the load-error toast closes itself, like the global one", async () => {
+    const Modals = await withImport("./SettingsModal", fail);
+    const onClose = vi.fn();
+    // Fake clock installed before the toast mounts; it still ticks, so findBy works.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<Modals {...base} showSettings onSettingsClose={onClose} />);
+      await screen.findByText("Impossibile caricare il pannello.");
+      act(() => void vi.advanceTimersByTime(1000));
+      expect(onClose).not.toHaveBeenCalled();
+      act(() => void vi.advanceTimersByTime(4000));
+      expect(onClose).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("retries the import when the overlay is opened again", async () => {

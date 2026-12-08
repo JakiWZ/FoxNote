@@ -2,7 +2,7 @@
 // template picker, the trash/settings/unlock/help modals, the file-tree
 // context menu, the toast and the embed / input dialogs. App.tsx renders a
 // single <AppModals {...} /> at the end of its tree.
-import { Component, Suspense, lazy, useMemo } from "react";
+import { Component, Suspense, lazy, useEffect, useMemo, useRef } from "react";
 import type { ComponentType, ReactNode } from "react";
 import type { Command } from "../panels/CommandPalette";
 import CommandPalette from "../panels/CommandPalette";
@@ -35,10 +35,21 @@ class OverlayBoundary extends Component<
 
 const LOAD_FAILED = "Impossibile caricare il pannello.";
 
-// Opaque cover that takes the focus, so keys never reach the app underneath.
+// Like the global toast, it goes away by itself, so the hotkey can reopen the panel.
+function LoadFailedToast({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    const t = window.setTimeout(onClose, 4500);
+    return () => clearTimeout(t);
+  }, [onClose]);
+  return <ToastBox msg={LOAD_FAILED} onClose={onClose} />;
+}
+
+// Dims the app and takes focus; window-level hotkeys still fire.
 function Cover({ children }: { children?: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => ref.current?.focus(), []);
   return (
-    <div className="modal-overlay" data-cover tabIndex={-1} ref={(el) => el?.focus()}>
+    <div className="modal-overlay" data-cover tabIndex={-1} ref={ref}>
       {children}
     </div>
   );
@@ -62,7 +73,7 @@ function Overlay<P>({
 }) {
   const Loaded = useMemo(() => lazy(load), [load]);
   return (
-    <OverlayBoundary failed={failed ?? <ToastBox msg={LOAD_FAILED} onClose={onClose} />}>
+    <OverlayBoundary failed={failed ?? <LoadFailedToast onClose={onClose} />}>
       <Suspense fallback={covering ? <Cover /> : null}>{render(Loaded)}</Suspense>
     </OverlayBoundary>
   );
