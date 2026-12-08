@@ -183,13 +183,8 @@ fn next_hop(current: &Url, location: &str) -> Result<Url, FetchError> {
     Ok(next)
 }
 
-/// GET a public http(s) URL: returns the final URL, the content type and at most `cap`
-/// bytes of the body (a longer body is cut at `cap`).
-pub(crate) fn safe_get(url: &str, cap: usize) -> Result<(String, String, Vec<u8>), FetchError> {
-    safe_get_until(url, cap, Instant::now() + TIMEOUT)
-}
-
-/// `safe_get` within a caller's `deadline`, so one budget can cover several requests.
+/// GET a public http(s) URL before `deadline`: returns the final URL, the content type
+/// and at most `cap` bytes of the body (a longer body is cut at `cap`).
 fn safe_get_until(
     url: &str,
     cap: usize,
@@ -752,8 +747,11 @@ fn check_pdf(content_type: &str, body: &[u8]) -> Result<(), FetchError> {
     Ok(())
 }
 
+/// 20 MB in 8 s needs ~20 Mbit/s: PDFs get longer, so slow lines still show them.
+const PDF_TIMEOUT: Duration = Duration::from_secs(30);
+
 fn fetch_pdf(url: &str, path: &Path) -> Result<(), FetchError> {
-    let (_, content_type, body) = safe_get(url, PDF_CAP)?;
+    let (_, content_type, body) = safe_get_until(url, PDF_CAP, Instant::now() + PDF_TIMEOUT)?;
     check_pdf(&content_type, &body)?;
     write_whole(path, &body).map_err(|e| FetchError::Net(e.to_string()))
 }
@@ -1114,7 +1112,10 @@ mod tests {
             "data:,x",
         ] {
             assert!(
-                matches!(safe_get(url, 10), Err(FetchError::BadUrl)),
+                matches!(
+                    safe_get_until(url, 10, Instant::now() + TIMEOUT),
+                    Err(FetchError::BadUrl)
+                ),
                 "{url}"
             );
         }
@@ -1127,7 +1128,10 @@ mod tests {
             "https://[::ffff:10.0.0.1]/",
         ] {
             assert!(
-                matches!(safe_get(url, 10), Err(FetchError::Blocked)),
+                matches!(
+                    safe_get_until(url, 10, Instant::now() + TIMEOUT),
+                    Err(FetchError::Blocked)
+                ),
                 "{url}"
             );
         }
