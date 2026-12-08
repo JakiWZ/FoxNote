@@ -520,22 +520,34 @@ fn fetch_card(url: &str) -> Result<Card, FetchError> {
     // Page and image share one 8 s budget.
     let deadline = Instant::now() + TIMEOUT;
     let (final_url, content_type, body) = safe_get_until(url, HTML_CAP, deadline)?;
+    Ok(card_from(&final_url, &content_type, &body, |img| {
+        image_data_url(img, deadline)
+    }))
+}
+
+/// The card for a fetched response; `fetch_image` turns the page's image URL into a `data:` URL.
+fn card_from(
+    final_url: &str,
+    content_type: &str,
+    body: &[u8],
+    fetch_image: impl FnOnce(&str) -> Option<String>,
+) -> Card {
     // A direct image link (a video thumbnail) is its own card image.
-    if let Some(image) = data_url(&content_type, &body) {
-        return Ok(Card {
+    if let Some(image) = data_url(content_type, body) {
+        return Card {
             image: Some(image),
-            ..parse_card("", &final_url)
-        });
+            ..parse_card("", final_url)
+        };
     }
     // A file that is not a page (zip, video…) gets the plain card: title = host.
-    let html = if is_page(&content_type) {
-        decode_page(&content_type, &body)
+    let html = if is_page(content_type) {
+        decode_page(content_type, body)
     } else {
         String::new()
     };
-    let mut card = parse_card(&html, &final_url);
-    card.image = card.image.and_then(|img| image_data_url(&img, deadline));
-    Ok(card)
+    let mut card = parse_card(&html, final_url);
+    card.image = card.image.and_then(|img| fetch_image(&img));
+    card
 }
 
 const UNAVAILABLE: &str = "Anteprima non disponibile";
@@ -928,6 +940,43 @@ pub async fn vault_pdf(app: AppHandle, path: String) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn card_from_handles_images_pages_and_other_files() {
+        let no_fetch = |_: &str| -> Option<String> { panic!("no image request expected") };
+        // A direct image link is its own image, with no second request.
+        let c = card_from(
+            "https://i.ytimg.com/vi/x/hq.jpg",
+            "image/jpeg",
+            b"jpg",
+            no_fetch,
+        );
+        assert_eq!(c.image.as_deref(), Some("data:image/jpeg;base64,anBn"));
+        assert_eq!(c.title, "i.ytimg.com");
+        // A page: its og:image, made absolute, goes to the image fetch.
+        let page = [
+            &br#"<meta property="og:title" content="Caff"#[..],
+            b"\xe8",
+            br#""><meta property="og:image" content="/a.png">"#,
+        ]
+        .concat();
+        let mut asked = String::new();
+        let c = card_from("https://ex.it/p", "text/html; charset=latin1", &page, |u| {
+            asked = u.to_string();
+            Some("data:image/png;base64,AA==".into())
+        });
+        assert_eq!(asked, "https://ex.it/a.png");
+        assert_eq!(c.title, "Caffè");
+        assert_eq!(c.image.as_deref(), Some("data:image/png;base64,AA=="));
+        // An image the fetch refuses leaves the card without one.
+        assert_eq!(
+            card_from("https://ex.it/p", "text/html", &page, |_| None).image,
+            None
+        );
+        // A zip is not read: plain card with the host.
+        let c = card_from("https://ex.it/f.zip", "application/zip", &page, no_fetch);
+        assert_eq!((c.title.as_str(), c.image), ("ex.it", None));
+    }
 
     #[test]
     fn tunnels_and_documentation_ranges_are_not_public() {
