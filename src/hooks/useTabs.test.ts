@@ -37,7 +37,7 @@ describe("testo scritto mentre un salvataggio è in corso", () => {
     vi.mocked(writeFile).mockReset();
   });
 
-  it.fails("pannello sinistro: resta da salvare, con la sua bozza", async () => {
+  it("pannello sinistro: resta da salvare, con la sua bozza", async () => {
     const { result } = await openNote();
     act(() => result.current.updateContent(NOTE, "uno"));
     const finish = pendingWrite();
@@ -54,7 +54,7 @@ describe("testo scritto mentre un salvataggio è in corso", () => {
     expect(localStorage.getItem(draftKey(NOTE))).toBe("uno due");
   });
 
-  it.fails("pannello destro: il testo nuovo non viene sostituito da quello salvato", async () => {
+  it("pannello destro: il testo nuovo non viene sostituito da quello salvato", async () => {
     const { result } = await openNote();
     act(() => result.current.openInRightPane(result.current.tabs[0]));
     act(() => result.current.updateRight("uno"));

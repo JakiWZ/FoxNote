@@ -221,10 +221,13 @@ export function useTabs(
       if (!tab) return;
       try {
         await writeFile(p, tab.content);
+        // Text typed while the write was in flight is still unsaved.
         setTabs((ts) =>
-          ts.map((t) => (t.path === p ? { ...t, dirty: false } : t))
+          ts.map((t) =>
+            t.path === p && t.content === tab.content ? { ...t, dirty: false } : t
+          )
         );
-        localStorage.removeItem(draftKey(p));
+        if (localStorage.getItem(draftKey(p)) === tab.content) localStorage.removeItem(draftKey(p));
       } catch (e) {
         opts.notify(`Errore nel salvataggio: ${String(e)}`);
       }
@@ -267,8 +270,14 @@ export function useTabs(
     if (!rightTab) return;
     try {
       await writeFile(rightTab.path, rightTab.content);
-      setRightTab({ ...rightTab, dirty: false });
-      localStorage.removeItem(draftKey(rightTab.path));
+      setRightTab((r) =>
+        r && r.path === rightTab.path && r.content === rightTab.content
+          ? { ...r, dirty: false }
+          : r
+      );
+      if (localStorage.getItem(draftKey(rightTab.path)) === rightTab.content) {
+        localStorage.removeItem(draftKey(rightTab.path));
+      }
       // Reflect the change in the left pane if the same note is open there.
       setTabs((ts) =>
         ts.map((t) =>
