@@ -128,6 +128,22 @@ describe("Preview — embed legittimi", () => {
   });
 });
 
+describe("Preview — immagini del vault", () => {
+  it("keeps the asset:// address of a vault image (macOS serves vault files there)", async () => {
+    const { container } = show("![[foto.png]]");
+    await waitFor(() => expect(container.querySelector("img.embed-img")).toBeTruthy());
+    expect(container.querySelector("img.embed-img")?.getAttribute("src")).toBe(
+      `asset://localhost/${encodeURIComponent("/v/foto.png")}`
+    );
+  });
+
+  it("still drops javascript: links", async () => {
+    const { container } = show('<a href="javascript:alert(1)">x</a> [y](javascript:alert(2))');
+    await waitFor(() => expect(container.textContent).toContain("x"));
+    expect(container.innerHTML).not.toContain("javascript:");
+  });
+});
+
 describe("Preview — modifica della nota con embed già caricati", () => {
   it("keeps the same iframe while text elsewhere changes, so a playing video does not reload", async () => {
     const { container, rerender } = show("Testo\n\n" + YT);

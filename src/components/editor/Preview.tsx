@@ -472,6 +472,9 @@ export default function Preview({
       }
 
       const clean = DOMPurify.sanitize(raw, {
+        // DOMPurify's default list plus asset:, where macOS serves vault files (Rust scopes which).
+        ALLOWED_URI_REGEXP:
+          /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|asset):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
         // No iframes survive sanitisation: embeds are emitted as placeholder
         // divs and turned into iframes below, in code we control. Letting
         // iframes through here would also let an <iframe src> written by hand
