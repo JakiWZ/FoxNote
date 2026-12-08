@@ -3,6 +3,7 @@ mod fuzz;
 mod git;
 mod repos;
 mod terminal;
+mod unfurl;
 mod vault;
 mod watcher;
 
@@ -102,6 +103,8 @@ pub fn run() {
             crypto::crypto_note_encrypted,
             crypto::crypto_encrypt_note,
             crypto::crypto_decrypt_note,
+            // embeds
+            unfurl::embed_card,
             // watcher
             watcher::watch_vault,
             // terminal

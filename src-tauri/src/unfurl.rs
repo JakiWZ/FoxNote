@@ -1,0 +1,571 @@
+//! Link cards: fetch a public web page safely and read its Open Graph tags.
+
+use std::fmt;
+use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{self, Read};
+use std::net::{IpAddr, Ipv4Addr};
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use std::time::Duration;
+
+use base64::Engine;
+use regex::Regex;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, Url};
+use ureq::config::Config;
+use ureq::http::Uri;
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
+
+const TIMEOUT: Duration = Duration::from_secs(8);
+const MAX_REDIRECTS: usize = 3;
+const HTML_CAP: usize = 2 * 1024 * 1024;
+const IMAGE_CAP: usize = 512 * 1024;
+const CARD_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+const TITLE_MAX: usize = 200;
+const DESCRIPTION_MAX: usize = 500;
+const BLOCKED: &str = "address is not public";
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Card {
+    title: String,
+    description: String,
+    site: String,
+    /// A `data:` URL once fetched; `parse_card` leaves the absolute image URL here.
+    image: Option<String>,
+    url: String,
+}
+
+#[derive(Debug)]
+pub(crate) enum FetchError {
+    BadUrl,
+    Blocked,
+    Status(u16),
+    TooManyRedirects,
+    Net(String),
+}
+
+impl fmt::Display for FetchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BadUrl => f.write_str("not an http(s) URL"),
+            Self::Blocked => f.write_str(BLOCKED),
+            Self::Status(code) => write!(f, "HTTP status {code}"),
+            Self::TooManyRedirects => f.write_str("too many redirects"),
+            Self::Net(msg) => f.write_str(msg),
+        }
+    }
+}
+
+impl From<ureq::Error> for FetchError {
+    fn from(err: ureq::Error) -> Self {
+        match err {
+            ureq::Error::Io(e) if e.kind() == io::ErrorKind::PermissionDenied => Self::Blocked,
+            // These variants echo the URL, query string included: keep it out of the logs.
+            ureq::Error::BadUri(_) | ureq::Error::Http(_) => Self::BadUrl,
+            other => Self::Net(other.to_string()),
+        }
+    }
+}
+
+/// True only for globally routable unicast addresses.
+fn is_public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_public_v4(v4),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_public_v4(v4);
+            }
+            let first = v6.segments()[0];
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (first & 0xfe00) == 0xfc00 // unique local fc00::/7
+                || (first & 0xffc0) == 0xfe80 // link-local fe80::/10
+                || (first & 0xffc0) == 0xfec0 // deprecated site-local fec0::/10
+                // IPv4-compatible ::/96 and NAT64 64:ff9b::/96 can carry a private IPv4.
+                || v6.segments()[..6] == [0; 6]
+                || v6.segments()[..6] == [0x64, 0xff9b, 0, 0, 0, 0])
+        }
+    }
+}
+
+fn is_public_v4(ip: Ipv4Addr) -> bool {
+    let [a, b, c, _] = ip.octets();
+    !(ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_multicast()
+        || ip.is_broadcast()
+        || a == 0 // "this network" 0.0.0.0/8
+        || (a == 100 && (b & 0xc0) == 64) // carrier-grade NAT 100.64.0.0/10
+        || (a == 192 && b == 0 && c == 0) // IETF protocol assignments
+        || (a == 198 && (b & 0xfe) == 18) // benchmarking 198.18.0.0/15
+        || a >= 240) // reserved 240.0.0.0/4
+}
+
+/// Resolves like ureq does, then refuses the whole host if any address is not public.
+/// ureq connects only to the addresses returned here, so the check and the connection
+/// use the same lookup: DNS cannot change the answer in between.
+#[derive(Debug)]
+struct PublicOnly(DefaultResolver);
+
+impl Resolver for PublicOnly {
+    fn resolve(
+        &self,
+        uri: &Uri,
+        config: &Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let addrs = self.0.resolve(uri, config, timeout)?;
+        if addrs.iter().all(|a| is_public(a.ip())) {
+            Ok(addrs)
+        } else {
+            Err(io::Error::new(io::ErrorKind::PermissionDenied, BLOCKED).into())
+        }
+    }
+}
+
+fn agent() -> ureq::Agent {
+    let config = ureq::Agent::config_builder()
+        .timeout_global(Some(TIMEOUT))
+        // Redirects are followed by hand so each hop is re-checked.
+        .max_redirects(0)
+        .http_status_as_error(false)
+        // An environment proxy would be resolved instead of the target, skipping the check.
+        .proxy(None)
+        .user_agent("FoxNote")
+        .build();
+    ureq::Agent::with_parts(
+        config,
+        DefaultConnector::default(),
+        PublicOnly(DefaultResolver::default()),
+    )
+}
+
+fn checked_url(url: &str) -> Result<Url, FetchError> {
+    let url = Url::parse(url).map_err(|_| FetchError::BadUrl)?;
+    if matches!(url.scheme(), "http" | "https") && url.host_str().is_some() {
+        Ok(url)
+    } else {
+        Err(FetchError::BadUrl)
+    }
+}
+
+/// GET a public http(s) URL: returns the final URL, the content type and at most `cap`
+/// bytes of the body (a longer body is cut at `cap`).
+pub(crate) fn safe_get(url: &str, cap: usize) -> Result<(String, String, Vec<u8>), FetchError> {
+    let agent = agent();
+    let mut current = checked_url(url)?;
+    for _ in 0..=MAX_REDIRECTS {
+        let mut resp = agent.get(current.as_str()).call()?;
+        let status = resp.status();
+        if status.is_redirection() {
+            let location = resp
+                .headers()
+                .get("location")
+                .and_then(|v| v.to_str().ok())
+                .ok_or(FetchError::Status(status.as_u16()))?;
+            let next = current.join(location).map_err(|_| FetchError::BadUrl)?;
+            current = checked_url(next.as_str())?;
+            continue;
+        }
+        if !status.is_success() {
+            return Err(FetchError::Status(status.as_u16()));
+        }
+        let content_type = resp
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        let mut body = Vec::new();
+        resp.body_mut()
+            .as_reader()
+            .take(cap as u64)
+            .read_to_end(&mut body)
+            .map_err(|e| FetchError::Net(e.to_string()))?;
+        return Ok((current.into(), content_type, body));
+    }
+    Err(FetchError::TooManyRedirects)
+}
+
+/// The URL without query string, fragment or credentials, for logs.
+fn loggable(url: &str) -> String {
+    match Url::parse(url) {
+        Ok(u) => format!(
+            "{}://{}{}",
+            u.scheme(),
+            u.host_str().unwrap_or(""),
+            u.path()
+        ),
+        Err(_) => "<invalid url>".to_string(),
+    }
+}
+
+fn cache_path(app: &AppHandle, kind: &str, key: &str) -> Option<PathBuf> {
+    // DefaultHasher may change across Rust versions: that only costs a cache miss.
+    let mut hasher = DefaultHasher::new();
+    key.hash(&mut hasher);
+    let dir = app.path().app_cache_dir().ok()?;
+    Some(
+        dir.join("embeds")
+            .join(kind)
+            .join(format!("{:016x}.json", hasher.finish())),
+    )
+}
+
+fn read_fresh<T: DeserializeOwned>(path: &Path, max_age: Duration) -> Option<T> {
+    // A modification time in the future fails `elapsed()` and counts as a miss.
+    let age = fs::metadata(path).ok()?.modified().ok()?.elapsed().ok()?;
+    if age > max_age {
+        return None;
+    }
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
+}
+
+fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(path, serde_json::to_vec(value)?)
+}
+
+pub(crate) fn cache_get<T: DeserializeOwned>(
+    app: &AppHandle,
+    kind: &str,
+    key: &str,
+    max_age: Duration,
+) -> Option<T> {
+    read_fresh(&cache_path(app, kind, key)?, max_age)
+}
+
+pub(crate) fn cache_put<T: Serialize>(app: &AppHandle, kind: &str, key: &str, value: &T) {
+    let Some(path) = cache_path(app, kind, key) else {
+        return;
+    };
+    if let Err(e) = write_json(&path, value) {
+        eprintln!("embed cache write failed: {e}");
+    }
+}
+
+static META: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?i)<meta\b(?:"[^"]*"|'[^']*'|[^'">])*>"#).unwrap());
+static ATTR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"([A-Za-z_:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))"#).unwrap()
+});
+static TITLE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?is)<title\b[^>]*>(.*?)</title\s*>").unwrap());
+static ENTITY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z]+);").unwrap());
+
+fn decode_entities(text: &str) -> String {
+    ENTITY
+        .replace_all(text, |c: &regex::Captures| {
+            let name = &c[1];
+            let ch = match name {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "nbsp" => Some('\u{a0}'),
+                _ => {
+                    let code = match name.strip_prefix("#x").or(name.strip_prefix("#X")) {
+                        Some(hex) => u32::from_str_radix(hex, 16).ok(),
+                        None => name.strip_prefix('#').and_then(|d| d.parse().ok()),
+                    };
+                    code.and_then(char::from_u32)
+                }
+            };
+            ch.map_or_else(|| c[0].to_string(), String::from)
+        })
+        .into_owned()
+}
+
+/// Decoded, trimmed, capped at `max` chars; `None` when blank.
+fn clean(raw: &str, max: usize) -> Option<String> {
+    let text = decode_entities(raw);
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.chars().take(max).collect())
+}
+
+/// Card data from a page's HTML. Pure: no network; the image stays an absolute URL.
+fn parse_card(html: &str, base: &str) -> Card {
+    let base_url = Url::parse(base).ok();
+    let host = base_url
+        .as_ref()
+        .and_then(|u| u.host_str())
+        .unwrap_or_default()
+        .to_string();
+    // First value of each `property`/`name` wins, as browsers and unfurlers do.
+    let mut metas: Vec<(String, String)> = Vec::new();
+    for tag in META.find_iter(html) {
+        let (mut key, mut content) = (None, None);
+        for a in ATTR.captures_iter(tag.as_str()) {
+            let value = a
+                .get(2)
+                .or(a.get(3))
+                .or(a.get(4))
+                .map_or("", |m| m.as_str());
+            match a[1].to_ascii_lowercase().as_str() {
+                "property" | "name" => key = Some(value.to_ascii_lowercase()),
+                "content" => content = Some(value.to_string()),
+                _ => {}
+            }
+        }
+        if let (Some(k), Some(c)) = (key, content) {
+            metas.push((k, c));
+        }
+    }
+    let meta = |key: &str, max: usize| {
+        metas
+            .iter()
+            .filter(|(k, _)| k == key)
+            .find_map(|(_, v)| clean(v, max))
+    };
+    let title = meta("og:title", TITLE_MAX)
+        .or_else(|| TITLE.captures(html).and_then(|c| clean(&c[1], TITLE_MAX)))
+        .unwrap_or_else(|| host.clone());
+    let description = meta("og:description", DESCRIPTION_MAX)
+        .or_else(|| meta("description", DESCRIPTION_MAX))
+        .unwrap_or_default();
+    let image = meta("og:image", usize::MAX)
+        .and_then(|src| base_url.as_ref()?.join(&src).ok())
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+        .map(String::from);
+    Card {
+        title,
+        description,
+        site: meta("og:site_name", TITLE_MAX).unwrap_or(host),
+        image,
+        url: base.to_string(),
+    }
+}
+
+/// The image as a `data:` URL, or `None` if it is not a small png/jpeg/gif/webp.
+fn image_data_url(url: &str) -> Option<String> {
+    let (_, content_type, bytes) = safe_get(url, IMAGE_CAP)
+        .map_err(|e| eprintln!("embed image failed for {}: {e}", loggable(url)))
+        .ok()?;
+    let mime = content_type.split(';').next()?.trim().to_ascii_lowercase();
+    // A body that fills the cap was probably cut: a broken image is worse than none.
+    if bytes.len() >= IMAGE_CAP
+        || !matches!(
+            mime.as_str(),
+            "image/png" | "image/jpeg" | "image/gif" | "image/webp"
+        )
+    {
+        return None;
+    }
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Some(format!("data:{mime};base64,{data}"))
+}
+
+fn fetch_card(url: &str) -> Result<Card, FetchError> {
+    let (final_url, _, body) = safe_get(url, HTML_CAP)?;
+    let mut card = parse_card(&String::from_utf8_lossy(&body), &final_url);
+    card.image = card.image.and_then(|img| image_data_url(&img));
+    Ok(card)
+}
+
+/// Link card for `url`, from the disk cache when fresher than 7 days.
+#[tauri::command(async)]
+pub fn embed_card(app: AppHandle, url: String) -> Result<Card, String> {
+    if let Some(card) = cache_get(&app, "card", &url, CARD_MAX_AGE) {
+        return Ok(card);
+    }
+    let card = fetch_card(&url).map_err(|e| {
+        eprintln!("embed card failed for {}: {e}", loggable(&url));
+        "Anteprima non disponibile".to_string()
+    })?;
+    cache_put(&app, "card", &url, &card);
+    Ok(card)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BASE: &str = "https://example.com/a/page?x=1";
+
+    #[test]
+    fn reads_open_graph_tags() {
+        let html = r#"<html><head>
+            <meta property="og:title" content="OG title">
+            <meta content='OG desc' property='og:description' />
+            <meta property="og:site_name" content="Site">
+            <meta property="og:image" content="https://cdn.example.com/i.png">
+            <title>Fallback</title></head></html>"#;
+        let c = parse_card(html, BASE);
+        assert_eq!(c.title, "OG title");
+        assert_eq!(c.description, "OG desc");
+        assert_eq!(c.site, "Site");
+        assert_eq!(c.image.as_deref(), Some("https://cdn.example.com/i.png"));
+        assert_eq!(c.url, BASE);
+    }
+
+    #[test]
+    fn falls_back_to_title_description_and_host() {
+        let html = r#"<head><TITLE> Plain
+            title </TITLE><meta name="Description" content="Plain desc"></head>"#;
+        let c = parse_card(html, BASE);
+        assert_eq!(c.title, "Plain\n            title");
+        assert_eq!(c.description, "Plain desc");
+        assert_eq!(c.site, "example.com");
+        assert_eq!(c.image, None);
+    }
+
+    #[test]
+    fn resolves_relative_image_against_base() {
+        let html = r#"<meta property="og:image" content="../img/x.jpg">"#;
+        assert_eq!(
+            parse_card(html, BASE).image.as_deref(),
+            Some("https://example.com/img/x.jpg")
+        );
+        let html = r#"<meta property="og:image" content="//cdn.example.org/y.png">"#;
+        assert_eq!(
+            parse_card(html, BASE).image.as_deref(),
+            Some("https://cdn.example.org/y.png")
+        );
+    }
+
+    #[test]
+    fn decodes_entities() {
+        let html = r#"<meta property="og:title" content="Tom &amp; Jerry&#39;s &quot;show&quot; &#x41;&lt;3">"#;
+        assert_eq!(parse_card(html, BASE).title, r#"Tom & Jerry's "show" A<3"#);
+    }
+
+    #[test]
+    fn trims_and_caps_on_char_boundaries() {
+        let long_title = "é".repeat(300);
+        let long_desc = "🦊".repeat(600);
+        let html = format!(
+            r#"<meta property="og:title" content="  {long_title}  "><meta property="og:description" content="{long_desc}">"#
+        );
+        let c = parse_card(&html, BASE);
+        assert_eq!(c.title.chars().count(), 200);
+        assert!(c.title.starts_with('é'));
+        assert_eq!(c.description.chars().count(), 500);
+    }
+
+    #[test]
+    fn script_in_title_stays_literal() {
+        let c = parse_card("<title><script>alert(1)</script></title>", BASE);
+        assert_eq!(c.title, "<script>alert(1)</script>");
+        let c = parse_card(
+            r#"<meta property="og:title" content="&lt;script&gt;x&lt;/script&gt;">"#,
+            BASE,
+        );
+        assert_eq!(c.title, "<script>x</script>");
+    }
+
+    #[test]
+    fn empty_html_uses_host() {
+        let c = parse_card("", BASE);
+        assert_eq!(c.title, "example.com");
+        assert_eq!(c.site, "example.com");
+        assert_eq!(c.description, "");
+        assert_eq!(c.image, None);
+    }
+
+    #[test]
+    fn blank_og_values_fall_back() {
+        let html = r#"<meta property="og:title" content="   "><title>Real</title>"#;
+        assert_eq!(parse_card(html, BASE).title, "Real");
+    }
+
+    #[test]
+    fn non_public_addresses_are_refused() {
+        for ip in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "100.64.0.1",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::1",
+            "::",
+            "fe80::1",
+            "fc00::1",
+            "ff02::1",
+            "::ffff:127.0.0.1",
+            "::ffff:10.0.0.1",
+        ] {
+            assert!(!is_public(ip.parse().unwrap()), "{ip} must be refused");
+        }
+    }
+
+    #[test]
+    fn public_addresses_are_allowed() {
+        for ip in ["93.184.215.14", "2606:4700::1111", "8.8.8.8"] {
+            assert!(is_public(ip.parse().unwrap()), "{ip} must be allowed");
+        }
+    }
+
+    #[test]
+    fn safe_get_refuses_bad_schemes_and_private_hosts_without_connecting() {
+        for url in [
+            "file:///etc/passwd",
+            "ftp://example.com/",
+            "not a url",
+            "data:,x",
+        ] {
+            assert!(
+                matches!(safe_get(url, 10), Err(FetchError::BadUrl)),
+                "{url}"
+            );
+        }
+        // Literal IPs need no DNS; 2130706433 is 127.0.0.1 written as one number.
+        for url in [
+            "http://127.0.0.1:9/",
+            "http://[::1]:9/",
+            "http://2130706433/",
+            "http://169.254.169.254/latest/meta-data/",
+            "https://[::ffff:10.0.0.1]/",
+        ] {
+            assert!(
+                matches!(safe_get(url, 10), Err(FetchError::Blocked)),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn loggable_drops_query_fragment_and_credentials() {
+        assert_eq!(
+            loggable("https://user:pw@example.com/p/a?token=secret#frag"),
+            "https://example.com/p/a"
+        );
+        assert_eq!(loggable("%%"), "<invalid url>");
+    }
+
+    #[test]
+    fn cache_files_round_trip_and_expire() {
+        let dir = std::env::temp_dir().join(format!("foxnote-unfurl-{}", std::process::id()));
+        let path = dir.join("embeds/card/x.json");
+        let card = parse_card("<title>Cached 🦊</title>", BASE);
+        write_json(&path, &card).unwrap();
+        assert_eq!(read_fresh::<Card>(&path, CARD_MAX_AGE), Some(card));
+        assert_eq!(read_fresh::<Card>(&path, Duration::ZERO), None);
+        fs::write(&path, "{not json").unwrap();
+        assert_eq!(read_fresh::<Card>(&path, CARD_MAX_AGE), None);
+        assert_eq!(
+            read_fresh::<Card>(&dir.join("missing.json"), CARD_MAX_AGE),
+            None
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "needs the network"]
+    fn live_example_com() {
+        let card = fetch_card("https://example.com").unwrap();
+        assert_eq!(card.title, "Example Domain");
+    }
+}

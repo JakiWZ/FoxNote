@@ -54,6 +54,9 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 serde_yaml_ng = "0.10"
 notify = "9"
 regex = "1"
+# HTTPS for link cards (Open Graph); same line as feat/local-ai so the merge unifies them.
+# `rustls` uses aws-lc-rs, the provider recommended by ureq and rustls.
+ureq = { version = "3.6", default-features = false, features = ["json", "rustls"] }
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 foxnote-crypto = { path = "crypto" }
 # La cifratura vive in foxnote-crypto; qui serve solo zeroize per non lasciare
