@@ -244,7 +244,7 @@ export default function App() {
     (path: string) => apiCreateFolder(inVault(), path),
     [inVault]
   );
-  const { canvasPath, canvasData, openCanvas } = useCanvas(readFile, setCenter);
+  const { canvasPath, canvasData, openCanvas } = useCanvas(readFile, setCenter, notify);
 
   const { knownNotes, resolveNotePath } = useNoteIndex(mdFiles);
 

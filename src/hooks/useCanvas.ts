@@ -1,8 +1,22 @@
 import { useCallback, useRef, useState } from "react";
 import type { CanvasData } from "../components/views/Canvas";
 
+/** An empty file is a new board; anything else must be a JSON Canvas object. */
+function parseCanvas(raw: string): CanvasData {
+  if (!raw.trim()) return { nodes: [], edges: [] };
+  const p = JSON.parse(raw);
+  const nodes = p?.nodes ?? [];
+  const edges = p?.edges ?? [];
+  if (!Array.isArray(nodes) || !Array.isArray(edges)) throw new Error("not a JSON Canvas");
+  return { nodes, edges };
+}
+
 /** The canvas board on screen and how to open one from disk. */
-export function useCanvas(readFile: (path: string) => Promise<string>, showCanvas: (v: "canvas") => void) {
+export function useCanvas(
+  readFile: (path: string) => Promise<string>,
+  showCanvas: (v: "canvas") => void,
+  notify: (msg: string) => void
+) {
   const [canvasPath, setCanvasPath] = useState<string | null>(null);
   const [canvasData, setCanvasData] = useState<CanvasData>({ nodes: [], edges: [] });
   // In-flight opens keyed by path: two rapid opens of different canvases used
@@ -14,13 +28,15 @@ export function useCanvas(readFile: (path: string) => Promise<string>, showCanva
       const existing = inflight.current.get(path);
       if (existing) return existing;
       const promise = (async () => {
-        const raw = await readFile(path).catch(() => "");
-        let data: CanvasData = { nodes: [], edges: [] };
+        // A board that cannot be read must not open empty: the first edit
+        // would autosave the empty board over the file.
+        let data: CanvasData;
         try {
-          const p = JSON.parse(raw);
-          data = { nodes: p.nodes ?? [], edges: p.edges ?? [] };
-        } catch {
-          /* new / empty canvas */
+          data = parseCanvas(await readFile(path));
+        } catch (e) {
+          console.warn("canvas not opened:", e);
+          notify("Impossibile aprire la lavagna: il file non si legge o non è una lavagna valida.");
+          return;
         }
         setCanvasPath(path);
         setCanvasData(data);
@@ -33,7 +49,7 @@ export function useCanvas(readFile: (path: string) => Promise<string>, showCanva
         inflight.current.delete(path);
       }
     },
-    [readFile, showCanvas]
+    [readFile, showCanvas, notify]
   );
 
   return { canvasPath, canvasData, openCanvas };

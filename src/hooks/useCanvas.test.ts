@@ -7,8 +7,9 @@ const BOARD = { nodes: [{ id: "a", type: "text", text: "ciao", x: 0, y: 0, width
 function setup(read: (path: string) => Promise<string>) {
   const readFile = vi.fn(read);
   const show = vi.fn();
-  const { result } = renderHook(() => useCanvas(readFile, show));
-  return { result, readFile, show };
+  const notify = vi.fn();
+  const { result } = renderHook(() => useCanvas(readFile, show, notify));
+  return { result, readFile, show, notify };
 }
 
 describe("aprire una lavagna", () => {
@@ -32,20 +33,33 @@ describe("aprire una lavagna", () => {
     expect(readFile).toHaveBeenCalledTimes(1);
   });
 
-  // Bug: a board that cannot be read opened empty, and the first edit saved
-  // the empty board over the file.
-  it.fails("se il file non si legge la lavagna non si apre", async () => {
-    const { result, show } = setup(async () => {
+  it("se il file non si legge la lavagna non si apre", async () => {
+    const { result, show, notify } = setup(async () => {
       throw new Error("permesso negato");
     });
-    await act(() => result.current.openCanvas("/v/a.canvas").catch(() => {}));
+    await act(() => result.current.openCanvas("/v/a.canvas"));
     expect(show).not.toHaveBeenCalled();
     expect(result.current.canvasPath).toBeNull();
+    expect(notify).toHaveBeenCalledOnce();
   });
 
-  it.fails("un file rovinato a mano non si apre come lavagna vuota", async () => {
+  it("un file rovinato a mano non si apre come lavagna vuota", async () => {
     const { result, show } = setup(async () => '{"nodes": [ {"id": "a"}, ]}');
-    await act(() => result.current.openCanvas("/v/a.canvas").catch(() => {}));
+    await act(() => result.current.openCanvas("/v/a.canvas"));
     expect(show).not.toHaveBeenCalled();
+  });
+
+  it("JSON valido ma non una lavagna: non si apre", async () => {
+    const { result, show, notify } = setup(async () => '{"nodes": "boh"}');
+    await act(() => result.current.openCanvas("/v/a.canvas"));
+    expect(show).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledOnce();
+  });
+
+  it("un file con solo spazi è una lavagna nuova", async () => {
+    const { result, show } = setup(async () => "  \n");
+    await act(() => result.current.openCanvas("/v/a.canvas"));
+    expect(show).toHaveBeenCalledWith("canvas");
+    expect(result.current.canvasData).toEqual({ nodes: [], edges: [] });
   });
 });
