@@ -47,4 +47,9 @@ describe("contratto frontend ↔ Rust", () => {
       expect(registered.has(c), `${c} non registrato`).toBe(true);
     }
   });
+
+  it("covers the link card command", () => {
+    expect(registeredCommands()).toContain("embed_card");
+    expect(invokedCommands()).toContain("embed_card");
+  });
 });

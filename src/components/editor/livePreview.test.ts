@@ -1,8 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { cellOffset, livePreview } from "./livePreview";
+
+const api = vi.hoisted(() => ({
+  embedCard: vi.fn(async (url: string) => ({
+    title: `Titolo di ${url}`,
+    description: "",
+    site: "Sito",
+    image: null,
+    url,
+  })),
+}));
+vi.mock("../../lib/api", () => api);
 
 // Regression guard. The embed widget is a *block* decoration, and CodeMirror
 // requires those to come from a StateField: providing them from a ViewPlugin
@@ -93,6 +104,38 @@ describe("livePreview con blocchi embed", () => {
       view = mount(odd).view;
     }).not.toThrow();
     view!.destroy();
+  });
+
+  // The cursor starts at 0, so each note opens with a line of text: a block
+  // under the cursor shows its source instead of the widget.
+  it("shows a link card for a provider that cannot be framed", async () => {
+    const { view, parent } = mount("Testo\n\n```embed\nhttps://github.com/tauri-apps/tauri\n```\n\nx");
+    await vi.waitFor(() =>
+      expect(parent.querySelector(".embed-card-title")?.textContent).toBe(
+        "Titolo di https://github.com/tauri-apps/tauri"
+      )
+    );
+    expect(parent.querySelector("iframe")).toBeNull();
+    view.destroy();
+  });
+
+  it("shows YouTube as a video card, never as an iframe", async () => {
+    const { view, parent } = mount("Testo\n\n```embed\nhttps://youtu.be/aqz-KE-bpKQ\n```\n\nx");
+    await vi.waitFor(() => expect(parent.textContent).toContain("Guarda su YouTube"));
+    expect(parent.querySelector("iframe")).toBeNull();
+    view.destroy();
+  });
+
+  it("an unknown domain shows a card whose «Carica sito» frames the site, sandboxed", async () => {
+    const { view, parent } = mount("Testo\n\n```embed\nhttps://example.com\n```\n\nx");
+    await vi.waitFor(() => expect(parent.querySelector(".embed-card-title")).toBeTruthy());
+    expect(parent.querySelector("iframe")).toBeNull();
+    const btn = [...parent.querySelectorAll("button")].find((b) => b.textContent === "Carica sito");
+    btn!.click();
+    const frame = parent.querySelector("iframe");
+    expect(frame?.getAttribute("src")).toBe("https://example.com");
+    expect(frame?.getAttribute("sandbox")).toContain("allow-scripts");
+    view.destroy();
   });
 
   it("still mounts a plain note with no embeds", () => {

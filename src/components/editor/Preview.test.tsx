@@ -1,6 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import Preview from "./Preview";
+
+// Like the real command offline: a rejection, never undefined.
+const api = vi.hoisted(() => ({
+  embedCard: vi.fn(async (_url: string): Promise<unknown> => {
+    throw "Anteprima non disponibile";
+  }),
+}));
+vi.mock("../../lib/api", () => api);
+const opener = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
+vi.mock("@tauri-apps/plugin-opener", () => opener);
 
 const loads = vi.hoisted(() => ({ mermaid: 0, katex: 0 }));
 const mermaidCalls = vi.hoisted(() => ({ log: [] as [string, unknown][] }));
@@ -67,7 +77,8 @@ describe("Preview — iframe scritti a mano in una nota", () => {
   });
 });
 
-const YT = "```embed\nhttps://www.youtube.com/watch?v=abc123\n```";
+// Vimeo stands in for any framed provider (YouTube became a card).
+const YT = "```embed\nhttps://vimeo.com/76979871\n```";
 const loadBtn = (c: HTMLElement) => c.querySelector<HTMLButtonElement>("button.embed-load")!;
 
 describe("Preview — embed legittimi", () => {
@@ -75,7 +86,7 @@ describe("Preview — embed legittimi", () => {
     const { container } = show(YT);
     await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
     expect(container.querySelector("iframe")!.getAttribute("src")).toBe(
-      "https://www.youtube.com/embed/abc123"
+      "https://player.vimeo.com/video/76979871"
     );
   });
 
@@ -120,8 +131,8 @@ describe("Preview — Risparmio memoria attivo", () => {
   it("shows a placeholder with provider, URL and a button, and no iframe, before the click", async () => {
     const { container } = show(YT, true);
     await waitFor(() => expect(loadBtn(container)).toBeTruthy());
-    expect(loadBtn(container).textContent).toBe("Carica YouTube");
-    expect(container.textContent).toContain("youtube.com/watch?v=abc123");
+    expect(loadBtn(container).textContent).toBe("Carica Vimeo");
+    expect(container.textContent).toContain("vimeo.com/76979871");
     expect(container.querySelector("iframe")).toBeNull();
   });
 
@@ -176,6 +187,152 @@ describe("Preview — Risparmio memoria attivo", () => {
       expect(container.querySelector(".embed-confirm")).toBeTruthy()
     );
     expect(container.querySelector("iframe")).toBeNull();
+  });
+});
+
+const block = (url: string) => "```embed\n" + url + "\n```";
+const GH = "https://github.com/tauri-apps/tauri";
+const card = (title: string, url = GH) => ({
+  title,
+  description: "Descrizione",
+  site: "GitHub",
+  image: "data:image/png;base64,iVBORw0KGgo=",
+  url,
+});
+const deferred = () => {
+  let resolve!: (v: ReturnType<typeof card>) => void;
+  const promise = new Promise<ReturnType<typeof card>>((r) => (resolve = r));
+  return { promise, resolve };
+};
+
+describe("Preview — schede dei link", () => {
+  beforeEach(() => {
+    api.embedCard.mockReset();
+    opener.openUrl.mockClear();
+  });
+
+  it("shows a skeleton, then the card from embedCard", async () => {
+    const d = deferred();
+    api.embedCard.mockReturnValue(d.promise);
+    const { container } = show(block(GH));
+    await waitFor(() => expect(container.querySelector(".embed-card-skeleton")).toBeTruthy());
+    expect(api.embedCard).toHaveBeenCalledWith(GH);
+    d.resolve(card("tauri-apps/tauri"));
+    await waitFor(() =>
+      expect(container.querySelector(".embed-card-title")?.textContent).toBe("tauri-apps/tauri")
+    );
+    expect(container.querySelector(".embed-card-desc")?.textContent).toBe("Descrizione");
+    expect(container.querySelector(".embed-card-site")?.textContent).toContain("GitHub");
+    expect(container.querySelector("img")?.getAttribute("src")).toMatch(/^data:image\//);
+  });
+
+  it("renders a hostile title as text", async () => {
+    api.embedCard.mockResolvedValue({ ...card("<img src=x onerror=alert(1)>"), image: null });
+    const { container } = show(block(GH));
+    await waitFor(() =>
+      expect(container.querySelector(".embed-card-title")?.textContent).toBe(
+        "<img src=x onerror=alert(1)>"
+      )
+    );
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("shows «Anteprima non disponibile» and the link when embedCard fails", async () => {
+    api.embedCard.mockRejectedValue("Anteprima non disponibile");
+    const { container } = show(block(GH));
+    await waitFor(() => expect(container.textContent).toContain("Anteprima non disponibile"));
+    expect(container.querySelector(`a[href="${GH}"]`)).toBeTruthy();
+  });
+
+  it("does not write the old note's card into the new note", async () => {
+    const old = deferred();
+    const next = deferred();
+    api.embedCard.mockImplementation((url: string) => (url === GH ? old.promise : next.promise));
+    const { container, rerender } = show(block(GH));
+    await waitFor(() => expect(api.embedCard).toHaveBeenCalledWith(GH));
+    rerender(<Preview {...base} content={block("https://x.com/jack/status/20")} />);
+    await waitFor(() => expect(api.embedCard).toHaveBeenCalledWith("https://x.com/jack/status/20"));
+    old.resolve(card("Vecchia nota"));
+    await old.promise;
+    next.resolve(card("Nuova nota", "https://x.com/jack/status/20"));
+    await waitFor(() => expect(container.textContent).toContain("Nuova nota"));
+    expect(container.textContent).not.toContain("Vecchia nota");
+  });
+
+  it("asks once per card, even when the preview re-renders", async () => {
+    api.embedCard.mockResolvedValue(card("tauri-apps/tauri"));
+    const { container, rerender } = show(block(GH));
+    await waitFor(() => expect(container.querySelector(".embed-card-title")).toBeTruthy());
+    rerender(<Preview {...base} content={block(GH)} dark={false} />);
+    expect(api.embedCard).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".embed-card-title")?.textContent).toBe("tauri-apps/tauri");
+  });
+
+  it("ignores a hand-written card placeholder", async () => {
+    const { container } = show(
+      '<div class="embed-link" data-embed-nonce="abc" data-embed-url="https://evil.test/"></div>'
+    );
+    await waitFor(() => expect(container.innerHTML.length).toBeGreaterThan(0));
+    expect(api.embedCard).not.toHaveBeenCalled();
+  });
+
+  it("loads cards with memory saver on: only iframes wait for a click", async () => {
+    api.embedCard.mockResolvedValue(card("tauri-apps/tauri"));
+    const { container } = show(block(GH), true);
+    await waitFor(() => expect(container.querySelector(".embed-card-title")).toBeTruthy());
+  });
+
+  it("opens the link in the system browser when the title is clicked", async () => {
+    api.embedCard.mockResolvedValue(card("tauri-apps/tauri"));
+    const { container } = show(block(GH));
+    await waitFor(() => expect(container.querySelector("a.embed-card-title")).toBeTruthy());
+    fireEvent.click(container.querySelector("a.embed-card-title")!);
+    expect(opener.openUrl).toHaveBeenCalledExactlyOnceWith(GH);
+  });
+
+  it("an unknown domain shows a card with «Carica sito», which loads the site on click", async () => {
+    const url = "https://example.com";
+    api.embedCard.mockResolvedValue(card("Example Domain", url));
+    const { container } = show(block(url));
+    await waitFor(() =>
+      expect(container.querySelector(".embed-card-title")?.textContent).toBe("Example Domain")
+    );
+    expect(container.querySelector("iframe")).toBeNull();
+    const btn = [...container.querySelectorAll("button")].find((b) => b.textContent === "Carica sito");
+    fireEvent.click(btn!);
+    expect(container.querySelector("iframe")?.getAttribute("src")).toBe(url);
+    expect(container.querySelector("iframe")?.getAttribute("sandbox")).not.toContain("allow-top-navigation");
+  });
+});
+
+describe("Preview — YouTube come scheda video", () => {
+  const WATCH = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
+
+  beforeEach(() => {
+    api.embedCard.mockReset();
+    opener.openUrl.mockClear();
+  });
+
+  it("creates no iframe and shows the thumbnail card", async () => {
+    api.embedCard.mockResolvedValue(card("Big Buck Bunny", WATCH));
+    const { container } = show(block(WATCH));
+    await waitFor(() =>
+      expect(container.querySelector(".embed-card-title")?.textContent).toBe("Big Buck Bunny")
+    );
+    expect(api.embedCard).toHaveBeenCalledWith("https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg");
+    expect(container.querySelector(".embed-play")).toBeTruthy();
+    expect(container.querySelector("iframe")).toBeNull();
+  });
+
+  it("«Guarda su YouTube» opens the original link", async () => {
+    api.embedCard.mockResolvedValue(card("Big Buck Bunny", WATCH));
+    const { container } = show(block(WATCH));
+    await waitFor(() => expect(container.textContent).toContain("Guarda su YouTube"));
+    const btn = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Guarda su YouTube"
+    );
+    fireEvent.click(btn!);
+    expect(opener.openUrl).toHaveBeenCalledExactlyOnceWith(WATCH);
   });
 });
 

@@ -8,6 +8,7 @@ import "katex/dist/katex.min.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { resolveEmbed } from "../../lib/embeds";
+import { loadLinkCard, loadVideoCard } from "./embedCards";
 
 interface Props {
   content: string;
@@ -208,21 +209,17 @@ function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
         lines[0]
       )}</div>`;
     }
-    if (r.kind === "confirm") {
-      return `<div class="embed-card embed-confirm" data-embed-nonce="${nonce}" data-embed-url="${escapeAttr(
-        r.src
-      )}" data-embed-aspect="${r.aspect}"><div class="embed-card-title">Contenuto esterno</div><div class="embed-card-host">${escapeAttr(
-        r.provider
-      )}</div><button class="embed-load">Carica contenuto</button></div>`;
-    }
-    // link-card: the provider exists but cannot be framed at all.
-    return `<div class="embed-card"><div class="embed-card-title">${escapeAttr(
-      r.provider
-    )}</div><a class="embed-card-link" href="${escapeAttr(
-      r.href
-    )}" rel="noreferrer">${escapeAttr(
-      r.href
-    )}</a><div class="embed-card-note">Questo servizio non permette l'incorporamento: apri il link.</div></div>`;
+    // Cards are filled in after render, from data-embed-url (see fillCard).
+    const card = `<div class="embed-card ${
+      r.kind === "video-card" ? "embed-video-card" : "embed-link"
+    }" data-embed-nonce="${nonce}" data-embed-url="${escapeAttr(r.href)}"${
+      r.kind === "video-card" ? ` data-embed-thumb="${escapeAttr(r.src)}"` : ""
+    }></div>`;
+    if (!r.src || r.kind === "video-card") return card;
+    // Unknown domain: the card, plus «Carica sito» to frame the site itself.
+    return `<div class="embed-confirm" data-embed-nonce="${nonce}" data-embed-url="${escapeAttr(
+      r.src
+    )}" data-embed-aspect="${r.aspect}">${card}<button class="embed-load">Carica sito</button></div>`;
   });
 }
 
@@ -285,6 +282,20 @@ function fillEmbed(box: HTMLElement, nonce: string) {
     frame.src = src;
   }
   box.replaceChildren(frame);
+}
+
+/** Start loading a card placeholder this render emitted; once per placeholder. */
+function fillCard(box: HTMLElement, nonce: string) {
+  if (box.hasAttribute("data-card")) return;
+  const href = box.getAttribute("data-embed-url") ?? "";
+  // Same nonce rule as fillEmbed: hand-written placeholders fetch nothing.
+  if (box.getAttribute("data-embed-nonce") !== nonce || !/^https?:\/\//i.test(href)) {
+    box.remove();
+    return;
+  }
+  box.setAttribute("data-card", "");
+  const thumb = box.getAttribute("data-embed-thumb");
+  void (thumb ? loadVideoCard(box, href, thumb) : loadLinkCard(box, href));
 }
 
 function embedKey(box: HTMLElement, index: number): string {
@@ -400,7 +411,7 @@ export default function Preview({
         ADD_ATTR: [
           "data-wiki", "data-tag", "data-task", "class", "width", "target", "id",
           "data-embed-url", "data-embed-aspect", "data-embed-src", "data-embed-nonce",
-          "data-embed-html", "rel",
+          "data-embed-html", "data-embed-thumb", "rel",
         ],
       });
       if (!cancelled) setHtml(clean);
@@ -443,6 +454,10 @@ export default function Preview({
       .forEach((el, i) => {
         if (!memorySaver || loadedEmbeds.current.has(embedKey(el, i))) fillEmbed(el, nonce);
       });
+    // Cards are not iframes: they load whatever memory saver says.
+    hostRef.current
+      ?.querySelectorAll<HTMLElement>(".embed-link, .embed-video-card")
+      .forEach((el) => fillCard(el, nonce));
   }, [html, knownNotes, nonce, dark, memorySaver]);
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {

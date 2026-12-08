@@ -371,6 +371,11 @@ fn image_data_url(url: &str) -> Option<String> {
     let (_, content_type, bytes) = safe_get(url, IMAGE_CAP)
         .map_err(|e| eprintln!("embed image failed for {}: {e}", loggable(url)))
         .ok()?;
+    data_url(&content_type, &bytes)
+}
+
+/// `bytes` as a `data:` URL, or `None` if they are not a whole png/jpeg/gif/webp.
+fn data_url(content_type: &str, bytes: &[u8]) -> Option<String> {
     let mime = content_type.split(';').next()?.trim().to_ascii_lowercase();
     // A body that fills the cap was probably cut: a broken image is worse than none.
     if bytes.len() >= IMAGE_CAP
@@ -386,7 +391,14 @@ fn image_data_url(url: &str) -> Option<String> {
 }
 
 fn fetch_card(url: &str) -> Result<Card, FetchError> {
-    let (final_url, _, body) = safe_get(url, HTML_CAP)?;
+    let (final_url, content_type, body) = safe_get(url, HTML_CAP)?;
+    // A direct image link (a video thumbnail) is its own card image.
+    if let Some(image) = data_url(&content_type, &body) {
+        return Ok(Card {
+            image: Some(image),
+            ..parse_card("", &final_url)
+        });
+    }
     let mut card = parse_card(&String::from_utf8_lossy(&body), &final_url);
     card.image = card.image.and_then(|img| image_data_url(&img));
     Ok(card)
@@ -606,6 +618,19 @@ mod tests {
     fn live_example_com() {
         let card = fetch_card("https://example.com").unwrap();
         assert_eq!(card.title, "Example Domain");
+    }
+
+    #[test]
+    fn data_url_keeps_only_whole_small_images() {
+        assert_eq!(
+            data_url("image/JPEG; charset=binary", b"abc").as_deref(),
+            Some("data:image/jpeg;base64,YWJj")
+        );
+        assert!(data_url("image/png", b"\x89PNG").is_some());
+        assert_eq!(data_url("text/html", b"<html>"), None);
+        assert_eq!(data_url("image/svg+xml", b"<svg/>"), None);
+        assert_eq!(data_url("", b"abc"), None);
+        assert_eq!(data_url("image/png", &vec![0; IMAGE_CAP]), None);
     }
 
     #[test]

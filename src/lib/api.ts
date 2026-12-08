@@ -363,3 +363,15 @@ export const repoPull = (path: string) => invoke<RepoState>("repo_pull", { path 
 /** Clones into `base/name` and returns the new folder. */
 export const gitClone = (url: string, base: string, name: string) =>
   invoke<string>("git_clone", { url, base, name });
+
+// ---- Link cards (Open Graph, fetched by Rust from the linked site only) ----
+export interface Card {
+  title: string;
+  description: string;
+  site: string;
+  /** A `data:` URL, or null when the page has no usable image. */
+  image: string | null;
+  url: string;
+}
+/** Rejects with the generic «Anteprima non disponibile». */
+export const embedCard = (url: string) => invoke<Card>("embed_card", { url });

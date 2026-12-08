@@ -576,6 +576,44 @@ body {
 }
 .embed-load:hover { filter: brightness(1.08); }
 
+/* Link and video cards (embedCards.ts): image left, or on top when narrow. */
+.embed-link, .embed-video-card {
+  flex-direction: row; flex-wrap: wrap; gap: 14px; padding: 12px; overflow: hidden;
+}
+.embed-card-img {
+  flex: 0 0 160px; max-height: 120px; object-fit: cover; border-radius: 6px;
+}
+.embed-card-body {
+  flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px;
+  align-items: flex-start;
+}
+a.embed-card-title {
+  font-weight: 600; text-decoration: none; cursor: pointer; overflow-wrap: anywhere;
+}
+a.embed-card-title:hover { text-decoration: underline; }
+.embed-card-desc {
+  font-size: 12.5px; color: var(--text-muted);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.embed-card-site { font-size: 11.5px; color: var(--text-muted); }
+.embed-card-skeleton {
+  width: 100%; height: 64px; border-radius: 6px; background: var(--border);
+  animation: embed-pulse 1.2s ease-in-out infinite alternate;
+}
+@keyframes embed-pulse { to { opacity: .45; } }
+.embed-video-thumb {
+  position: relative; flex: 0 0 240px; aspect-ratio: 16 / 9; cursor: pointer;
+  border-radius: 6px; overflow: hidden; background: #000;
+}
+.embed-video-thumb .embed-card-img { width: 100%; height: 100%; max-height: none; }
+.embed-play {
+  position: absolute; inset: 0; margin: auto; width: 52px; height: 52px;
+  display: grid; place-items: center; border-radius: 50%;
+  background: rgba(0, 0, 0, .65); color: #fff; font-size: 20px;
+}
+.embed-confirm { margin: 14px 0; }
+.embed-confirm > .embed-card { margin: 0 0 8px; }
+
 /* Formatting group: icon-only, never wraps to a second row */
 /* Keeps its natural width: the toolbar scrolls instead of hiding buttons. */
 .format-group {

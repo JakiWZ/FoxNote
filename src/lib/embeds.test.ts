@@ -19,16 +19,6 @@ describe("resolveEmbed — share URL to embeddable URL", () => {
     expect(r?.src).toBe("https://embed.figma.com/board/xyz/Lavagna?embed-host=foxnote");
   });
 
-  it("turns a YouTube watch link into an /embed link", () => {
-    const r = resolveEmbed("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
-    expect(r?.src).toBe("https://www.youtube.com/embed/dQw4w9WgXcQ");
-  });
-
-  it("handles youtu.be short links", () => {
-    const r = resolveEmbed("https://youtu.be/dQw4w9WgXcQ");
-    expect(r?.src).toBe("https://www.youtube.com/embed/dQw4w9WgXcQ");
-  });
-
   it("uses the .pibb endpoint for gists", () => {
     const r = resolveEmbed("https://gist.github.com/octocat/aa5a315d61ae9438b18d");
     expect(r?.kind).toBe("iframe");
@@ -50,7 +40,7 @@ describe("resolveEmbed — share URL to embeddable URL", () => {
   });
 
   it("keeps an already-embeddable URL unchanged", () => {
-    const already = "https://www.youtube.com/embed/dQw4w9WgXcQ";
+    const already = "https://player.vimeo.com/video/76979871";
     expect(resolveEmbed(already)?.src).toBe(already);
   });
 });
@@ -122,10 +112,16 @@ describe("resolveEmbed — providers that cannot be framed", () => {
 });
 
 describe("resolveEmbed — unknown and unsafe input", () => {
-  it("asks for confirmation before loading an unknown domain", () => {
+  it("shows an unknown domain as a link card that can still be loaded on request", () => {
     const r = resolveEmbed("https://esempio.com/qualcosa");
-    expect(r?.kind).toBe("confirm");
+    expect(r?.kind).toBe("link-card");
     expect(r?.provider).toBe("esempio.com");
+    // A non-empty src is what «Carica sito» frames after the click.
+    expect(r?.src).toBe("https://esempio.com/qualcosa");
+  });
+
+  it("gives known non-frameable providers no loadable src", () => {
+    expect(resolveEmbed("https://github.com/tauri-apps/tauri")?.src).toBe("");
   });
 
   it("refuses non-http(s) schemes", () => {
@@ -150,5 +146,44 @@ describe("provider lookup", () => {
 
   it("does not treat a lookalike domain as the real provider", () => {
     expect(findProvider("https://figma.com.evil.tld/file/x")).toBeNull();
+  });
+});
+
+// YouTube refuses playback inside the app (Error 153 from the tauri:// origin),
+// so it becomes a card with the video thumbnail instead of an iframe.
+describe("resolveEmbed — YouTube video card", () => {
+  const thumb = (id: string) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+
+  it.each([
+    ["https://www.youtube.com/watch?v=aqz-KE-bpKQ", "aqz-KE-bpKQ"],
+    ["https://youtube.com/watch?feature=share&v=dQw4w9WgXcQ", "dQw4w9WgXcQ"],
+    ["https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=42s", "dQw4w9WgXcQ"],
+    ["https://youtu.be/dQw4w9WgXcQ", "dQw4w9WgXcQ"],
+    ["https://youtu.be/dQw4w9WgXcQ?si=abc", "dQw4w9WgXcQ"],
+    ["https://www.youtube.com/shorts/aBcD_123-xy", "aBcD_123-xy"],
+    ["https://www.youtube.com/embed/dQw4w9WgXcQ", "dQw4w9WgXcQ"],
+    ["  https://www.youtube.com/watch?v=dQw4w9WgXcQ  ", "dQw4w9WgXcQ"],
+  ])("reads the video id from %s", (url, id) => {
+    const r = resolveEmbed(url);
+    expect(r?.kind).toBe("video-card");
+    expect(r?.provider).toBe("YouTube");
+    expect(r?.src).toBe(thumb(id));
+    expect(r?.href).toBe(url.trim());
+  });
+
+  it("never resolves YouTube to an iframe", () => {
+    expect(resolveEmbed("https://www.youtube.com/watch?v=dQw4w9WgXcQ")?.kind).not.toBe("iframe");
+  });
+
+  it("falls back to a plain link card when there is no video id", () => {
+    expect(resolveEmbed("https://www.youtube.com/@blender")?.kind).toBe("link-card");
+    expect(resolveEmbed("https://youtu.be/")?.kind).toBe("link-card");
+  });
+
+  it("refuses an id that would change the thumbnail URL", () => {
+    // The id goes into a URL path: anything but letters, digits, _ and - is not an id.
+    const r = resolveEmbed("https://www.youtube.com/watch?v=..%2F..%2Fevil");
+    expect(r?.kind).toBe("link-card");
+    expect(r?.src).toBe("");
   });
 });

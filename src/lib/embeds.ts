@@ -7,8 +7,8 @@ export type EmbedKind =
   | "iframe" // framed remote content
   | "pdf" // PDF viewer (local file or remote URL)
   | "html" // user-authored HTML, rendered sandboxed
-  | "link-card" // provider that cannot be framed at all
-  | "confirm"; // unknown domain: ask before loading anything
+  | "link-card" // Open Graph card; unknown domains can still be framed on request
+  | "video-card"; // video thumbnail card, played in the system browser
 
 /** Height strategy for the embed box. */
 export type Aspect = "video" | "square" | "tall" | "wide";
@@ -125,17 +125,10 @@ export const PROVIDERS: Provider[] = [
     name: "YouTube",
     hosts: ["youtube.com", "youtu.be", "www.youtube.com", "m.youtube.com"],
     aspect: "video",
-    toEmbedUrl: (u) => {
-      if (u.hostname.endsWith("youtu.be")) {
-        const vid = u.pathname.slice(1);
-        return vid ? `https://www.youtube.com/embed/${vid}` : null;
-      }
-      if (u.pathname.startsWith("/embed/")) return id(u);
-      const v = u.searchParams.get("v");
-      if (v) return `https://www.youtube.com/embed/${v}`;
-      const short = u.pathname.match(/^\/shorts\/([^/]+)/);
-      return short ? `https://www.youtube.com/embed/${short[1]}` : null;
-    },
+    // Playback inside the app fails with Error 153 (tauri:// origin): resolveEmbed
+    // turns video links into a thumbnail card instead.
+    frameable: false,
+    toEmbedUrl: () => null,
   },
   {
     id: "vimeo",
@@ -319,7 +312,10 @@ export const PROVIDERS: Provider[] = [
 
 export interface ResolvedEmbed {
   kind: EmbedKind;
-  /** Final URL to load (empty for html/link-card). */
+  /**
+   * Final URL to load. For a link card: empty, or the URL «Carica sito» frames
+   * for an unknown domain. For a video card: the thumbnail.
+   */
   src: string;
   /** Display name of the provider, or the hostname for unknown domains. */
   provider: string;
@@ -334,6 +330,15 @@ function parse(url: string): URL | null {
   } catch {
     return null;
   }
+}
+
+/** The video id of a YouTube watch, youtu.be, /shorts/ or /embed/ link. */
+function youtubeId(u: URL): string | null {
+  const vid = u.hostname.endsWith("youtu.be")
+    ? u.pathname.slice(1)
+    : (u.searchParams.get("v") ?? u.pathname.match(/^\/(?:shorts|embed)\/([^/]+)/)?.[1]);
+  // It ends up in a URL path, so anything but an id's characters is refused.
+  return vid && /^[\w-]+$/.test(vid) ? vid : null;
 }
 
 export function findProvider(url: string): Provider | null {
@@ -388,6 +393,16 @@ export function resolveEmbed(
 
   const provider = findProvider(value);
   if (provider) {
+    const vid = provider.id === "youtube" ? youtubeId(u) : null;
+    if (vid) {
+      return {
+        kind: "video-card",
+        src: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+        provider: provider.name,
+        aspect: provider.aspect,
+        href: value,
+      };
+    }
     if (provider.frameable === false) {
       return {
         kind: "link-card",
@@ -410,9 +425,9 @@ export function resolveEmbed(
     return { kind: "iframe", src, provider: provider.name, aspect: provider.aspect, href: value };
   }
 
-  // Unknown domain: never load it without asking first.
+  // Unknown domain: a card first; the site itself loads only on «Carica sito».
   return {
-    kind: "confirm",
+    kind: "link-card",
     src: value,
     provider: u.hostname,
     aspect: "video",
