@@ -8,7 +8,6 @@ import {
   createFile as apiCreateFile,
   createFolder as apiCreateFolder,
   writeFile as apiWriteFile,
-  searchVault,
 } from "./lib/api";
 import type { EditorHandle } from "./components/editor/Editor";
 import type { CanvasData } from "./components/views/Canvas";
@@ -45,6 +44,7 @@ import { useFileOps } from "./hooks/useFileOps";
 import { useMenuActions } from "./hooks/useMenuActions";
 import { useVaultTabs } from "./hooks/useVaultTabs";
 import { useNoteIndex } from "./hooks/useNoteIndex";
+import { useSearch } from "./hooks/useSearch";
 import "./styles.css";
 
 type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
@@ -104,12 +104,6 @@ export default function App() {
   const [sidebarW, setSidebarW] = useState(260);
   const [rightSidebarW, setRightSidebarW] = useState(300);
   const [termH, setTermH] = useState(260);
-
-  // ---- Search panel ----
-  const [search, setSearch] = useState("");
-  const [hits, setHits] = useState<{ path: string; name: string; line: number; text: string }[]>(
-    []
-  );
 
   // ---- Tags panel ----
   const [tags, setTags] = useState<[string, number][]>([]);
@@ -566,34 +560,7 @@ export default function App() {
   );
 
   // ---- Search (debounced) ----
-  const searchOpen = panelOpen("search");
-  useEffect(() => {
-    if (!searchOpen || !vault) return;
-    const q = search.trim();
-    const h = setTimeout(async () => {
-      if (!q) return setHits([]);
-      // Operators: file:name, path:frag, tag:foo — otherwise full-text.
-      const op = q.match(/^(file|path|tag):(.*)$/i);
-      if (op) {
-        const kind = op[1].toLowerCase();
-        const term = op[2].trim().toLowerCase();
-        if (kind === "tag") {
-          setHits(await searchVault(vault, "#" + term));
-        } else {
-          setHits(
-            mdFiles
-              .filter(([name, path]) =>
-                (kind === "file" ? name : path).toLowerCase().includes(term)
-              )
-              .map(([name, path]) => ({ path, name, line: 0, text: path }))
-          );
-        }
-      } else {
-        setHits(await searchVault(vault, q));
-      }
-    }, 220);
-    return () => clearTimeout(h);
-  }, [search, searchOpen, vault, mdFiles]);
+  const { search, setSearch, hits } = useSearch(vault, mdFiles, panelOpen("search"));
 
   // Load tags when the tag panel opens.
   useEffect(() => {
