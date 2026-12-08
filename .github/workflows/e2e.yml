@@ -17,6 +17,9 @@ concurrency:
 
 jobs:
   e2e:
+    # Linux only (no WebDriver for WKWebView), so always on GitHub's runners.
+    # With CI_RUNNER set they would spend minutes on every PR: then only main.
+    if: github.event_name == 'push' || vars.CI_RUNNER == '' || github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

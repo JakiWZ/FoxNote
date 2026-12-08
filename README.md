@@ -46,6 +46,16 @@ cd src-tauri && cargo test
 
 `npm install` also points git at `.githooks/`: every commit first runs lint, typecheck and tests (and the Rust checks when Rust files are staged). `git commit --no-verify` skips them once.
 
+### CI on a self-hosted runner
+
+The repository is private, so GitHub's runners spend the monthly Actions minutes. To run the checks on your own machine instead:
+
+1. On GitHub: *Settings → Actions → Runners → New self-hosted runner*, pick your OS and run the commands it shows in a folder outside the repo (e.g. `~/actions-runner`). Keep the default labels.
+2. Start it: `./run.sh` while you work, or `./svc.sh install && ./svc.sh start` to keep it running in the background.
+3. Set the repository variable that sends jobs to it: `gh variable set CI_RUNNER --body self-hosted`.
+
+The runner uses Node, Rust and `gitleaks` from your machine. Dependabot PRs and the end-to-end tests (Linux only) stay on GitHub's runners. To go back, delete the variable: `gh variable delete CI_RUNNER`.
+
 ## Tech stack
 
 | Layer | Technology |
