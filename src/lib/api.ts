@@ -400,3 +400,5 @@ export const embedPost = (url: string) => invoke<Post>("embed_post", { url });
 // ---- Remote PDFs (downloaded by Rust into the app cache, framed from there) ----
 /** Absolute path of the cached copy; rejects with the generic «Anteprima non disponibile». */
 export const embedPdf = (url: string) => invoke<string>("embed_pdf", { url });
+/** Canonical path of a vault PDF Rust checked (inside the open vault, ≤ 20 MB, starts with %PDF-). */
+export const vaultPdf = (path: string) => invoke<string>("vault_pdf", { path });

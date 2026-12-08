@@ -5,7 +5,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import hljs from "highlight.js/lib/common";
 import "highlight.js/styles/atom-one-dark.css";
-import { embedCard, embedGist, embedPdf, embedPost, type Card, type GistFile, type Post } from "../../lib/api";
+import { embedCard, embedGist, embedPdf, embedPost, vaultPdf, type Card, type GistFile, type Post } from "../../lib/api";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) {
   const node = document.createElement(tag);
@@ -242,13 +242,23 @@ function renderPdf(box: HTMLElement, path: string | null, href: string) {
   const frame = document.createElement("iframe");
   frame.loading = "lazy";
   // No sandbox: WebKit's PDF viewer is a plugin, and sandboxed frames disable plugins.
-  // The file is our own cached copy, checked by Rust to start with %PDF-.
+  // The path comes from Rust, which checked the file starts with %PDF-.
   frame.src = convertFileSrc(path);
   box.replaceChildren(frame);
 }
 
-/** A remote PDF framed from its local copy in the app cache; the link card when it cannot be downloaded. */
+/**
+ * A PDF framed from a file Rust checked: a remote one from its copy in the app
+ * cache, a vault one (`href` without http) in place. The fallback card otherwise.
+ */
 export async function loadPdf(box: HTMLElement, href: string): Promise<void> {
+  if (!isHttp(href)) {
+    // Not cached: the vault file may have changed since the last check.
+    skeleton(box);
+    const path = await vaultPdf(href).catch(() => null);
+    if (box.isConnected) renderPdf(box, path, href);
+    return;
+  }
   const key = `pdf:${href}`;
   if (settled.has(key)) return renderPdf(box, settled.get(key) as string | null, href);
   skeleton(box);

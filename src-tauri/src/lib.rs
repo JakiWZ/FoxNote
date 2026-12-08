@@ -108,6 +108,7 @@ pub fn run() {
             unfurl::embed_gist,
             unfurl::embed_post,
             unfurl::embed_pdf,
+            unfurl::vault_pdf,
             // watcher
             watcher::watch_vault,
             // terminal

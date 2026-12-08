@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
     throw "Anteprima non disponibile";
   }),
   embedPdf: vi.fn(async (_url: string): Promise<unknown> => "/cache/embeds/pdf/1.pdf"),
+  vaultPdf: vi.fn(async (_path: string): Promise<unknown> => "/v/foo.pdf"),
 }));
 vi.mock("../../lib/api", () => api);
 // Windows and Android serve assets from http://asset.localhost/ instead.
@@ -256,12 +257,21 @@ describe("Preview — PDF remoto", () => {
 });
 
 describe("Preview — PDF nel vault", () => {
-  it("frames a vault PDF with an empty sandbox: no scripts, no same-origin", async () => {
+  it("frames a vault PDF Rust checked, without a sandbox (WebKit's PDF plugin needs none)", async () => {
+    api.vaultPdf.mockClear();
     const { container } = show(block("foo.pdf"));
     await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    expect(api.vaultPdf).toHaveBeenCalledWith("foo.pdf");
     const frame = container.querySelector("iframe")!;
-    expect(frame.getAttribute("src")).toMatch(/^asset:/);
-    expect(frame.getAttribute("sandbox")).toBe("");
+    expect(frame.getAttribute("src")).toBe(`asset://localhost/${encodeURIComponent("/v/foo.pdf")}`);
+    expect(frame.hasAttribute("sandbox")).toBe(false);
+  });
+
+  it("shows «Anteprima non disponibile» and no frame when Rust refuses the vault PDF", async () => {
+    api.vaultPdf.mockRejectedValueOnce("Anteprima non disponibile");
+    const { container } = show(block("evil.pdf"));
+    await waitFor(() => expect(container.textContent).toContain("Anteprima non disponibile"));
+    expect(container.querySelector("iframe")).toBeNull();
   });
 
   it("tells vault from remote by the note's link, not the asset URL (Windows: http://asset.localhost)", async () => {
@@ -269,12 +279,11 @@ describe("Preview — PDF nel vault", () => {
     try {
       resetCardCache();
       api.embedPdf.mockClear();
+      api.vaultPdf.mockClear();
       const vault = show(block("foo.pdf")).container;
       await waitFor(() => expect(vault.querySelector("iframe")).toBeTruthy());
-      const frame = vault.querySelector("iframe")!;
-      expect(frame.getAttribute("src")).toMatch(/^http:\/\/asset\.localhost\//);
+      expect(api.vaultPdf).toHaveBeenCalledWith("foo.pdf");
       expect(api.embedPdf).not.toHaveBeenCalled();
-      expect(frame.getAttribute("sandbox")).toBe("");
       const remote = show(block("https://example.com/paper.pdf")).container;
       await waitFor(() => expect(remote.querySelector("iframe")).toBeTruthy());
       expect(api.embedPdf).toHaveBeenCalledWith("https://example.com/paper.pdf");

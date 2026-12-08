@@ -20,6 +20,11 @@ use super::{index, read_note, FileNode};
 /// `http://asset.localhost/<path inside vault A>` URLs (bug fix).
 static CURRENT_ASSET_VAULT: Mutex<Option<PathBuf>> = Mutex::new(None);
 
+/// The open vault, as the Rust side knows it: never a root sent by the webview.
+pub(crate) fn current_asset_vault() -> Option<PathBuf> {
+    CURRENT_ASSET_VAULT.lock().ok()?.clone()
+}
+
 /// Un risultato di ricerca: path, numero di riga e snippet (max 200 char).
 #[derive(Serialize)]
 pub struct SearchHit {

@@ -7,7 +7,7 @@ import DOMPurify from "dompurify";
 import "katex/dist/katex.min.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { frameSandbox, isRemote, resolveEmbed, type ResolvedEmbed } from "../../lib/embeds";
+import { frameSandbox, resolveEmbed, type ResolvedEmbed } from "../../lib/embeds";
 import { loadGist, loadLinkCard, loadPdf, loadPost, loadVideoCard } from "./embedCards";
 
 interface Props {
@@ -291,8 +291,8 @@ function fillEmbed(box: HTMLElement, e: Embed) {
     frame.setAttribute("sandbox", "allow-scripts");
     frame.srcdoc = e.html;
   } else {
-    // A remote PDF is framed from a local copy, never from its site.
-    if (e.kind === "pdf" && isRemote(e)) return void loadPdf(box, e.src);
+    // A PDF is framed only from a file Rust checked: a remote one's local copy, a vault one in place.
+    if (e.kind === "pdf") return void loadPdf(box, e.href);
     // Defence in depth: never load a URL the provider allowlist would not have produced.
     if (!/^https?:\/\//i.test(e.src) && !e.src.startsWith("asset:")) return;
     // Chosen from the note's link (see frameSandbox).

@@ -17,6 +17,9 @@ const api = vi.hoisted(() => ({
   embedPdf: vi.fn(async (_url: string): Promise<unknown> => {
     throw "Anteprima non disponibile";
   }),
+  vaultPdf: vi.fn(async (_path: string): Promise<unknown> => {
+    throw "Anteprima non disponibile";
+  }),
 }));
 vi.mock("../../lib/api", () => api);
 vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (p: string) => `asset://localhost/${encodeURIComponent(p)}` }));
@@ -44,6 +47,7 @@ beforeEach(() => {
   api.embedGist.mockReset();
   api.embedPost.mockReset();
   api.embedPdf.mockReset();
+  api.vaultPdf.mockReset();
   opener.openUrl.mockClear();
   document.body.replaceChildren();
 });
@@ -548,5 +552,38 @@ describe("loadPdf", () => {
     resolve(CACHED);
     await done;
     expect(el.querySelector("iframe")).toBeNull();
+  });
+});
+
+describe("loadPdf — PDF nel vault", () => {
+  const CHECKED = "/Users/u/vault/docs/paper.pdf";
+
+  it("asks Rust to check the vault file and frames its answer without a sandbox", async () => {
+    api.vaultPdf.mockResolvedValue(CHECKED);
+    const el = box();
+    await loadPdf(el, "docs/paper.pdf");
+    expect(api.vaultPdf).toHaveBeenCalledWith("docs/paper.pdf");
+    expect(api.embedPdf).not.toHaveBeenCalled();
+    const frame = el.querySelector("iframe");
+    expect(frame?.getAttribute("src")).toBe(`asset://localhost/${encodeURIComponent(CHECKED)}`);
+    expect(frame?.hasAttribute("sandbox")).toBe(false);
+  });
+
+  it("shows «Anteprima non disponibile» and no frame when the check fails", async () => {
+    api.vaultPdf.mockRejectedValue("Anteprima non disponibile");
+    const el = box();
+    await loadPdf(el, "evil.pdf");
+    expect(el.querySelector("iframe")).toBeNull();
+    expect(el.textContent).toContain("Anteprima non disponibile");
+    expect(el.querySelector("a")).toBeNull();
+  });
+
+  it("checks the file again on every load: it may have changed since", async () => {
+    api.vaultPdf.mockResolvedValueOnce(CHECKED).mockRejectedValueOnce("Anteprima non disponibile");
+    await loadPdf(box(), "docs/paper.pdf");
+    const second = box();
+    await loadPdf(second, "docs/paper.pdf");
+    expect(api.vaultPdf).toHaveBeenCalledTimes(2);
+    expect(second.querySelector("iframe")).toBeNull();
   });
 });

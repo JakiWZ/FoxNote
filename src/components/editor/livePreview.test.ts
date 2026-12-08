@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
     url,
   })),
   embedPdf: vi.fn(async (_url: string) => "/cache/embeds/pdf/1.pdf"),
+  vaultPdf: vi.fn(async (_path: string): Promise<string> => "/v/foo.pdf"),
 }));
 vi.mock("../../lib/api", () => api);
 vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (p: string) => `asset://localhost/${encodeURIComponent(p)}` }));
@@ -108,22 +109,32 @@ describe("livePreview con blocchi embed", () => {
     view.destroy();
   });
 
-  it("frames a vault PDF with an empty sandbox: no scripts, no same-origin", () => {
+  it("frames a vault PDF Rust checked, without a sandbox (WebKit's PDF plugin needs none)", async () => {
+    api.vaultPdf.mockClear();
     const { view, parent } = mount(NOTE.replace("https://www.figma.com/design/abc123/Design", "foo.pdf"));
+    await vi.waitFor(() => expect(parent.querySelector("iframe")).toBeTruthy());
+    expect(api.vaultPdf).toHaveBeenCalledWith("foo.pdf");
     const frame = parent.querySelector("iframe")!;
-    expect(frame.getAttribute("src")).toMatch(/^asset:/);
-    expect(frame.getAttribute("sandbox")).toBe("");
+    expect(frame.getAttribute("src")).toBe(`asset://localhost/${encodeURIComponent("/v/foo.pdf")}`);
+    expect(frame.hasAttribute("sandbox")).toBe(false);
+    view.destroy();
+  });
+
+  it("shows «Anteprima non disponibile» and no frame when Rust refuses the vault PDF", async () => {
+    api.vaultPdf.mockRejectedValueOnce("Anteprima non disponibile");
+    const { view, parent } = mount(NOTE.replace("https://www.figma.com/design/abc123/Design", "evil.pdf"));
+    await vi.waitFor(() => expect(parent.textContent).toContain("Anteprima non disponibile"));
+    expect(parent.querySelector("iframe")).toBeNull();
     view.destroy();
   });
 
   it("tells vault from remote by the note's link, not the asset URL (Windows: http://asset.localhost)", async () => {
     resetCardCache();
     api.embedPdf.mockClear();
+    api.vaultPdf.mockClear();
     const windows = (p: string) => `http://asset.localhost/${p}`;
     const vault = mount(NOTE.replace("https://www.figma.com/design/abc123/Design", "foo.pdf"), false, windows);
-    const frame = vault.parent.querySelector("iframe")!;
-    expect(frame.getAttribute("src")).toBe("http://asset.localhost/foo.pdf");
-    expect(frame.getAttribute("sandbox")).toBe("");
+    await vi.waitFor(() => expect(api.vaultPdf).toHaveBeenCalledWith("foo.pdf"));
     expect(api.embedPdf).not.toHaveBeenCalled();
     vault.view.destroy();
     const remote = mount(NOTE.replace("https://www.figma.com/design/abc123/Design", "https://example.com/paper.pdf"), false, windows);

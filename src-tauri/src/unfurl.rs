@@ -722,9 +722,49 @@ pub async fn embed_pdf(app: AppHandle, url: String) -> Result<String, String> {
     })?
 }
 
+/// The canonical path of `rel` when it is a whole PDF inside `root`: a regular
+/// file, at most PDF_CAP bytes, starting with `%PDF-`. Anything else is refused,
+/// because the result is framed without a sandbox.
+fn vault_pdf_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    if rel.is_empty() || Path::new(rel).is_absolute() {
+        return Err("Percorso non valido".into());
+    }
+    crate::vault::reject_traversal(rel)?;
+    let path = root.join(rel);
+    // Follows symlinks: one that leads out of the vault is refused here.
+    crate::vault::assert_within(root, &path)?;
+    let path = path.canonicalize().map_err(|e| e.to_string())?;
+    let mut file = fs::File::open(&path).map_err(|e| e.to_string())?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() || meta.len() > PDF_CAP as u64 {
+        return Err("not a PDF".into());
+    }
+    let mut magic = [0u8; 5];
+    file.read_exact(&mut magic).map_err(|e| e.to_string())?;
+    if &magic != b"%PDF-" {
+        return Err("not a PDF".into());
+    }
+    Ok(path)
+}
+
+/// A PDF of the open vault, checked by `vault_pdf_path`; returns the path to frame.
+/// shortcut: the file is checked, not copied, so it could be swapped between the
+/// check and the frame's load (needs write access to the vault); copy it to the
+/// cache like remote PDFs if that ever matters.
+#[tauri::command]
+pub fn vault_pdf(path: String) -> Result<String, String> {
+    let root = crate::vault::current_asset_vault().ok_or_else(|| UNAVAILABLE.to_string())?;
+    let path = vault_pdf_path(&root, &path).map_err(|e| {
+        eprintln!("vault pdf refused: {e}");
+        UNAVAILABLE.to_string()
+    })?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     const BASE: &str = "https://example.com/a/page?x=1";
 
@@ -1138,5 +1178,69 @@ mod tests {
         assert_eq!(fetched.ok().as_ref(), Some(&new));
         assert_eq!(read_fresh::<Card>(&path, CARD_MAX_AGE), Some(new));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A vault in a fresh temp dir, plus a folder next to it (outside the vault).
+    fn vault_for(name: &str) -> (PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("foxnote-vpdf-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let vault = base.join("vault");
+        fs::create_dir_all(vault.join("docs")).unwrap();
+        fs::create_dir_all(base.join("outside")).unwrap();
+        (base, vault)
+    }
+
+    #[test]
+    fn vault_pdf_accepts_a_real_pdf_and_returns_its_canonical_path() {
+        let (base, vault) = vault_for("ok");
+        fs::write(vault.join("docs/paper.pdf"), b"%PDF-1.7\n...").unwrap();
+        let got = vault_pdf_path(&vault, "docs/paper.pdf").unwrap();
+        assert_eq!(got, vault.join("docs/paper.pdf").canonicalize().unwrap());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn vault_pdf_refuses_html_renamed_pdf() {
+        let (base, vault) = vault_for("html");
+        fs::write(vault.join("evil.pdf"), b"<html><script>1</script>%PDF-").unwrap();
+        fs::write(vault.join("short.pdf"), b"%PD").unwrap();
+        fs::write(vault.join("empty.pdf"), b"").unwrap();
+        for f in ["evil.pdf", "short.pdf", "empty.pdf"] {
+            assert!(vault_pdf_path(&vault, f).is_err(), "{f}");
+        }
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn vault_pdf_refuses_paths_outside_the_vault() {
+        let (base, vault) = vault_for("escape");
+        let outside = base.join("outside/secret.pdf");
+        fs::write(&outside, b"%PDF-1.4").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, vault.join("link.pdf")).unwrap();
+        for p in [
+            "../outside/secret.pdf",
+            "docs/../../outside/secret.pdf",
+            outside.to_str().unwrap(),
+            "link.pdf",
+            "docs",
+            "",
+        ] {
+            assert!(vault_pdf_path(&vault, p).is_err(), "{p}");
+        }
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn vault_pdf_refuses_a_file_over_the_cap_and_a_missing_file() {
+        let (base, vault) = vault_for("cap");
+        let f = fs::File::create(vault.join("big.pdf")).unwrap();
+        (&f).write_all(b"%PDF-1.4").unwrap();
+        f.set_len(PDF_CAP as u64 + 1).unwrap();
+        assert!(vault_pdf_path(&vault, "big.pdf").is_err());
+        f.set_len(PDF_CAP as u64).unwrap();
+        assert!(vault_pdf_path(&vault, "big.pdf").is_ok());
+        assert!(vault_pdf_path(&vault, "missing.pdf").is_err());
+        fs::remove_dir_all(&base).unwrap();
     }
 }
