@@ -48,25 +48,25 @@ export function useMenuActions(deps: MenuOpsDeps) {
     createFile, createFolder, toggleStar, renamePath,
   } = deps;
 
-  // Bug fix: link rewrite failures during a rename used to be discarded
-  // silently on the Rust side. Surface them so the user knows some links may
-  // now point to the old, nonexistent name.
-  const warnIfLinksUnresolved = (result: RenameResult) => {
-    if (result.unresolved_links.length > 0) {
-      notify(
-        `Rinominato, ma ${result.unresolved_links.length} nota/e non è stato possibile aggiornare (link probabilmente rotti).`
-      );
-    } else if (result.skipped_locked_notes > 0) {
-      notify(
-        `Rinominato. ${result.skipped_locked_notes} nota/e cifrata/e è rimasta bloccata e non è stato possibile controllare se linkava questa nota: sblocca il vault e verifica.`
-      );
-    }
-  };
-
   const ensureExt = (name: string) =>
     `${name.trim().replace(/\.[^./\\]+$/, "")}.md`;
 
   const runMenuAction = useCallback(async (action: string) => {
+    // Bug fix: link rewrite failures during a rename used to be discarded
+    // silently on the Rust side. Surface them so the user knows some links may
+    // now point to the old, nonexistent name.
+    const warnIfLinksUnresolved = (result: RenameResult) => {
+      if (result.unresolved_links.length > 0) {
+        notify(
+          `Rinominato, ma ${result.unresolved_links.length} nota/e non è stato possibile aggiornare (link probabilmente rotti).`
+        );
+      } else if (result.skipped_locked_notes > 0) {
+        notify(
+          `Rinominato. ${result.skipped_locked_notes} nota/e cifrata/e è rimasta bloccata e non è stato possibile controllare se linkava questa nota: sblocca il vault e verifica.`
+        );
+      }
+    };
+
     if (!menu || !vault) return;
     const node = menu.node;
     const dir = node.is_dir

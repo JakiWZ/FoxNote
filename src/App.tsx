@@ -545,7 +545,7 @@ export default function App() {
     const close = () => setMenu(null);
     window.addEventListener("click", close);
     return () => window.removeEventListener("click", close);
-  }, []);
+  }, [setMenu]);
 
   // ---- Slash menu → embed dialog bridge ----
 
@@ -602,8 +602,9 @@ export default function App() {
   );
 
   // ---- Search (debounced) ----
+  const searchOpen = panelOpen("search");
   useEffect(() => {
-    if (!panelOpen("search") || !vault) return;
+    if (!searchOpen || !vault) return;
     const q = search.trim();
     const h = setTimeout(async () => {
       if (!q) return setHits([]);
@@ -628,7 +629,7 @@ export default function App() {
       }
     }, 220);
     return () => clearTimeout(h);
-  }, [search, layout, vault, mdFiles]);
+  }, [search, searchOpen, vault, mdFiles]);
 
   // Load tags when the tag panel opens.
   useEffect(() => {
