@@ -12,8 +12,8 @@ import {
 } from "@codemirror/view";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { resolveEmbed } from "../../lib/embeds";
-import { loadLinkCard, loadVideoCard } from "./embedCards";
+import { PROVIDER_SANDBOX, resolveEmbed } from "../../lib/embeds";
+import { browserLink, loadLinkCard, loadVideoCard } from "./embedCards";
 import { syntaxTree, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 
@@ -101,34 +101,21 @@ class EmbedWidget extends WidgetType {
     }
     const load = () => {
       this.loaded.add(this.url);
-      wrap.className = `embed-box embed-${r.aspect}`;
       const frame = document.createElement("iframe");
       frame.src = r.src;
       frame.loading = "lazy";
-      // Same sandbox as Preview: the provider keeps its own origin, never ours.
-      frame.setAttribute(
-        "sandbox",
-        "allow-scripts allow-same-origin allow-popups allow-forms allow-presentation"
-      );
+      frame.setAttribute("sandbox", PROVIDER_SANDBOX);
       frame.setAttribute("allow", "fullscreen; clipboard-write");
       wrap.replaceChildren(frame);
     };
     if (r.kind === "link-card" || r.kind === "video-card") {
-      // An unknown domain the user already chose to load comes back loaded.
-      if (r.kind === "link-card" && r.src && this.loaded.has(this.url)) {
-        load();
-        return wrap;
-      }
       const card = document.createElement("div");
       card.className = `embed-card ${r.kind === "video-card" ? "embed-video-card" : "embed-link"}`;
       void (r.kind === "video-card" ? loadVideoCard(card, r.href, r.src) : loadLinkCard(card, r.href));
       if (!r.src || r.kind === "video-card") return card;
-      wrap.className = "embed-confirm";
-      const btn = document.createElement("button");
-      btn.className = "embed-load";
-      btn.textContent = "Carica sito";
-      btn.addEventListener("click", load, { once: true });
-      wrap.append(card, btn);
+      // Unknown domain: CSP frame-src would block it in a frame, so it opens outside.
+      wrap.className = "embed-unknown";
+      wrap.append(card, browserLink("embed-load", "Apri nel browser", r.href));
       return wrap;
     }
     wrap.className = `embed-box embed-${r.aspect}`;

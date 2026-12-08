@@ -81,7 +81,7 @@ export function EmbedDialog({
       ? "Link non riconosciuto. Usa un URL http(s) o un PDF del vault."
       : resolved.kind === "link-card"
         ? resolved.src
-          ? `Dominio non in elenco (${resolved.provider}): sarà mostrato come scheda, con «Carica sito».`
+          ? `Dominio non in elenco (${resolved.provider}): sarà mostrato come scheda, con «Apri nel browser».`
           : `${resolved.provider} non permette l'incorporamento: sarà mostrato come scheda.`
         : resolved.kind === "video-card"
           ? `${resolved.provider}: scheda con anteprima, il video si apre nel browser.`

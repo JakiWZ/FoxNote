@@ -112,11 +112,11 @@ describe("resolveEmbed — providers that cannot be framed", () => {
 });
 
 describe("resolveEmbed — unknown and unsafe input", () => {
-  it("shows an unknown domain as a link card that can still be loaded on request", () => {
+  it("shows an unknown domain as a link card marked as unknown", () => {
     const r = resolveEmbed("https://esempio.com/qualcosa");
     expect(r?.kind).toBe("link-card");
     expect(r?.provider).toBe("esempio.com");
-    // A non-empty src is what «Carica sito» frames after the click.
+    // A non-empty src marks the unknown domain, which gets «Apri nel browser».
     expect(r?.src).toBe("https://esempio.com/qualcosa");
   });
 

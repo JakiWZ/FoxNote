@@ -31,6 +31,13 @@ export interface Provider {
 
 const id = (u: URL) => u.toString();
 
+/**
+ * Sandbox for provider iframes, in Preview and Live. Providers need their own
+ * origin and scripts to work; "allow-same-origin" here is the provider's origin.
+ */
+export const PROVIDER_SANDBOX =
+  "allow-scripts allow-same-origin allow-popups allow-forms allow-presentation";
+
 export const PROVIDERS: Provider[] = [
   {
     id: "figma",
@@ -313,8 +320,8 @@ export const PROVIDERS: Provider[] = [
 export interface ResolvedEmbed {
   kind: EmbedKind;
   /**
-   * Final URL to load. For a link card: empty, or the URL «Carica sito» frames
-   * for an unknown domain. For a video card: the thumbnail.
+   * Final URL to load. For a link card: empty, or for an unknown domain the URL
+   * itself, which gets «Apri nel browser». For a video card: the thumbnail.
    */
   src: string;
   /** Display name of the provider, or the hostname for unknown domains. */
@@ -425,7 +432,7 @@ export function resolveEmbed(
     return { kind: "iframe", src, provider: provider.name, aspect: provider.aspect, href: value };
   }
 
-  // Unknown domain: a card first; the site itself loads only on «Carica sito».
+  // Unknown domain: a card, never a frame (CSP frame-src is an allowlist).
   return {
     kind: "link-card",
     src: value,

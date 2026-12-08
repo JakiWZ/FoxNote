@@ -611,8 +611,10 @@ a.embed-card-title:hover { text-decoration: underline; }
   display: grid; place-items: center; border-radius: 50%;
   background: rgba(0, 0, 0, .65); color: #fff; font-size: 20px;
 }
-.embed-confirm { margin: 14px 0; }
-.embed-confirm > .embed-card { margin: 0 0 8px; }
+.embed-unknown { margin: 14px 0; }
+.embed-unknown > .embed-card { margin: 0 0 8px; }
+/* Also beats `.preview a`, which would turn the button's label into link blue. */
+a.embed-load, .preview a.embed-load { display: inline-block; color: #fff; text-decoration: none; }
 
 /* Formatting group: icon-only, never wraps to a second row */
 /* Keeps its natural width: the toolbar scrolls instead of hiding buttons. */

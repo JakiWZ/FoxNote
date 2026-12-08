@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import Preview from "./Preview";
+import { resetCardCache } from "./embedCards";
 
 // Like the real command offline: a rejection, never undefined.
 const api = vi.hoisted(() => ({
@@ -181,10 +182,10 @@ describe("Preview — Risparmio memoria attivo", () => {
     expect(container.querySelector("iframe")).toBeNull();
   });
 
-  it("does not load an unknown domain until confirmed", async () => {
+  it("never frames an unknown domain", async () => {
     const { container } = show("```embed\nhttps://dominio-sconosciuto.test/x\n```");
     await waitFor(() =>
-      expect(container.querySelector(".embed-confirm")).toBeTruthy()
+      expect(container.querySelector(".embed-unknown")).toBeTruthy()
     );
     expect(container.querySelector("iframe")).toBeNull();
   });
@@ -207,6 +208,7 @@ const deferred = () => {
 
 describe("Preview — schede dei link", () => {
   beforeEach(() => {
+    resetCardCache();
     api.embedCard.mockReset();
     opener.openUrl.mockClear();
   });
@@ -290,18 +292,31 @@ describe("Preview — schede dei link", () => {
     expect(opener.openUrl).toHaveBeenCalledExactlyOnceWith(GH);
   });
 
-  it("an unknown domain shows a card with «Carica sito», which loads the site on click", async () => {
+  it("an unknown domain shows a card with «Apri nel browser», which opens it outside the app", async () => {
     const url = "https://example.com";
     api.embedCard.mockResolvedValue(card("Example Domain", url));
     const { container } = show(block(url));
     await waitFor(() =>
       expect(container.querySelector(".embed-card-title")?.textContent).toBe("Example Domain")
     );
+    expect(container.textContent).not.toContain("Carica sito");
+    const open = [...container.querySelectorAll("a")].find((a) => a.textContent === "Apri nel browser");
+    fireEvent.click(open!);
+    expect(opener.openUrl).toHaveBeenCalledExactlyOnceWith(url);
     expect(container.querySelector("iframe")).toBeNull();
-    const btn = [...container.querySelectorAll("button")].find((b) => b.textContent === "Carica sito");
-    fireEvent.click(btn!);
-    expect(container.querySelector("iframe")?.getAttribute("src")).toBe(url);
-    expect(container.querySelector("iframe")?.getAttribute("sandbox")).not.toContain("allow-top-navigation");
+  });
+
+  it("does not refetch or flash a card while the note is being typed", async () => {
+    api.embedCard.mockResolvedValue(card("tauri-apps/tauri"));
+    const { container, rerender } = show(block(GH));
+    await waitFor(() => expect(container.querySelector(".embed-card-title")).toBeTruthy());
+    for (const extra of ["a", "ab", "abc"]) {
+      rerender(<Preview {...base} content={block(GH) + "\n\n" + extra} />);
+      await waitFor(() => expect(container.textContent).toContain(extra));
+      expect(container.querySelector(".embed-card-skeleton")).toBeNull();
+      expect(container.querySelector(".embed-card-title")?.textContent).toBe("tauri-apps/tauri");
+    }
+    expect(api.embedCard).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -309,6 +324,7 @@ describe("Preview — YouTube come scheda video", () => {
   const WATCH = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
 
   beforeEach(() => {
+    resetCardCache();
     api.embedCard.mockReset();
     opener.openUrl.mockClear();
   });

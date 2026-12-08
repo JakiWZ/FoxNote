@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Card } from "../../lib/api";
-import { loadLinkCard, loadVideoCard, renderLinkCard } from "./embedCards";
+import { loadLinkCard, loadVideoCard, renderLinkCard, resetCardCache } from "./embedCards";
 
 // Like the real command offline: a rejection, never undefined.
 const api = vi.hoisted(() => ({
@@ -28,6 +28,7 @@ const box = () => {
 };
 
 beforeEach(() => {
+  resetCardCache();
   api.embedCard.mockReset();
   opener.openUrl.mockClear();
   document.body.replaceChildren();
@@ -76,6 +77,14 @@ describe("renderLinkCard", () => {
     const el = box();
     renderLinkCard(el, card({ site: "example.com" }), "https://example.com");
     expect(el.querySelector(".embed-card-site")?.textContent).toBe("example.com");
+  });
+
+  it("links nothing but http(s): another scheme gets the fallback text, no link", () => {
+    const el = box();
+    renderLinkCard(el, card(), "javascript:alert(1)");
+    expect(el.querySelector("a")).toBeNull();
+    expect(el.textContent).toContain("Anteprima non disponibile");
+    expect(el.textContent).not.toContain("tauri-apps/tauri");
   });
 
   it("keeps a card readable with empty fields", () => {
@@ -143,6 +152,45 @@ describe("loadLinkCard", () => {
   });
 });
 
+describe("loadLinkCard — una richiesta per link nella sessione", () => {
+  it("asks once for two loads of the same URL, even while the first is in flight", async () => {
+    api.embedCard.mockResolvedValue(card());
+    const a = box();
+    const b = box();
+    await Promise.all([loadLinkCard(a, HREF), loadLinkCard(b, HREF)]);
+    await loadLinkCard(box(), HREF);
+    expect(api.embedCard).toHaveBeenCalledTimes(1);
+    expect(b.querySelector(".embed-card-title")?.textContent).toBe("tauri-apps/tauri");
+  });
+
+  it("does not retry a failed URL in the same session", async () => {
+    await loadLinkCard(box(), HREF);
+    const again = box();
+    await loadLinkCard(again, HREF);
+    expect(api.embedCard).toHaveBeenCalledTimes(1);
+    expect(again.textContent).toContain("Anteprima non disponibile");
+  });
+
+  it("draws a known card at once, with no skeleton", async () => {
+    api.embedCard.mockResolvedValue(card());
+    await loadLinkCard(box(), HREF);
+    const el = box();
+    void loadLinkCard(el, HREF);
+    // Synchronously after the call: no flash of the skeleton.
+    expect(el.querySelector(".embed-card-skeleton")).toBeNull();
+    expect(el.querySelector(".embed-card-title")?.textContent).toBe("tauri-apps/tauri");
+  });
+
+  it("draws a known card at once even into a box not yet on the page", async () => {
+    // Live builds the widget DOM before CodeMirror attaches it.
+    api.embedCard.mockResolvedValue(card());
+    await loadLinkCard(box(), HREF);
+    const detached = document.createElement("div");
+    void loadLinkCard(detached, HREF);
+    expect(detached.querySelector(".embed-card-title")?.textContent).toBe("tauri-apps/tauri");
+  });
+});
+
 describe("loadVideoCard", () => {
   const WATCH = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
   const THUMB = "https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg";
@@ -170,6 +218,16 @@ describe("loadVideoCard", () => {
     const btn = [...el.querySelectorAll("button")].find((b) => b.textContent === "Guarda su YouTube");
     btn!.click();
     expect(opener.openUrl).toHaveBeenCalledExactlyOnceWith(WATCH);
+  });
+
+  it("draws a known video card at once and asks nothing again", async () => {
+    api.embedCard.mockResolvedValue(card({ title: "Big Buck Bunny" }));
+    await loadVideoCard(box(), WATCH, THUMB);
+    const el = box();
+    void loadVideoCard(el, WATCH, THUMB);
+    expect(el.querySelector(".embed-card-skeleton")).toBeNull();
+    expect(el.querySelector(".embed-card-title")?.textContent).toBe("Big Buck Bunny");
+    expect(api.embedCard).toHaveBeenCalledTimes(2);
   });
 
   it("still offers the video when both requests fail", async () => {

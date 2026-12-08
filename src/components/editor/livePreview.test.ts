@@ -3,6 +3,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { cellOffset, livePreview } from "./livePreview";
+import { PROVIDER_SANDBOX } from "../../lib/embeds";
 
 const api = vi.hoisted(() => ({
   embedCard: vi.fn(async (url: string) => ({
@@ -14,6 +15,8 @@ const api = vi.hoisted(() => ({
   })),
 }));
 vi.mock("../../lib/api", () => api);
+const opener = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
+vi.mock("@tauri-apps/plugin-opener", () => opener);
 
 // Regression guard. The embed widget is a *block* decoration, and CodeMirror
 // requires those to come from a StateField: providing them from a ViewPlugin
@@ -126,15 +129,20 @@ describe("livePreview con blocchi embed", () => {
     view.destroy();
   });
 
-  it("an unknown domain shows a card whose «Carica sito» frames the site, sandboxed", async () => {
+  it("an unknown domain shows a card with «Apri nel browser», never an iframe", async () => {
     const { view, parent } = mount("Testo\n\n```embed\nhttps://example.com\n```\n\nx");
     await vi.waitFor(() => expect(parent.querySelector(".embed-card-title")).toBeTruthy());
+    const open = [...parent.querySelectorAll("a")].find((a) => a.textContent === "Apri nel browser");
+    open!.click();
+    expect(opener.openUrl).toHaveBeenCalledWith("https://example.com");
     expect(parent.querySelector("iframe")).toBeNull();
-    const btn = [...parent.querySelectorAll("button")].find((b) => b.textContent === "Carica sito");
-    btn!.click();
-    const frame = parent.querySelector("iframe");
-    expect(frame?.getAttribute("src")).toBe("https://example.com");
-    expect(frame?.getAttribute("sandbox")).toContain("allow-scripts");
+    expect(parent.textContent).not.toContain("Carica sito");
+    view.destroy();
+  });
+
+  it("sandboxes provider iframes like Preview", () => {
+    const { view, parent } = mount(NOTE);
+    expect(parent.querySelector("iframe")?.getAttribute("sandbox")).toBe(PROVIDER_SANDBOX);
     view.destroy();
   });
 

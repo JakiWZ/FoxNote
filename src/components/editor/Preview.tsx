@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { marked } from "marked";
 import { markedHighlight } from "marked-highlight";
 import hljs from "highlight.js/lib/common";
@@ -7,7 +7,7 @@ import DOMPurify from "dompurify";
 import "katex/dist/katex.min.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { resolveEmbed } from "../../lib/embeds";
+import { PROVIDER_SANDBOX, resolveEmbed } from "../../lib/embeds";
 import { loadLinkCard, loadVideoCard } from "./embedCards";
 
 interface Props {
@@ -216,10 +216,11 @@ function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
       r.kind === "video-card" ? ` data-embed-thumb="${escapeAttr(r.src)}"` : ""
     }></div>`;
     if (!r.src || r.kind === "video-card") return card;
-    // Unknown domain: the card, plus «Carica sito» to frame the site itself.
-    return `<div class="embed-confirm" data-embed-nonce="${nonce}" data-embed-url="${escapeAttr(
-      r.src
-    )}" data-embed-aspect="${r.aspect}">${card}<button class="embed-load">Carica sito</button></div>`;
+    // Unknown domain: CSP frame-src would block it in a frame, so it opens outside.
+    // The click goes through the Preview's link handler (openUrl, http(s) only).
+    return `<div class="embed-unknown">${card}<a class="embed-load" href="${escapeAttr(
+      r.href
+    )}">Apri nel browser</a></div>`;
   });
 }
 
@@ -271,12 +272,7 @@ function fillEmbed(box: HTMLElement, nonce: string) {
     // Defence in depth: even with a valid nonce, never load a URL the provider
     // allowlist would not have produced.
     if (!/^https?:\/\//i.test(src) && !src.startsWith("asset:")) return;
-    // Providers need their own origin and scripts to work; "allow-same-origin"
-    // here refers to the provider's origin, not ours.
-    frame.setAttribute(
-      "sandbox",
-      "allow-scripts allow-same-origin allow-popups allow-forms allow-presentation"
-    );
+    frame.setAttribute("sandbox", PROVIDER_SANDBOX);
     frame.setAttribute("allow", "fullscreen; clipboard-write");
     frame.setAttribute("allowfullscreen", "");
     frame.src = src;
@@ -410,7 +406,7 @@ export default function Preview({
         // confirmation prompt for unknown domains.
         ADD_ATTR: [
           "data-wiki", "data-tag", "data-task", "class", "width", "target", "id",
-          "data-embed-url", "data-embed-aspect", "data-embed-src", "data-embed-nonce",
+          "data-embed-url", "data-embed-src", "data-embed-nonce",
           "data-embed-html", "data-embed-thumb", "rel",
         ],
       });
@@ -420,6 +416,14 @@ export default function Preview({
       cancelled = true;
     };
   }, [content, vault, resolveNote, nonce]);
+
+  // Before paint, so a card already known never shows an empty box. Cards are
+  // not iframes: they load whatever memory saver says.
+  useLayoutEffect(() => {
+    hostRef.current
+      ?.querySelectorAll<HTMLElement>(".embed-link, .embed-video-card")
+      .forEach((el) => fillCard(el, nonce));
+  }, [html, nonce]);
 
   // Render any Mermaid diagrams after the HTML is in the DOM.
   useEffect(() => {
@@ -454,10 +458,6 @@ export default function Preview({
       .forEach((el, i) => {
         if (!memorySaver || loadedEmbeds.current.has(embedKey(el, i))) fillEmbed(el, nonce);
       });
-    // Cards are not iframes: they load whatever memory saver says.
-    hostRef.current
-      ?.querySelectorAll<HTMLElement>(".embed-link, .embed-video-card")
-      .forEach((el) => fillCard(el, nonce));
   }, [html, knownNotes, nonce, dark, memorySaver]);
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -496,23 +496,6 @@ export default function Preview({
       );
       loadedEmbeds.current.add(embedKey(embed, all.indexOf(embed)));
       fillEmbed(embed, nonce);
-      return;
-    }
-    // Unknown-domain embed: nothing is loaded until this is clicked.
-    const load = el.closest("button.embed-load") as HTMLElement | null;
-    if (load) {
-      e.preventDefault();
-      const card = load.closest(".embed-confirm") as HTMLElement | null;
-      const url = card?.getAttribute("data-embed-url");
-      if (card && url) {
-        const aspect = card.getAttribute("data-embed-aspect") || "video";
-        const box = document.createElement("div");
-        box.className = `embed-box embed-${aspect}`;
-        box.setAttribute("data-embed-src", url);
-        box.setAttribute("data-embed-nonce", nonce);
-        card.replaceWith(box);
-        fillEmbed(box, nonce);
-      }
       return;
     }
     if (el.matches("input.task-cb")) {
