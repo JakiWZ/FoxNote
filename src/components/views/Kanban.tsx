@@ -81,7 +81,7 @@ export default function Kanban({ content, onChange }: Props) {
   const addCard = (col: number) =>
     setCols((cs) =>
       cs.map((c, i) =>
-        i === col ? { ...c, cards: [...c.cards, { text: "Nuova attività", done: false }] } : c
+        i === col ? { ...c, cards: [...c.cards, { text: "Nuova attività", done: false, box: true }] } : c
       )
     );
   const editCard = (col: number, card: number, text: string) =>

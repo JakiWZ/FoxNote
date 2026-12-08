@@ -1,44 +1,59 @@
 export interface Card {
   text: string;
   done: boolean;
+  /** Written as `- [ ]` rather than `- `; ticking a plain item adds one. */
+  box?: boolean;
+  /** Lines after the card up to the next card or heading (details, nested items, blanks). */
+  extra?: string[];
 }
 export interface Column {
   title: string;
+  /** Lines between the heading and the first card. */
+  lead?: string[];
   cards: Card[];
 }
 
 // Parse a note into a board: `## Heading` = column, `- ` / `- [ ]` = card.
-// Any preamble before the first heading is preserved verbatim on save.
-export function parse(content: string): { preamble: string; cols: Column[] } {
-  const lines = content.split("\n");
+// Every other line is kept verbatim, so saving the board never drops text.
+export function parse(content: string): { preamble: string[]; cols: Column[] } {
   const cols: Column[] = [];
   const preamble: string[] = [];
   let cur: Column | null = null;
+  let card: Card | null = null;
+  // The file's final newline belongs to the file, not to the last card.
+  const lines = content.split("\n");
+  if (lines.at(-1) === "") lines.pop();
   for (const line of lines) {
     const h = line.match(/^##\s+(.*)$/);
     if (h) {
-      cur = { title: h[1].trim(), cards: [] };
+      cur = { title: h[1].trim(), lead: [], cards: [] };
+      card = null;
       cols.push(cur);
       continue;
     }
-    const item = line.match(/^\s*-\s+(?:\[( |x|X)\]\s+)?(.*)$/);
-    if (item && cur) {
-      cur.cards.push({ text: item[2].trim(), done: (item[1] ?? "").toLowerCase() === "x" });
-    } else if (!cur && line.trim()) {
+    // Indented items are nested under a card, not cards of their own.
+    const item = cur && line.match(/^-\s+(?:\[( |x|X)\]\s+)?(.*)$/);
+    if (cur && item) {
+      card = { text: item[2], done: (item[1] ?? "").toLowerCase() === "x", box: item[1] !== undefined, extra: [] };
+      cur.cards.push(card);
+    } else if (card) {
+      card.extra!.push(line);
+    } else if (cur) {
+      cur.lead!.push(line);
+    } else {
       preamble.push(line);
     }
   }
-  return { preamble: preamble.join("\n"), cols };
+  return { preamble, cols };
 }
 
-export function serialize(preamble: string, cols: Column[]): string {
-  let out = preamble ? preamble + "\n\n" : "";
-  out += cols
-    .map(
-      (c) =>
-        `## ${c.title}\n\n` +
-        c.cards.map((card) => `- [${card.done ? "x" : " "}] ${card.text}`).join("\n")
-    )
-    .join("\n\n");
-  return out + "\n";
+const cardLine = (c: Card) => `- ${c.box || c.done ? `[${c.done ? "x" : " "}] ` : ""}${c.text}`;
+
+export function serialize(preamble: string[], cols: Column[]): string {
+  const lines = [...preamble];
+  for (const c of cols) {
+    lines.push(`## ${c.title}`, ...(c.lead ?? []));
+    for (const card of c.cards) lines.push(cardLine(card), ...(card.extra ?? []));
+  }
+  return lines.length ? lines.join("\n") + "\n" : "";
 }
