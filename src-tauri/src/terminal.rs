@@ -152,9 +152,32 @@ pub fn terminal_create(
     Ok(())
 }
 
-/// Text of one chunk of PTY output.
-fn decode_chunk(_pending: &mut Vec<u8>, chunk: &[u8]) -> String {
-    String::from_utf8_lossy(chunk).into_owned()
+/// Text of one chunk of PTY output. A character cut at the end of the chunk
+/// waits in `pending` for the rest of its bytes; invalid bytes become U+FFFD.
+fn decode_chunk(pending: &mut Vec<u8>, chunk: &[u8]) -> String {
+    pending.extend_from_slice(chunk);
+    let tail = pending.split_off(pending.len() - incomplete_tail(pending));
+    let text = String::from_utf8_lossy(pending).into_owned();
+    *pending = tail;
+    text
+}
+
+/// How many bytes at the end of `b` start a UTF-8 character that is not complete yet.
+fn incomplete_tail(b: &[u8]) -> usize {
+    for k in 1..=b.len().min(3) {
+        let c = b[b.len() - k];
+        if c & 0xC0 == 0x80 {
+            continue; // continuation byte: the lead byte is further back
+        }
+        let len = match c {
+            0xC0..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            0xF0..=0xF7 => 4,
+            _ => 1,
+        };
+        return if len > k { k } else { 0 };
+    }
+    0
 }
 
 #[tauri::command]
@@ -211,9 +234,7 @@ mod tests {
     // sessioni e il comportamento sugli id inesistenti — e il resto sta nei
     // test end-to-end, che avviano il binario vero.
 
-    // Bug: a character split across two reads came out as two U+FFFD.
     #[test]
-    #[should_panic]
     fn a_character_split_across_two_reads_stays_whole() {
         let bytes = "perché 🦊".as_bytes();
         let mut pending = Vec::new();
@@ -222,6 +243,26 @@ mod tests {
             out += &decode_chunk(&mut pending, chunk);
         }
         assert_eq!(out, "perché 🦊");
+    }
+
+    #[test]
+    fn an_emoji_read_one_byte_at_a_time_comes_out_once() {
+        let mut pending = Vec::new();
+        let out: String = "🦊"
+            .bytes()
+            .map(|b| decode_chunk(&mut pending, &[b]))
+            .collect();
+        assert_eq!(out, "🦊");
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn invalid_bytes_still_show_as_replacement_and_do_not_block_the_rest() {
+        let mut pending = Vec::new();
+        assert_eq!(decode_chunk(&mut pending, b"a\xFFb"), "a\u{FFFD}b");
+        // A stray continuation byte at the end is invalid, not "incomplete".
+        assert_eq!(decode_chunk(&mut pending, b"c\x80"), "c\u{FFFD}");
+        assert_eq!(decode_chunk(&mut pending, b""), "");
     }
 
     #[test]
