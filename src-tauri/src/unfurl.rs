@@ -250,10 +250,17 @@ fn cache_path(app: &AppHandle, kind: &str, key: &str) -> Option<PathBuf> {
     )
 }
 
-fn read_fresh<T: DeserializeOwned>(path: &Path, max_age: Duration) -> Option<T> {
+fn is_fresh(path: &Path, max_age: Duration) -> bool {
     // A modification time in the future fails `elapsed()` and counts as a miss.
-    let age = fs::metadata(path).ok()?.modified().ok()?.elapsed().ok()?;
-    if age > max_age {
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age <= max_age)
+}
+
+fn read_fresh<T: DeserializeOwned>(path: &Path, max_age: Duration) -> Option<T> {
+    if !is_fresh(path, max_age) {
         return None;
     }
     serde_json::from_slice(&fs::read(path).ok()?).ok()
@@ -646,6 +653,66 @@ pub async fn embed_post(app: AppHandle, url: String) -> Result<Post, String> {
     })?
 }
 
+const PDF_CAP: usize = 20 * 1024 * 1024;
+const PDF_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// A whole PDF: the server says so, the bytes say so, and it was not cut at the cap.
+fn check_pdf(content_type: &str, body: &[u8]) -> Result<(), FetchError> {
+    let mime = content_type.split(';').next().unwrap_or("").trim();
+    if !mime.eq_ignore_ascii_case("application/pdf") || !body.starts_with(b"%PDF-") {
+        return Err(FetchError::Net("not a PDF".into()));
+    }
+    if body.len() >= PDF_CAP {
+        return Err(FetchError::Net("PDF too large".into()));
+    }
+    Ok(())
+}
+
+fn fetch_pdf(url: &str, path: &Path) -> Result<(), FetchError> {
+    let (_, content_type, body) = safe_get(url, PDF_CAP)?;
+    check_pdf(&content_type, &body)?;
+    let io = |e: io::Error| FetchError::Net(e.to_string());
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(io)?;
+    }
+    // Write then rename: the viewer never sees a half-written file.
+    let tmp = path.with_extension("part");
+    fs::write(&tmp, &body).map_err(io)?;
+    fs::rename(&tmp, path).map_err(io)
+}
+
+/// A remote PDF downloaded into the embeds cache (reused for 7 days); returns its
+/// absolute path, which is the only file this call opens to the asset protocol.
+#[tauri::command]
+pub async fn embed_pdf(app: AppHandle, url: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = cache_path(&app, "pdf", &url)
+            .ok_or_else(|| UNAVAILABLE.to_string())?
+            .with_extension("pdf");
+        if !is_fresh(&path, PDF_MAX_AGE) {
+            fetch_pdf(&url, &path).map_err(|e| {
+                eprintln!("embed pdf failed for {}: {e}", loggable(&url));
+                UNAVAILABLE.to_string()
+            })?;
+        }
+        // The asset protocol compares canonical paths.
+        let path = path.canonicalize().map_err(|e| {
+            eprintln!("embed pdf cache unreadable: {e}");
+            UNAVAILABLE.to_string()
+        })?;
+        app.asset_protocol_scope().allow_file(&path).map_err(|e| {
+            eprintln!("embed pdf scope failed: {e}");
+            UNAVAILABLE.to_string()
+        })?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| {
+        eprintln!("embed pdf task failed: {e}");
+        UNAVAILABLE.to_string()
+    })?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -987,5 +1054,42 @@ mod tests {
         ] {
             assert_eq!(post_url(url), None, "{url}");
         }
+    }
+
+    #[test]
+    fn check_pdf_accepts_only_whole_pdfs() {
+        assert!(check_pdf("application/pdf", b"%PDF-1.4\n...").is_ok());
+        assert!(check_pdf("Application/PDF; charset=binary", b"%PDF-1.7").is_ok());
+        // Wrong content type, even with PDF bytes.
+        for ct in [
+            "text/html",
+            "application/octet-stream",
+            "",
+            "application/pdfx",
+        ] {
+            assert!(check_pdf(ct, b"%PDF-1.4").is_err(), "{ct}");
+        }
+        // PDF content type, but not a PDF body.
+        for body in [&b"<html>%PDF-"[..], b"", b"%PDF", b"\xff\xfe"] {
+            assert!(check_pdf("application/pdf", body).is_err());
+        }
+        // Cut at the cap: too large, never a half PDF.
+        let mut big = b"%PDF-1.4".to_vec();
+        big.resize(PDF_CAP, b' ');
+        assert!(check_pdf("application/pdf", &big).is_err());
+        big.truncate(PDF_CAP - 1);
+        assert!(check_pdf("application/pdf", &big).is_ok());
+    }
+
+    #[test]
+    fn is_fresh_follows_the_modification_time() {
+        let dir = std::env::temp_dir().join(format!("foxnote-pdf-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.pdf");
+        fs::write(&path, b"%PDF-1.4").unwrap();
+        assert!(is_fresh(&path, PDF_MAX_AGE));
+        assert!(!is_fresh(&path, Duration::ZERO));
+        assert!(!is_fresh(&dir.join("missing.pdf"), PDF_MAX_AGE));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

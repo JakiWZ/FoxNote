@@ -8,7 +8,7 @@ import "katex/dist/katex.min.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { PROVIDER_SANDBOX, resolveEmbed } from "../../lib/embeds";
-import { loadGist, loadLinkCard, loadPost, loadVideoCard } from "./embedCards";
+import { loadGist, loadLinkCard, loadPdf, loadPost, loadVideoCard } from "./embedCards";
 
 interface Props {
   content: string;
@@ -204,7 +204,9 @@ function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
     }
     const cls = `embed-box embed-${r.aspect}`;
     if (r.kind === "iframe" || r.kind === "pdf") {
-      return `<div class="${cls}" data-embed-nonce="${nonce}" data-embed-src="${escapeAttr(r.src)}">${embedPlaceholder(
+      // A remote PDF is framed from a local copy (see fillEmbed), never from its site.
+      const remotePdf = r.kind === "pdf" && /^https?:\/\//i.test(r.src) ? " data-embed-pdf" : "";
+      return `<div class="${cls}" data-embed-nonce="${nonce}" data-embed-src="${escapeAttr(r.src)}"${remotePdf}>${embedPlaceholder(
         r.provider,
         lines[0]
       )}</div>`;
@@ -279,6 +281,7 @@ function fillEmbed(box: HTMLElement, nonce: string) {
   } else {
     const src = box.getAttribute("data-embed-src");
     if (!src) return;
+    if (box.hasAttribute("data-embed-pdf")) return void loadPdf(box, src);
     // Defence in depth: even with a valid nonce, never load a URL the provider
     // allowlist would not have produced.
     if (!/^https?:\/\//i.test(src) && !src.startsWith("asset:")) return;
@@ -421,7 +424,7 @@ export default function Preview({
         ADD_ATTR: [
           "data-wiki", "data-tag", "data-task", "class", "width", "target", "id",
           "data-embed-url", "data-embed-src", "data-embed-nonce",
-          "data-embed-html", "data-embed-thumb", "data-embed-gist", "data-embed-post", "rel",
+          "data-embed-html", "data-embed-thumb", "data-embed-gist", "data-embed-post", "data-embed-pdf", "rel",
         ],
       });
       if (!cancelled) setHtml(clean);

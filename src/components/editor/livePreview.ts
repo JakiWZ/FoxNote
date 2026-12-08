@@ -13,7 +13,7 @@ import {
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { PROVIDER_SANDBOX, resolveEmbed } from "../../lib/embeds";
-import { browserLink, loadGist, loadLinkCard, loadPost, loadVideoCard } from "./embedCards";
+import { browserLink, loadGist, loadLinkCard, loadPdf, loadPost, loadVideoCard } from "./embedCards";
 import { syntaxTree, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 
@@ -101,6 +101,8 @@ class EmbedWidget extends WidgetType {
     }
     const load = () => {
       this.loaded.add(this.url);
+      // A remote PDF is framed from a local copy, never from its site.
+      if (r.kind === "pdf" && /^https?:\/\//i.test(r.src)) return void loadPdf(wrap, r.src);
       const frame = document.createElement("iframe");
       frame.src = r.src;
       frame.loading = "lazy";

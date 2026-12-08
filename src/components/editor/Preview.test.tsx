@@ -10,8 +10,13 @@ const api = vi.hoisted(() => ({
   embedCard: vi.fn(async (_url: string): Promise<unknown> => {
     throw "Anteprima non disponibile";
   }),
+  embedPdf: vi.fn(async (_url: string): Promise<unknown> => "/cache/embeds/pdf/1.pdf"),
 }));
 vi.mock("../../lib/api", () => api);
+vi.mock("@tauri-apps/api/core", async (orig) => ({
+  ...(await orig<typeof import("@tauri-apps/api/core")>()),
+  convertFileSrc: (p: string) => `asset://localhost/${encodeURIComponent(p)}`,
+}));
 const opener = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
 vi.mock("@tauri-apps/plugin-opener", () => opener);
 
@@ -215,6 +220,36 @@ describe("Preview — Gist", () => {
     expect(api.embedGist).toHaveBeenCalledWith("6cad326836d38bd3a7ae");
     expect(container.querySelector("iframe")).toBeNull();
     expect(container.querySelector(".gist-name")?.textContent).toBe("hello_world.rb");
+  });
+});
+
+describe("Preview — PDF remoto", () => {
+  const PDF = "https://example.com/paper.pdf";
+  const LOCAL = `asset://localhost/${encodeURIComponent("/cache/embeds/pdf/1.pdf")}`;
+
+  it("frames the local copy from embedPdf, never the remote URL", async () => {
+    const { container } = show(block(PDF));
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    expect(api.embedPdf).toHaveBeenCalledWith(PDF);
+    expect(container.querySelector("iframe")?.getAttribute("src")).toBe(LOCAL);
+  });
+
+  it("with memory saver on, downloads nothing until «Carica PDF»", async () => {
+    api.embedPdf.mockClear();
+    const { container } = show(block(PDF), true);
+    await waitFor(() => expect(loadBtn(container)?.textContent).toBe("Carica PDF"));
+    expect(api.embedPdf).not.toHaveBeenCalled();
+    fireEvent.click(loadBtn(container));
+    await waitFor(() => expect(container.querySelector("iframe")?.getAttribute("src")).toBe(LOCAL));
+  });
+
+  it("shows the link card when the download fails", async () => {
+    resetCardCache();
+    api.embedPdf.mockRejectedValueOnce("Anteprima non disponibile");
+    const { container } = show(block(PDF));
+    await waitFor(() => expect(container.textContent).toContain("Anteprima non disponibile"));
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector(`a[href="${PDF}"]`)).toBeTruthy();
   });
 });
 

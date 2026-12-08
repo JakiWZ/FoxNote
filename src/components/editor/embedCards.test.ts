@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import hljs from "highlight.js/lib/common";
 import type { Card, GistFile, Post } from "../../lib/api";
-import { loadGist, loadLinkCard, loadPost, loadVideoCard, renderLinkCard, resetCardCache } from "./embedCards";
+import { loadGist, loadLinkCard, loadPdf, loadPost, loadVideoCard, renderLinkCard, resetCardCache } from "./embedCards";
 
 // Like the real command offline: a rejection, never undefined.
 const api = vi.hoisted(() => ({
@@ -14,8 +14,12 @@ const api = vi.hoisted(() => ({
   embedCard: vi.fn(async (_url: string): Promise<unknown> => {
     throw "Anteprima non disponibile";
   }),
+  embedPdf: vi.fn(async (_url: string): Promise<unknown> => {
+    throw "Anteprima non disponibile";
+  }),
 }));
 vi.mock("../../lib/api", () => api);
+vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (p: string) => `asset://localhost/${encodeURIComponent(p)}` }));
 const opener = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
 vi.mock("@tauri-apps/plugin-opener", () => opener);
 
@@ -39,6 +43,7 @@ beforeEach(() => {
   api.embedCard.mockReset();
   api.embedGist.mockReset();
   api.embedPost.mockReset();
+  api.embedPdf.mockReset();
   opener.openUrl.mockClear();
   document.body.replaceChildren();
 });
@@ -451,5 +456,50 @@ describe("loadPost", () => {
     resolve(post());
     await done;
     expect(el.querySelector(".post-text")).toBeNull();
+  });
+});
+
+const PDF = "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf";
+const CACHED = "/Users/u/Library/Caches/foxnote/embeds/pdf/0123456789abcdef.pdf";
+
+describe("loadPdf", () => {
+  it("frames the local copy from embedPdf, never the remote URL", async () => {
+    api.embedPdf.mockResolvedValue(CACHED);
+    const el = box();
+    await loadPdf(el, PDF);
+    expect(api.embedPdf).toHaveBeenCalledWith(PDF);
+    const frame = el.querySelector("iframe");
+    expect(frame?.getAttribute("src")).toBe(`asset://localhost/${encodeURIComponent(CACHED)}`);
+    // Sandboxed frames disable WebKit's PDF plugin: the page would stay white.
+    expect(frame?.hasAttribute("sandbox")).toBe(false);
+  });
+
+  it("falls back to the link card when the PDF cannot be downloaded", async () => {
+    api.embedPdf.mockRejectedValue("Anteprima non disponibile");
+    const el = box();
+    await loadPdf(el, PDF);
+    expect(el.querySelector("iframe")).toBeNull();
+    expect(el.textContent).toContain("Anteprima non disponibile");
+    expect(el.querySelector(`a[href="${PDF}"]`)).toBeTruthy();
+  });
+
+  it("downloads once per URL, even when drawn twice", async () => {
+    api.embedPdf.mockResolvedValue(CACHED);
+    await loadPdf(box(), PDF);
+    const second = box();
+    await loadPdf(second, PDF);
+    expect(api.embedPdf).toHaveBeenCalledTimes(1);
+    expect(second.querySelector("iframe")).toBeTruthy();
+  });
+
+  it("writes nothing once the box has left the page", async () => {
+    let resolve!: (p: string) => void;
+    api.embedPdf.mockReturnValue(new Promise<string>((r) => (resolve = r)));
+    const el = box();
+    const done = loadPdf(el, PDF);
+    el.remove();
+    resolve(CACHED);
+    await done;
+    expect(el.querySelector("iframe")).toBeNull();
   });
 });

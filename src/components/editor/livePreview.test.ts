@@ -15,8 +15,10 @@ const api = vi.hoisted(() => ({
     image: null,
     url,
   })),
+  embedPdf: vi.fn(async (_url: string) => "/cache/embeds/pdf/1.pdf"),
 }));
 vi.mock("../../lib/api", () => api);
+vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (p: string) => `asset://localhost/${encodeURIComponent(p)}` }));
 const opener = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
 vi.mock("@tauri-apps/plugin-opener", () => opener);
 
@@ -93,6 +95,15 @@ describe("livePreview con blocchi embed", () => {
     await vi.waitFor(() => expect(parent.querySelector(".post-text")).toBeTruthy());
     expect(parent.querySelector("iframe")).toBeNull();
     expect(parent.querySelector(".post-handle")?.textContent).toBe("@jack");
+    view.destroy();
+  });
+
+  it("frames the local copy of a remote PDF, never the remote URL", async () => {
+    const pdf = NOTE.replace("https://www.figma.com/design/abc123/Design", "https://example.com/paper.pdf");
+    const { view, parent } = mount(pdf);
+    await vi.waitFor(() => expect(parent.querySelector("iframe")).toBeTruthy());
+    expect(api.embedPdf).toHaveBeenCalledWith("https://example.com/paper.pdf");
+    expect(parent.querySelector("iframe")?.getAttribute("src")).toBe(`asset://localhost/${encodeURIComponent("/cache/embeds/pdf/1.pdf")}`);
     view.destroy();
   });
 

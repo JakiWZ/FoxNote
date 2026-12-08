@@ -1,10 +1,11 @@
 // Link and video cards for embeds that cannot be framed. Shared by Preview and
 // Live. Everything from the remote page goes in through textContent; the only
 // image accepted is a data: URL the Rust side already fetched.
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import hljs from "highlight.js/lib/common";
 import "highlight.js/styles/atom-one-dark.css";
-import { embedCard, embedGist, embedPost, type Card, type GistFile, type Post } from "../../lib/api";
+import { embedCard, embedGist, embedPdf, embedPost, type Card, type GistFile, type Post } from "../../lib/api";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) {
   const node = document.createElement(tag);
@@ -213,4 +214,23 @@ export async function loadPost(box: HTMLElement, url: string, href: string): Pro
   skeleton(box);
   const post = await fetchOnce(key, () => embedPost(url));
   if (box.isConnected) renderPost(box, post, href);
+}
+
+function renderPdf(box: HTMLElement, path: string | null, href: string) {
+  if (!path) return renderLinkCard(box, null, href);
+  const frame = document.createElement("iframe");
+  frame.loading = "lazy";
+  // No sandbox: WebKit's PDF viewer is a plugin, and sandboxed frames disable plugins.
+  // The file is our own cached copy, checked by Rust to start with %PDF-.
+  frame.src = convertFileSrc(path);
+  box.replaceChildren(frame);
+}
+
+/** A remote PDF framed from its local copy in the app cache; the link card when it cannot be downloaded. */
+export async function loadPdf(box: HTMLElement, href: string): Promise<void> {
+  const key = `pdf:${href}`;
+  if (settled.has(key)) return renderPdf(box, settled.get(key) as string | null, href);
+  skeleton(box);
+  const path = await fetchOnce(key, () => embedPdf(href));
+  if (box.isConnected) renderPdf(box, path, href);
 }

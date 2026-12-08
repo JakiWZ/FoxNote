@@ -396,3 +396,7 @@ export interface Post {
 }
 /** Rejects with the generic «Anteprima non disponibile». */
 export const embedPost = (url: string) => invoke<Post>("embed_post", { url });
+
+// ---- Remote PDFs (downloaded by Rust into the app cache, framed from there) ----
+/** Absolute path of the cached copy; rejects with the generic «Anteprima non disponibile». */
+export const embedPdf = (url: string) => invoke<string>("embed_pdf", { url });
