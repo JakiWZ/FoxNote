@@ -6,6 +6,7 @@ import { cellOffset, livePreview } from "./livePreview";
 import { PROVIDER_SANDBOX } from "../../lib/embeds";
 
 const api = vi.hoisted(() => ({
+  embedPost: vi.fn(async (_url: string) => ({ author: "jack", handle: "@jack", text: "just setting up my twttr", date: "March 21, 2006", url: "https://x.com/jack/status/20" })),
   embedGist: vi.fn(async (_id: string) => [{ name: "hello_world.rb", language: "Ruby", content: "puts 1", truncated: false }]),
   embedCard: vi.fn(async (url: string) => ({
     title: `Titolo di ${url}`,
@@ -83,6 +84,15 @@ describe("livePreview con blocchi embed", () => {
     await vi.waitFor(() => expect(parent.querySelector("pre > code.hljs")).toBeTruthy());
     expect(parent.querySelector("iframe")).toBeNull();
     expect(parent.querySelector(".gist-name")?.textContent).toBe("hello_world.rb");
+    view.destroy();
+  });
+
+  it("renders an X post as a card, not as an iframe", async () => {
+    const post = NOTE.replace("https://www.figma.com/design/abc123/Design", "https://x.com/jack/status/20");
+    const { view, parent } = mount(post, true);
+    await vi.waitFor(() => expect(parent.querySelector(".post-text")).toBeTruthy());
+    expect(parent.querySelector("iframe")).toBeNull();
+    expect(parent.querySelector(".post-handle")?.textContent).toBe("@jack");
     view.destroy();
   });
 

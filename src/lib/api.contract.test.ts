@@ -52,4 +52,11 @@ describe("contratto frontend ↔ Rust", () => {
     expect(registeredCommands()).toContain("embed_card");
     expect(invokedCommands()).toContain("embed_card");
   });
+
+  it("covers the gist and X post commands", () => {
+    for (const c of ["embed_gist", "embed_post"]) {
+      expect(registeredCommands()).toContain(c);
+      expect(invokedCommands()).toContain(c);
+    }
+  });
 });

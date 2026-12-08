@@ -530,6 +530,122 @@ pub async fn embed_gist(app: AppHandle, id: String) -> Result<Vec<GistFile>, Str
     })?
 }
 
+const POST_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+const POST_TEXT_CAP: usize = 2000;
+
+#[derive(Serialize, Deserialize)]
+pub struct Post {
+    author: String,
+    handle: String,
+    text: String,
+    date: String,
+    url: String,
+}
+
+#[derive(Deserialize)]
+struct Oembed {
+    author_name: Option<String>,
+    author_url: Option<String>,
+    html: String,
+}
+
+static POST_PATH: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^/[A-Za-z0-9_]{1,50}/status/[0-9]{1,25}/?$").unwrap());
+static P_BLOCK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?is)<p\b[^>]*>(.*?)</p\s*>").unwrap());
+static ANCHOR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?is)<a\b[^>]*>(.*?)</a\s*>").unwrap());
+static BR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<br\s*/?>").unwrap());
+static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<[^>]*>").unwrap());
+
+/// `https://(www.|mobile.)?(twitter|x).com/<user>/status/<digits>` as a clean URL (no query).
+fn post_url(url: &str) -> Option<String> {
+    let url = checked_url(url).ok()?;
+    let host = url.host_str()?.to_ascii_lowercase();
+    let host = host
+        .strip_prefix("www.")
+        .or(host.strip_prefix("mobile."))
+        .unwrap_or(&host);
+    (matches!(host, "twitter.com" | "x.com") && POST_PATH.is_match(url.path()))
+        .then(|| format!("https://{host}{}", url.path()))
+}
+
+/// Plain text of an HTML fragment: `<br>` becomes a newline, other tags are dropped.
+fn html_text(html: &str) -> String {
+    let text = BR.replace_all(html, "\n");
+    decode_entities(&TAG.replace_all(&text, ""))
+        .trim()
+        .to_string()
+}
+
+fn parse_oembed_post(json: &[u8], url: &str) -> Result<Post, FetchError> {
+    let o: Oembed = serde_json::from_slice(json).map_err(|e| FetchError::Net(e.to_string()))?;
+    let text = P_BLOCK
+        .captures(&o.html)
+        .map(|c| html_text(&c[1]))
+        .unwrap_or_default();
+    if text.is_empty() {
+        return Err(FetchError::Net("post without text".into()));
+    }
+    let handle = o
+        .author_url
+        .as_deref()
+        .and_then(|u| u.trim_end_matches('/').rsplit('/').next())
+        .filter(|h| !h.is_empty())
+        .map_or_else(String::new, |h| format!("@{h}"));
+    let date = ANCHOR
+        .captures_iter(&o.html)
+        .last()
+        .map(|c| html_text(&c[1]))
+        .unwrap_or_default();
+    Ok(Post {
+        author: o.author_name.unwrap_or_default().trim().to_string(),
+        handle,
+        text: text.chars().take(POST_TEXT_CAP).collect(),
+        date,
+        url: url.to_string(),
+    })
+}
+
+fn fetch_post(url: &str) -> Result<Post, FetchError> {
+    let mut api = Url::parse("https://publish.twitter.com/oembed").expect("static URL");
+    api.query_pairs_mut()
+        .append_pair("url", url)
+        .append_pair("omit_script", "1")
+        .append_pair("dnt", "true");
+    let (_, _, body) = safe_get_accepting(api.as_str(), HTML_CAP, Some("application/json"))?;
+    // Cut at the cap means the JSON is incomplete.
+    if body.len() >= HTML_CAP {
+        return Err(FetchError::Net("post response too large".into()));
+    }
+    parse_oembed_post(&body, url)
+}
+
+/// An X post through X's official oEmbed endpoint, from the disk cache when fresher than 7 days.
+#[tauri::command]
+pub async fn embed_post(app: AppHandle, url: String) -> Result<Post, String> {
+    let Some(url) = post_url(&url) else {
+        return Err(UNAVAILABLE.to_string());
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(post) = cache_get(&app, "post", &url, POST_MAX_AGE) {
+            return Ok(post);
+        }
+        // The URL has no query string, so it can be logged.
+        let post = fetch_post(&url).map_err(|e| {
+            eprintln!("embed post {url} failed: {e}");
+            UNAVAILABLE.to_string()
+        })?;
+        cache_put(&app, "post", &url, &post);
+        Ok(post)
+    })
+    .await
+    .map_err(|e| {
+        eprintln!("embed post task failed: {e}");
+        UNAVAILABLE.to_string()
+    })?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -806,5 +922,70 @@ mod tests {
     fn parse_gist_rejects_garbage() {
         assert!(parse_gist(b"<html>").is_err());
         assert!(parse_gist(br#"{"message":"Not Found"}"#).is_err());
+    }
+
+    const OEMBED: &str = r#"{"url":"https://twitter.com/jack/status/20","author_name":"jack","author_url":"https://twitter.com/jack","html":"<blockquote class=\"twitter-tweet\"><p lang=\"en\" dir=\"ltr\">just setting up my twttr &amp; <a href=\"https://t.co/x\">pic.twitter.com/x</a><br>second &lt;b&gt;line&lt;/b&gt;</p>&mdash; jack (@jack) <a href=\"https://twitter.com/jack/status/20?ref_src=twsrc%5Etfw\">March 21, 2006</a></blockquote>\n"}"#;
+
+    #[test]
+    fn parse_oembed_post_extracts_the_card_fields() {
+        let p = parse_oembed_post(OEMBED.as_bytes(), "https://x.com/jack/status/20").unwrap();
+        assert_eq!(p.author, "jack");
+        assert_eq!(p.handle, "@jack");
+        assert_eq!(
+            p.text,
+            "just setting up my twttr & pic.twitter.com/x\nsecond <b>line</b>"
+        );
+        assert_eq!(p.date, "March 21, 2006");
+        assert_eq!(p.url, "https://x.com/jack/status/20");
+    }
+
+    #[test]
+    fn parse_oembed_post_keeps_hostile_text_inert_and_capped() {
+        let html = format!(
+            "<blockquote><p><script>alert(1)</script>{}</p><a>d</a></blockquote>",
+            "é".repeat(5000)
+        );
+        let json =
+            serde_json::json!({"author_name": "a", "author_url": "https://x.com/a/", "html": html})
+                .to_string();
+        let p = parse_oembed_post(json.as_bytes(), "u").unwrap();
+        assert!(p.text.starts_with("alert(1)é"));
+        assert_eq!(p.text.chars().count(), POST_TEXT_CAP);
+        assert_eq!(p.handle, "@a");
+    }
+
+    #[test]
+    fn parse_oembed_post_rejects_garbage() {
+        assert!(parse_oembed_post(b"<html>", "u").is_err());
+        assert!(parse_oembed_post(br#"{"error":"nope"}"#, "u").is_err());
+        assert!(parse_oembed_post(br#"{"html":"<blockquote></blockquote>"}"#, "u").is_err());
+    }
+
+    #[test]
+    fn post_url_accepts_only_status_links_on_x() {
+        for url in [
+            "https://x.com/jack/status/20",
+            "https://twitter.com/jack/status/20?s=20&t=abc",
+            "https://www.twitter.com/jack/status/20/",
+            "https://mobile.twitter.com/jack/status/20#x",
+        ] {
+            assert!(post_url(url).is_some(), "{url}");
+        }
+        assert_eq!(
+            post_url("https://twitter.com/jack/status/20?s=1").unwrap(),
+            "https://twitter.com/jack/status/20"
+        );
+        for url in [
+            "https://x.com/jack",
+            "https://x.com/jack/status/abc",
+            "https://x.com/jack/status/20/photo/1",
+            "https://evil.com/jack/status/20",
+            "https://x.com.evil.com/jack/status/20",
+            "http://localhost/jack/status/20",
+            "ftp://x.com/jack/status/20",
+            "nonsense",
+        ] {
+            assert_eq!(post_url(url), None, "{url}");
+        }
     }
 }

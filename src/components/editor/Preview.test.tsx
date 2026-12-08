@@ -5,6 +5,7 @@ import { resetCardCache } from "./embedCards";
 
 // Like the real command offline: a rejection, never undefined.
 const api = vi.hoisted(() => ({
+  embedPost: vi.fn(async (_url: string): Promise<unknown> => ({ author: "jack", handle: "@jack", text: "just setting up my twttr", date: "March 21, 2006", url: "https://x.com/jack/status/20" })),
   embedGist: vi.fn(async (_id: string): Promise<unknown> => [{ name: "hello_world.rb", language: "Ruby", content: "puts 1", truncated: false }]),
   embedCard: vi.fn(async (_url: string): Promise<unknown> => {
     throw "Anteprima non disponibile";
@@ -217,6 +218,16 @@ describe("Preview — Gist", () => {
   });
 });
 
+describe("Preview — X post", () => {
+  it("shows the post as a card, with no iframe, even with memory saver on", async () => {
+    const { container } = show(block("https://x.com/jack/status/20"), true);
+    await waitFor(() => expect(container.querySelector(".post-text")).toBeTruthy());
+    expect(api.embedPost).toHaveBeenCalledWith("https://x.com/jack/status/20");
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector(".post-author")?.textContent).toBe("jack");
+  });
+});
+
 describe("Preview — schede dei link", () => {
   beforeEach(() => {
     resetCardCache();
@@ -263,11 +274,11 @@ describe("Preview — schede dei link", () => {
     api.embedCard.mockImplementation((url: string) => (url === GH ? old.promise : next.promise));
     const { container, rerender } = show(block(GH));
     await waitFor(() => expect(api.embedCard).toHaveBeenCalledWith(GH));
-    rerender(<Preview {...base} content={block("https://x.com/jack/status/20")} />);
-    await waitFor(() => expect(api.embedCard).toHaveBeenCalledWith("https://x.com/jack/status/20"));
+    rerender(<Preview {...base} content={block("https://example.com/other")} />);
+    await waitFor(() => expect(api.embedCard).toHaveBeenCalledWith("https://example.com/other"));
     old.resolve(card("Vecchia nota"));
     await old.promise;
-    next.resolve(card("Nuova nota", "https://x.com/jack/status/20"));
+    next.resolve(card("Nuova nota", "https://example.com/other"));
     await waitFor(() => expect(container.textContent).toContain("Nuova nota"));
     expect(container.textContent).not.toContain("Vecchia nota");
   });

@@ -4,7 +4,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import hljs from "highlight.js/lib/common";
 import "highlight.js/styles/atom-one-dark.css";
-import { embedCard, embedGist, type Card, type GistFile } from "../../lib/api";
+import { embedCard, embedGist, embedPost, type Card, type GistFile, type Post } from "../../lib/api";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) {
   const node = document.createElement(tag);
@@ -193,4 +193,23 @@ export async function loadGist(box: HTMLElement, id: string, href: string): Prom
   skeleton(box);
   const files = await fetchOnce(key, () => embedGist(id));
   if (box.isConnected) renderGist(box, files, id, href);
+}
+
+function renderPost(box: HTMLElement, post: Post | null, href: string) {
+  if (!post) return renderLinkCard(box, null, href);
+  const head = el("div", "post-head");
+  head.append(el("span", "post-author", post.author), el("span", "post-handle", post.handle));
+  const body = el("div", "embed-card-body");
+  body.append(head, el("div", "post-text", post.text), el("div", "post-date", post.date));
+  if (isHttp(href)) body.append(openButton("Apri su X", href));
+  box.replaceChildren(body);
+}
+
+/** An X post as a local card; the link card when X cannot be reached. `url` is the clean post URL. */
+export async function loadPost(box: HTMLElement, url: string, href: string): Promise<void> {
+  const key = `post:${url}`;
+  if (settled.has(key)) return renderPost(box, settled.get(key) as Post | null, href);
+  skeleton(box);
+  const post = await fetchOnce(key, () => embedPost(url));
+  if (box.isConnected) renderPost(box, post, href);
 }

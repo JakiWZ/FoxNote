@@ -7,6 +7,7 @@ export type EmbedKind =
   | "iframe" // framed remote content
   | "pdf" // PDF viewer (local file or remote URL)
   | "html" // user-authored HTML, rendered sandboxed
+  | "post" // X post rebuilt from oEmbed; `src` is the clean post URL
   | "gist" // GitHub Gist rebuilt from the API; `src` is the gist id
   | "link-card" // Open Graph card; unknown domains can still be framed on request
   | "video-card"; // video thumbnail card, played in the system browser
@@ -345,6 +346,13 @@ function youtubeId(u: URL): string | null {
   return vid && /^[\w-]+$/.test(vid) ? vid : null;
 }
 
+/** `x.com/<user>/status/<digits>` (also twitter.com, www., mobile.) without query or fragment. */
+function postUrl(u: URL): string | null {
+  const host = u.hostname.replace(/^(www|mobile)\./i, "").toLowerCase();
+  const path = u.pathname.replace(/\/$/, "");
+  return /^\/\w{1,50}\/status\/\d{1,25}$/.test(path) ? `https://${host}${path}` : null;
+}
+
 /** The id of `gist.github.com/<user>/<id>[.js|.pibb]` (hex, as the Rust side also requires). */
 function gistId(u: URL): string | null {
   const last = u.pathname.split("/").filter(Boolean).pop()?.replace(/\.(js|pibb|json)$/, "");
@@ -416,6 +424,10 @@ export function resolveEmbed(
     const gist = provider.id === "gist" ? gistId(u) : null;
     if (gist) {
       return { kind: "gist", src: gist, provider: provider.name, aspect: provider.aspect, href: value };
+    }
+    const post = provider.id === "x" ? postUrl(u) : null;
+    if (post) {
+      return { kind: "post", src: post, provider: provider.name, aspect: provider.aspect, href: value };
     }
     if (provider.frameable === false) {
       return {

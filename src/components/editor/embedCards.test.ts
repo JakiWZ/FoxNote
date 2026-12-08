@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import hljs from "highlight.js/lib/common";
-import type { Card, GistFile } from "../../lib/api";
-import { loadGist, loadLinkCard, loadVideoCard, renderLinkCard, resetCardCache } from "./embedCards";
+import type { Card, GistFile, Post } from "../../lib/api";
+import { loadGist, loadLinkCard, loadPost, loadVideoCard, renderLinkCard, resetCardCache } from "./embedCards";
 
 // Like the real command offline: a rejection, never undefined.
 const api = vi.hoisted(() => ({
+  embedPost: vi.fn(async (_url: string): Promise<unknown> => {
+    throw "Anteprima non disponibile";
+  }),
   embedGist: vi.fn(async (_id: string): Promise<unknown> => {
     throw "Anteprima non disponibile";
   }),
@@ -35,6 +38,7 @@ beforeEach(() => {
   resetCardCache();
   api.embedCard.mockReset();
   api.embedGist.mockReset();
+  api.embedPost.mockReset();
   opener.openUrl.mockClear();
   document.body.replaceChildren();
 });
@@ -377,5 +381,67 @@ describe("loadGist", () => {
     resolve([file()]);
     await done;
     expect(el.querySelector("pre")).toBeNull();
+  });
+});
+
+const POST = "https://x.com/jack/status/20";
+const post = (over: Partial<Post> = {}): Post => ({
+  author: "jack",
+  handle: "@jack",
+  text: "just setting up my twttr",
+  date: "March 21, 2006",
+  url: POST,
+  ...over,
+});
+
+describe("loadPost", () => {
+  it("shows author, handle, text, date and an «Apri su X» button", async () => {
+    api.embedPost.mockResolvedValue(post());
+    const el = box();
+    await loadPost(el, POST, POST);
+    expect(api.embedPost).toHaveBeenCalledWith(POST);
+    expect(el.querySelector(".post-author")?.textContent).toBe("jack");
+    expect(el.querySelector(".post-handle")?.textContent).toBe("@jack");
+    expect(el.querySelector(".post-text")?.textContent).toBe("just setting up my twttr");
+    expect(el.querySelector(".post-date")?.textContent).toBe("March 21, 2006");
+    const open = el.querySelector<HTMLElement>("button.embed-load");
+    expect(open?.textContent).toBe("Apri su X");
+    open?.click();
+    expect(opener.openUrl).toHaveBeenCalledWith(POST);
+  });
+
+  it("keeps HTML in the text as text", async () => {
+    const evil = "<img src=x onerror=alert(1)><script>alert(1)</script>";
+    api.embedPost.mockResolvedValue(post({ author: evil, handle: evil, text: evil, date: evil }));
+    const el = box();
+    await loadPost(el, POST, POST);
+    expect(el.querySelector("img, script")).toBeNull();
+    expect(el.querySelector(".post-text")?.textContent).toBe(evil);
+  });
+
+  it("falls back to the link card when X cannot be reached", async () => {
+    api.embedPost.mockRejectedValue("Anteprima non disponibile");
+    const el = box();
+    await loadPost(el, POST, POST);
+    expect(el.textContent).toContain("Anteprima non disponibile");
+    expect(el.querySelector(`a[href="${POST}"]`)).toBeTruthy();
+  });
+
+  it("asks once per post, even when drawn twice", async () => {
+    api.embedPost.mockResolvedValue(post());
+    await loadPost(box(), POST, POST);
+    await loadPost(box(), POST, POST);
+    expect(api.embedPost).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes nothing once the box has left the page", async () => {
+    let resolve!: (p: Post) => void;
+    api.embedPost.mockReturnValue(new Promise<Post>((r) => (resolve = r)));
+    const el = box();
+    const done = loadPost(el, POST, POST);
+    el.remove();
+    resolve(post());
+    await done;
+    expect(el.querySelector(".post-text")).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ import "katex/dist/katex.min.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { PROVIDER_SANDBOX, resolveEmbed } from "../../lib/embeds";
-import { loadGist, loadLinkCard, loadVideoCard } from "./embedCards";
+import { loadGist, loadLinkCard, loadPost, loadVideoCard } from "./embedCards";
 
 interface Props {
   content: string;
@@ -210,6 +210,11 @@ function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
       )}</div>`;
     }
     // Cards are filled in after render, from data-embed-url (see fillCard).
+    if (r.kind === "post") {
+      return `<div class="embed-card embed-post" data-embed-nonce="${nonce}" data-embed-url="${escapeAttr(
+        r.href
+      )}" data-embed-post="${escapeAttr(r.src)}"></div>`;
+    }
     if (r.kind === "gist") {
       return `<div class="embed-card embed-gist" data-embed-nonce="${nonce}" data-embed-url="${escapeAttr(
         r.href
@@ -295,6 +300,8 @@ function fillCard(box: HTMLElement, nonce: string) {
     return;
   }
   box.setAttribute("data-card", "");
+  const post = box.getAttribute("data-embed-post");
+  if (post) return void loadPost(box, post, href);
   const gist = box.getAttribute("data-embed-gist");
   if (gist) return void loadGist(box, gist, href);
   const thumb = box.getAttribute("data-embed-thumb");
@@ -414,7 +421,7 @@ export default function Preview({
         ADD_ATTR: [
           "data-wiki", "data-tag", "data-task", "class", "width", "target", "id",
           "data-embed-url", "data-embed-src", "data-embed-nonce",
-          "data-embed-html", "data-embed-thumb", "data-embed-gist", "rel",
+          "data-embed-html", "data-embed-thumb", "data-embed-gist", "data-embed-post", "rel",
         ],
       });
       if (!cancelled) setHtml(clean);
@@ -428,7 +435,7 @@ export default function Preview({
   // not iframes: they load whatever memory saver says.
   useLayoutEffect(() => {
     hostRef.current
-      ?.querySelectorAll<HTMLElement>(".embed-link, .embed-video-card, .embed-gist")
+      ?.querySelectorAll<HTMLElement>(".embed-link, .embed-video-card, .embed-gist, .embed-post")
       .forEach((el) => fillCard(el, nonce));
   }, [html, nonce]);
 

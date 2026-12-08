@@ -106,6 +106,7 @@ pub fn run() {
             // embeds
             unfurl::embed_card,
             unfurl::embed_gist,
+            unfurl::embed_post,
             // watcher
             watcher::watch_vault,
             // terminal

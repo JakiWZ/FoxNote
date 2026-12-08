@@ -607,6 +607,11 @@ a.embed-card-title:hover { text-decoration: underline; }
 a.gist-raw, a.gist-truncated { color: var(--link); cursor: pointer; text-decoration: none; }
 a.gist-truncated { display: block; padding: 6px 14px; font-size: 12px; }
 .embed-gist pre { margin: 0; border-radius: 0; font-size: 12.5px; }
+/* X post (embedCards.ts): text keeps its line breaks. */
+.post-head { display: flex; gap: 8px; align-items: baseline; }
+.post-author { font-weight: 600; }
+.post-handle, .post-date { font-size: 12px; color: var(--text-muted); }
+.post-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .embed-card-skeleton {
   width: 100%; height: 64px; border-radius: 6px; background: var(--border);
   animation: embed-pulse 1.2s ease-in-out infinite alternate;

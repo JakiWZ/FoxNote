@@ -106,10 +106,25 @@ describe("resolveEmbed — PDFs", () => {
 });
 
 describe("resolveEmbed — providers that cannot be framed", () => {
-  it("falls back to a link card for X/Twitter", () => {
-    const r = resolveEmbed("https://x.com/user/status/123");
-    expect(r?.kind).toBe("link-card");
-    expect(r?.provider).toBe("X (Twitter)");
+  it("resolves X/Twitter status links to a post with a clean URL", () => {
+    for (const url of [
+      "https://x.com/jack/status/20",
+      "https://twitter.com/jack/status/20?s=20",
+      "https://www.twitter.com/jack/status/20/",
+      "https://mobile.twitter.com/jack/status/20#x",
+    ]) {
+      const r = resolveEmbed(url);
+      expect(r?.kind, url).toBe("post");
+      expect(r?.src, url).toMatch(/^https:\/\/(x|twitter)\.com\/jack\/status\/20$/);
+      expect(r?.href, url).toBe(url);
+      expect(r?.provider).toBe("X (Twitter)");
+    }
+  });
+
+  it("falls back to a link card for X links that are not a post", () => {
+    for (const url of ["https://x.com/jack", "https://x.com/jack/status/abc", "https://x.com/jack/status/20/photo/1"]) {
+      expect(resolveEmbed(url)?.kind, url).toBe("link-card");
+    }
   });
 
   it("falls back to a link card for GitLab snippets", () => {

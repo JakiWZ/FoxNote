@@ -13,7 +13,7 @@ import {
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { PROVIDER_SANDBOX, resolveEmbed } from "../../lib/embeds";
-import { browserLink, loadGist, loadLinkCard, loadVideoCard } from "./embedCards";
+import { browserLink, loadGist, loadLinkCard, loadPost, loadVideoCard } from "./embedCards";
 import { syntaxTree, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 
@@ -108,6 +108,11 @@ class EmbedWidget extends WidgetType {
       frame.setAttribute("allow", "fullscreen; clipboard-write");
       wrap.replaceChildren(frame);
     };
+    if (r.kind === "post") {
+      wrap.className = "embed-card embed-post";
+      void loadPost(wrap, r.src, r.href);
+      return wrap;
+    }
     if (r.kind === "gist") {
       wrap.className = "embed-card embed-gist";
       void loadGist(wrap, r.src, r.href);

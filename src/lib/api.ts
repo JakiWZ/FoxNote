@@ -385,3 +385,14 @@ export interface GistFile {
 }
 /** Rejects with the generic «Anteprima non disponibile». */
 export const embedGist = (id: string) => invoke<GistFile[]>("embed_gist", { id });
+
+// ---- X posts (from X's oEmbed endpoint, read and reduced to plain text by Rust) ----
+export interface Post {
+  author: string;
+  handle: string;
+  text: string;
+  date: string;
+  url: string;
+}
+/** Rejects with the generic «Anteprima non disponibile». */
+export const embedPost = (url: string) => invoke<Post>("embed_post", { url });
