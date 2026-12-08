@@ -278,10 +278,13 @@ export function useTabs(
       if (localStorage.getItem(draftKey(rightTab.path)) === rightTab.content) {
         localStorage.removeItem(draftKey(rightTab.path));
       }
-      // Reflect the change in the left pane if the same note is open there.
+      // Reflect the change in the left pane if the same note is open there,
+      // unless it has unsaved edits of its own: those stay, still unsaved.
       setTabs((ts) =>
         ts.map((t) =>
-          t.path === rightTab.path ? { ...t, content: rightTab.content, dirty: false } : t
+          t.path === rightTab.path && !t.dirty
+            ? { ...t, content: rightTab.content, dirty: false }
+            : t
         )
       );
     } catch (e) {

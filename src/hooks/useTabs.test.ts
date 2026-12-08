@@ -80,7 +80,7 @@ describe("testo scritto mentre un salvataggio è in corso", () => {
     expect(localStorage.getItem(draftKey(NOTE))).toBeNull();
   });
 
-  it.fails("salvare a destra non cancella le modifiche non salvate della stessa nota a sinistra", async () => {
+  it("salvare a destra non cancella le modifiche non salvate della stessa nota a sinistra", async () => {
     const { result } = await openNote();
     act(() => result.current.openInRightPane(result.current.tabs[0]));
     act(() => result.current.updateContent(NOTE, "scritto a sinistra"));
