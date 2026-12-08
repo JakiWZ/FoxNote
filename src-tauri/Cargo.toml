@@ -62,6 +62,7 @@ foxnote-crypto = { path = "crypto" }
 # La cifratura vive in foxnote-crypto; qui serve solo zeroize per non lasciare
 # la chiave in memoria.
 zeroize = { version = "1", features = ["zeroize_derive"] }
+encoding_rs = "0.8"
 
 [dev-dependencies]
 proptest = "1.11.0"

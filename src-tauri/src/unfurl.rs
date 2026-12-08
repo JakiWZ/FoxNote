@@ -480,6 +480,32 @@ fn is_page(content_type: &str) -> bool {
         || mime.eq_ignore_ascii_case("application/xhtml+xml")
 }
 
+/// The `charset=` value in a header or a `<meta>` content attribute.
+fn charset_param(s: &str) -> Option<&str> {
+    let lower = s.to_ascii_lowercase();
+    let at = lower.find("charset=")? + "charset=".len();
+    let v = s[at..].trim_start_matches(['"', '\'', ' ']);
+    Some(&v[..v.find(['"', '\'', ';', ' ', '>', '/']).unwrap_or(v.len())])
+}
+
+/// The page as text: BOM, then the header's charset, then a `<meta>` in the first
+/// 1 KB, then UTF-8. Old sites still send ISO-8859-1 / windows-1252.
+fn decode_page(content_type: &str, body: &[u8]) -> String {
+    let head = String::from_utf8_lossy(&body[..body.len().min(1024)]);
+    let label = charset_param(content_type).or_else(|| {
+        let lower = head.to_ascii_lowercase();
+        let meta = lower.find("<meta")?;
+        // The ASCII lowercasing keeps byte offsets, so `head` can be sliced with them.
+        lower[meta..]
+            .contains("charset")
+            .then(|| charset_param(&head[meta..]))?
+    });
+    let encoding = label
+        .and_then(|l| encoding_rs::Encoding::for_label(l.as_bytes()))
+        .unwrap_or(encoding_rs::UTF_8);
+    encoding.decode(body).0.into_owned()
+}
+
 fn fetch_card(url: &str) -> Result<Card, FetchError> {
     // Page and image share one 8 s budget.
     let deadline = Instant::now() + TIMEOUT;
@@ -493,9 +519,9 @@ fn fetch_card(url: &str) -> Result<Card, FetchError> {
     }
     // A file that is not a page (zip, video…) gets the plain card: title = host.
     let html = if is_page(&content_type) {
-        String::from_utf8_lossy(&body)
+        decode_page(&content_type, &body)
     } else {
-        "".into()
+        String::new()
     };
     let mut card = parse_card(&html, &final_url);
     card.image = card.image.and_then(|img| image_data_url(&img, deadline));
@@ -892,6 +918,40 @@ pub async fn vault_pdf(app: AppHandle, path: String) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn pages_are_decoded_with_their_charset() {
+        // "Caffè €" in windows-1252: è = 0xE8, € = 0x80.
+        let latin = b"<title>Caff\xe8 \x80</title>";
+        assert_eq!(
+            decode_page("text/html; charset=ISO-8859-1", latin),
+            "<title>Caffè €</title>"
+        );
+        assert_eq!(
+            decode_page("text/html;charset=\"windows-1252\"", latin),
+            "<title>Caffè €</title>"
+        );
+        let meta = b"<meta charset=\"iso-8859-1\"><title>Caff\xe8</title>";
+        assert!(decode_page("text/html", meta).ends_with("<title>Caffè</title>"));
+        let equiv = b"<meta http-equiv=\"Content-Type\" content=\"text/html; charset=windows-1252\"><p>\xe8";
+        assert!(decode_page("", equiv).ends_with("<p>è"));
+        // The header wins over the page; no hint means UTF-8; a BOM wins over both.
+        assert_eq!(
+            decode_page(
+                "text/html; charset=utf-8",
+                "<meta charset=latin1>è".as_bytes()
+            ),
+            "<meta charset=latin1>è"
+        );
+        assert_eq!(decode_page("text/html", "Caffè".as_bytes()), "Caffè");
+        assert_eq!(
+            decode_page("text/html; charset=latin1", b"\xef\xbb\xbfCaff\xc3\xa8"),
+            "Caffè"
+        );
+        // An unknown label falls back to UTF-8, never fails.
+        assert_eq!(decode_page("text/html; charset=bogus", "è".as_bytes()), "è");
+        assert_eq!(decode_page("text/html", b""), "");
+    }
 
     #[test]
     fn redirects_may_not_downgrade_https_to_http() {
