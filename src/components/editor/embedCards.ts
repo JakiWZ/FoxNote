@@ -146,17 +146,26 @@ export async function loadVideoCard(box: HTMLElement, href: string, thumb: strin
   if (box.isConnected) renderVideoCard(box, page, pic, href);
 }
 
-function highlighted(file: GistFile): string {
+// highlightAuto tries every language on the main thread: above this size it would freeze the UI.
+const AUTO_DETECT_MAX = 20_000;
+
+/** Fill `code` with the file's content; highlight.js escapes it, and is the only markup. */
+function fillCode(code: HTMLElement, file: GistFile) {
   const lang = file.language?.toLowerCase();
-  // highlight.js escapes the code; this is the only generated markup.
-  return lang && hljs.getLanguage(lang)
-    ? hljs.highlight(file.content, { language: lang, ignoreIllegals: true }).value
-    : hljs.highlightAuto(file.content).value;
+  if (lang && hljs.getLanguage(lang)) {
+    code.innerHTML = hljs.highlight(file.content, { language: lang, ignoreIllegals: true }).value;
+  } else if (file.content.length <= AUTO_DETECT_MAX) {
+    code.innerHTML = hljs.highlightAuto(file.content).value;
+  } else {
+    code.textContent = file.content;
+  }
 }
 
 function renderGist(box: HTMLElement, files: GistFile[] | null, id: string, href: string) {
   if (!files?.length) return renderLinkCard(box, null, href);
-  const owner = new URL(href).pathname.split("/").filter(Boolean)[0];
+  // gist.github.com/<id>.js has no owner: strip the suffix before telling them apart.
+  const segments = new URL(href).pathname.split("/").filter(Boolean).map((p) => p.replace(/\.(js|pibb|json)$/, ""));
+  const owner = segments.length > 1 ? segments[0] : "";
   const base = `https://gist.github.com/${owner && owner !== id ? `${owner}/` : ""}${id}`;
   box.replaceChildren(
     ...files.map((file) => {
@@ -168,7 +177,7 @@ function renderGist(box: HTMLElement, files: GistFile[] | null, id: string, href
       );
       const pre = document.createElement("pre");
       const code = el("code", "hljs");
-      code.innerHTML = highlighted(file);
+      fillCode(code, file);
       pre.append(code);
       wrap.append(head, pre);
       if (file.truncated) wrap.append(browserLink("gist-truncated", "File troncato — apri su GitHub", href));

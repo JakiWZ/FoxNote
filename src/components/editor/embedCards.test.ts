@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import hljs from "highlight.js/lib/common";
 import type { Card, GistFile } from "../../lib/api";
 import { loadGist, loadLinkCard, loadVideoCard, renderLinkCard, resetCardCache } from "./embedCards";
 
@@ -280,6 +281,39 @@ describe("loadGist", () => {
     const raw = el.querySelector<HTMLAnchorElement>("a.gist-raw");
     expect(raw?.textContent).toBe("view raw");
     expect(raw?.getAttribute("href")).toBe(`https://gist.github.com/octocat/${ID}/raw/hello_world.rb`);
+  });
+
+  it("builds the raw link without a suffix or owner for gist.github.com/<id>.js", async () => {
+    api.embedGist.mockResolvedValue([file()]);
+    for (const url of [`https://gist.github.com/${ID}.js`, `https://gist.github.com/${ID}.pibb`]) {
+      const el = box();
+      await loadGist(el, ID, url);
+      expect(el.querySelector("a.gist-raw")?.getAttribute("href")).toBe(
+        `https://gist.github.com/${ID}/raw/hello_world.rb`
+      );
+      resetCardCache();
+    }
+  });
+
+  it("does not auto-detect a big file with no known language: plain text, still <pre><code class=hljs>", async () => {
+    const big = "<b>x</b> = 1;\n".repeat(3000); // ~42 KB
+    api.embedGist.mockResolvedValue([file({ language: null, content: big })]);
+    const auto = vi.spyOn(hljs, "highlightAuto");
+    const el = box();
+    await loadGist(el, ID, GIST);
+    expect(auto).not.toHaveBeenCalled();
+    const code = el.querySelector("pre > code.hljs");
+    expect(code?.textContent).toBe(big);
+    expect(code?.children).toHaveLength(0);
+    auto.mockRestore();
+  });
+
+  it("still auto-detects a small file with no known language", async () => {
+    api.embedGist.mockResolvedValue([file({ language: null })]);
+    const auto = vi.spyOn(hljs, "highlightAuto");
+    await loadGist(box(), ID, GIST);
+    expect(auto).toHaveBeenCalledTimes(1);
+    auto.mockRestore();
   });
 
   it("keeps hostile code as text", async () => {

@@ -467,21 +467,6 @@ fn is_gist_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// The gist id of `https://gist.github.com/<user>/<id>[.js|.pibb][#file-x]`.
-#[cfg(test)]
-fn gist_id(url: &str) -> Option<String> {
-    let url = checked_url(url).ok()?;
-    if url.host_str() != Some("gist.github.com") {
-        return None;
-    }
-    let last = url.path_segments()?.rfind(|s| !s.is_empty())?;
-    let id = last.rsplit_once('.').map_or(last, |(id, ext)| match ext {
-        "js" | "pibb" | "json" => id,
-        _ => last,
-    });
-    is_gist_id(id).then(|| id.to_string())
-}
-
 fn parse_gist(json: &[u8]) -> Result<Vec<GistFile>, FetchError> {
     let gist: ApiGist = serde_json::from_slice(json).map_err(|e| FetchError::Net(e.to_string()))?;
     Ok(gist
@@ -763,38 +748,40 @@ mod tests {
     }
 
     #[test]
-    fn gist_id_reads_the_id_from_gist_urls() {
-        let id = Some("6cad326836d38bd3a7ae".to_string());
-        for url in [
-            "https://gist.github.com/octocat/6cad326836d38bd3a7ae",
-            "https://gist.github.com/octocat/6cad326836d38bd3a7ae/",
-            "https://gist.github.com/octocat/6cad326836d38bd3a7ae#file-hello_world-rb",
-            "https://gist.github.com/octocat/6cad326836d38bd3a7ae.js",
-            "https://gist.github.com/octocat/6cad326836d38bd3a7ae.pibb",
-            "https://gist.github.com/6cad326836d38bd3a7ae",
+    fn is_gist_id_accepts_only_hex_ids_that_are_safe_in_a_path() {
+        for ok in [
+            "6cad326836d38bd3a7ae",
+            "6cad326836d38bd3a7ae6cad326836d3",
+            "12345",
+            "ABCdef0",
         ] {
-            assert_eq!(gist_id(url), id, "{url}");
+            assert!(is_gist_id(ok), "{ok}");
         }
-    }
-
-    #[test]
-    fn gist_id_refuses_everything_else() {
-        for url in [
-            "https://gist.github.com/",
-            "https://gist.github.com/octocat",
-            "https://gist.github.com/octocat/not-an-id",
-            "https://gist.github.com/octocat/abc.exe",
-            "https://example.com/octocat/6cad326836d38bd3a7ae",
-            "ftp://gist.github.com/octocat/6cad326836d38bd3a7ae",
-            "nonsense",
+        let too_long = "a".repeat(65);
+        for bad in [
+            "",
+            "..",
+            "a/b",
+            "abc%2f",
+            "abc?x",
+            "abc#x",
+            "abc.js",
+            " abc",
+            "abc\n",
+            "ｂａｃ",
+            "ａbc",
+            "xyz",
+            &too_long,
         ] {
-            assert_eq!(gist_id(url), None, "{url}");
+            assert!(!is_gist_id(bad), "{bad:?}");
         }
+        assert!(is_gist_id(&"a".repeat(64)));
     }
 
     #[test]
     fn parse_gist_reads_files_and_caps_content() {
-        let big = "é".repeat(GIST_FILE_CAP);
+        // One ASCII byte then 3-byte chars: the cap falls inside a character.
+        let big = format!("a{}", "€".repeat(GIST_FILE_CAP));
         let json = serde_json::json!({"files": {
             "b.rb": {"language": "Ruby", "content": "puts 1", "truncated": false},
             "a.txt": {"language": null, "content": big, "truncated": false},
@@ -805,7 +792,10 @@ mod tests {
         let files = parse_gist(json.as_bytes()).unwrap();
         let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["a.txt", "b.rb", "c.md", "d.bin"]);
-        assert!(files[0].truncated && files[0].content.len() <= GIST_FILE_CAP);
+        assert!(files[0].truncated);
+        assert!(files[0].content.len() < GIST_FILE_CAP);
+        assert_eq!(files[0].content.len(), 1 + 3 * ((GIST_FILE_CAP - 1) / 3));
+        assert!(files[0].content[1..].chars().all(|c| c == '€'));
         assert_eq!(files[1].language.as_deref(), Some("Ruby"));
         assert!(!files[1].truncated);
         assert!(files[2].truncated);
