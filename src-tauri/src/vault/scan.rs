@@ -115,6 +115,7 @@ pub fn allow_vault_assets(app: tauri::AppHandle, root: String) -> Result<(), Str
                 // forbid_directory takes precedence over a prior allow, so the
                 // previous vault's files are no longer reachable as assets.
                 let _ = scope.forbid_directory(&old, true);
+                crate::unfurl::forget_vault_pdfs(&app);
             }
         }
         *prev = Some(dir.clone());

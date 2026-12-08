@@ -279,6 +279,18 @@ pub fn prune_cache(app: &AppHandle) {
     }
 }
 
+fn remove_vault_pdf_copies(cache: &Path) {
+    let _ = fs::remove_dir_all(cache.join("embeds").join("vault-pdf"));
+}
+
+/// On a vault switch: the old vault's PDF copies stay allowed in the asset scope
+/// for the session, so delete them; the new vault makes its own on demand.
+pub fn forget_vault_pdfs(app: &AppHandle) {
+    if let Ok(cache) = app.path().app_cache_dir() {
+        remove_vault_pdf_copies(&cache);
+    }
+}
+
 fn is_fresh(path: &Path, max_age: Duration) -> bool {
     // A modification time in the future fails `elapsed()` and counts as a miss.
     fs::metadata(path)
@@ -833,6 +845,23 @@ pub async fn vault_pdf(app: AppHandle, path: String) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn vault_pdf_copies_are_removed_and_other_kinds_kept() {
+        let dir = std::env::temp_dir().join(format!("foxnote-forget-{}", std::process::id()));
+        let copy = dir.join("embeds/vault-pdf/0123.pdf");
+        let card = dir.join("embeds/card/0123.json");
+        for f in [&copy, &card] {
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(f, b"x").unwrap();
+        }
+        remove_vault_pdf_copies(&dir);
+        assert!(!copy.exists());
+        assert!(card.exists());
+        // Nothing to remove is not an error.
+        remove_vault_pdf_copies(&dir);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn prune_old_removes_only_files_past_the_age() {
