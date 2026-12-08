@@ -274,7 +274,7 @@ describe("Preview — PDF nel vault", () => {
     expect(container.querySelector("iframe")).toBeNull();
   });
 
-  it("tells vault from remote by the note's link, not the asset URL (Windows: http://asset.localhost)", async () => {
+  it("sends a vault PDF to vaultPdf and a remote one to embedPdf, even with Windows asset URLs", async () => {
     asset.base = "http://asset.localhost/";
     try {
       resetCardCache();

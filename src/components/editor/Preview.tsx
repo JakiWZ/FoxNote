@@ -291,7 +291,7 @@ function fillEmbed(box: HTMLElement, e: Embed) {
     frame.setAttribute("sandbox", "allow-scripts");
     frame.srcdoc = e.html;
   } else {
-    // A PDF is framed only from a file Rust checked: a remote one's local copy, a vault one in place.
+    // A PDF is framed only from a file Rust checked: a copy in the app cache.
     if (e.kind === "pdf") return void loadPdf(box, e.href);
     // Defence in depth: never load a URL the provider allowlist would not have produced.
     if (!/^https?:\/\//i.test(e.src) && !e.src.startsWith("asset:")) return;

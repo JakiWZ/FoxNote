@@ -128,7 +128,7 @@ describe("livePreview con blocchi embed", () => {
     view.destroy();
   });
 
-  it("tells vault from remote by the note's link, not the asset URL (Windows: http://asset.localhost)", async () => {
+  it("sends a vault PDF to vaultPdf and a remote one to embedPdf, even with Windows asset URLs", async () => {
     resetCardCache();
     api.embedPdf.mockClear();
     api.vaultPdf.mockClear();

@@ -670,14 +670,17 @@ fn check_pdf(content_type: &str, body: &[u8]) -> Result<(), FetchError> {
 fn fetch_pdf(url: &str, path: &Path) -> Result<(), FetchError> {
     let (_, content_type, body) = safe_get(url, PDF_CAP)?;
     check_pdf(&content_type, &body)?;
-    let io = |e: io::Error| FetchError::Net(e.to_string());
+    write_whole(path, &body).map_err(|e| FetchError::Net(e.to_string()))
+}
+
+/// Write then rename: the viewer never sees a half-written file.
+fn write_whole(path: &Path, body: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(io)?;
+        fs::create_dir_all(dir)?;
     }
-    // Write then rename: the viewer never sees a half-written file.
     let tmp = path.with_extension("part");
-    fs::write(&tmp, &body).map_err(io)?;
-    fs::rename(&tmp, path).map_err(io)
+    fs::write(&tmp, body)?;
+    fs::rename(&tmp, path)
 }
 
 /// Runs `fetch`; if it fails but an older copy is on disk, that copy is still good.
@@ -722,43 +725,74 @@ pub async fn embed_pdf(app: AppHandle, url: String) -> Result<String, String> {
     })?
 }
 
-/// The canonical path of `rel` when it is a whole PDF inside `root`: a regular
-/// file, at most PDF_CAP bytes, starting with `%PDF-`. Anything else is refused,
-/// because the result is framed without a sandbox.
-fn vault_pdf_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
+/// Copies `rel`, a whole PDF inside `root`, to `dest_for(<its canonical path>)`
+/// and returns the copy. The frame loads the copy, never the vault file: the
+/// asset protocol sniffs the bytes on every request, so a vault file swapped
+/// for HTML after the check would run scripts able to read the whole vault.
+fn vault_pdf_copy(
+    root: &Path,
+    rel: &str,
+    dest_for: impl FnOnce(&Path) -> Option<PathBuf>,
+) -> Result<PathBuf, String> {
     if rel.is_empty() || Path::new(rel).is_absolute() {
         return Err("Percorso non valido".into());
     }
     crate::vault::reject_traversal(rel)?;
-    let path = root.join(rel);
+    let root = root.canonicalize().map_err(|e| e.to_string())?;
     // Follows symlinks: one that leads out of the vault is refused here.
-    crate::vault::assert_within(root, &path)?;
-    let path = path.canonicalize().map_err(|e| e.to_string())?;
-    let mut file = fs::File::open(&path).map_err(|e| e.to_string())?;
-    let meta = file.metadata().map_err(|e| e.to_string())?;
-    if !meta.is_file() || meta.len() > PDF_CAP as u64 {
+    let src = root.join(rel).canonicalize().map_err(|e| e.to_string())?;
+    if !src.starts_with(&root) {
+        return Err("Percorso fuori dal vault".into());
+    }
+    // Before opening: opening a FIFO named x.pdf would block forever.
+    let meta = fs::metadata(&src).map_err(|e| e.to_string())?;
+    if !meta.is_file() || meta.len() >= PDF_CAP as u64 {
         return Err("not a PDF".into());
     }
-    let mut magic = [0u8; 5];
-    file.read_exact(&mut magic).map_err(|e| e.to_string())?;
-    if &magic != b"%PDF-" {
-        return Err("not a PDF".into());
+    let dest = dest_for(&src).ok_or("no cache dir")?;
+    let copied = fs::metadata(&dest).ok();
+    let fresh = copied.is_some_and(|c| {
+        c.len() == meta.len() && matches!((c.modified(), meta.modified()), (Ok(c), Ok(m)) if c >= m)
+    });
+    if !fresh {
+        // The bytes checked are the bytes written: one read from one handle.
+        let mut body = Vec::new();
+        fs::File::open(&src)
+            .and_then(|f| f.take(PDF_CAP as u64).read_to_end(&mut body))
+            .map_err(|e| e.to_string())?;
+        check_pdf("application/pdf", &body).map_err(|e| e.to_string())?;
+        write_whole(&dest, &body).map_err(|e| e.to_string())?;
     }
-    Ok(path)
+    Ok(dest)
 }
 
-/// A PDF of the open vault, checked by `vault_pdf_path`; returns the path to frame.
-/// shortcut: the file is checked, not copied, so it could be swapped between the
-/// check and the frame's load (needs write access to the vault); copy it to the
-/// cache like remote PDFs if that ever matters.
+/// A PDF of the open vault, copied by `vault_pdf_copy` into the embeds cache;
+/// returns the copy's path, the only file this call opens to the asset protocol.
 #[tauri::command]
-pub fn vault_pdf(path: String) -> Result<String, String> {
-    let root = crate::vault::current_asset_vault().ok_or_else(|| UNAVAILABLE.to_string())?;
-    let path = vault_pdf_path(&root, &path).map_err(|e| {
-        eprintln!("vault pdf refused: {e}");
+pub async fn vault_pdf(app: AppHandle, path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = crate::vault::current_asset_vault().ok_or_else(|| UNAVAILABLE.to_string())?;
+        let dest_for = |src: &Path| {
+            cache_path(&app, "vault-pdf", &src.to_string_lossy()).map(|p| p.with_extension("pdf"))
+        };
+        let copy = vault_pdf_copy(&root, &path, dest_for)
+            // The asset protocol compares canonical paths.
+            .and_then(|p| p.canonicalize().map_err(|e| e.to_string()))
+            .map_err(|e| {
+                eprintln!("vault pdf refused: {e}");
+                UNAVAILABLE.to_string()
+            })?;
+        app.asset_protocol_scope().allow_file(&copy).map_err(|e| {
+            eprintln!("vault pdf scope failed: {e}");
+            UNAVAILABLE.to_string()
+        })?;
+        Ok(copy.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| {
+        eprintln!("vault pdf task failed: {e}");
         UNAVAILABLE.to_string()
-    })?;
-    Ok(path.to_string_lossy().into_owned())
+    })?
 }
 
 #[cfg(test)]
@@ -1190,12 +1224,18 @@ mod tests {
         (base, vault)
     }
 
+    /// `vault_pdf_copy` with the copy going to `<base>/cache/copy.pdf`.
+    fn copy(base: &Path, vault: &Path, rel: &str) -> Result<PathBuf, String> {
+        vault_pdf_copy(vault, rel, |_| Some(base.join("cache/copy.pdf")))
+    }
+
     #[test]
-    fn vault_pdf_accepts_a_real_pdf_and_returns_its_canonical_path() {
+    fn vault_pdf_copies_a_real_pdf_and_returns_the_copy() {
         let (base, vault) = vault_for("ok");
         fs::write(vault.join("docs/paper.pdf"), b"%PDF-1.7\n...").unwrap();
-        let got = vault_pdf_path(&vault, "docs/paper.pdf").unwrap();
-        assert_eq!(got, vault.join("docs/paper.pdf").canonicalize().unwrap());
+        let got = copy(&base, &vault, "docs/paper.pdf").unwrap();
+        assert_eq!(got, base.join("cache/copy.pdf"));
+        assert_eq!(fs::read(&got).unwrap(), b"%PDF-1.7\n...");
         fs::remove_dir_all(&base).unwrap();
     }
 
@@ -1206,8 +1246,9 @@ mod tests {
         fs::write(vault.join("short.pdf"), b"%PD").unwrap();
         fs::write(vault.join("empty.pdf"), b"").unwrap();
         for f in ["evil.pdf", "short.pdf", "empty.pdf"] {
-            assert!(vault_pdf_path(&vault, f).is_err(), "{f}");
+            assert!(copy(&base, &vault, f).is_err(), "{f}");
         }
+        assert!(!base.join("cache/copy.pdf").exists());
         fs::remove_dir_all(&base).unwrap();
     }
 
@@ -1226,21 +1267,85 @@ mod tests {
             "docs",
             "",
         ] {
-            assert!(vault_pdf_path(&vault, p).is_err(), "{p}");
+            assert!(copy(&base, &vault, p).is_err(), "{p}");
         }
         fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
-    fn vault_pdf_refuses_a_file_over_the_cap_and_a_missing_file() {
+    fn vault_pdf_refuses_a_file_at_the_cap_and_a_missing_file() {
         let (base, vault) = vault_for("cap");
         let f = fs::File::create(vault.join("big.pdf")).unwrap();
         (&f).write_all(b"%PDF-1.4").unwrap();
-        f.set_len(PDF_CAP as u64 + 1).unwrap();
-        assert!(vault_pdf_path(&vault, "big.pdf").is_err());
+        // Same rule as remote PDFs: reaching the cap counts as too large.
         f.set_len(PDF_CAP as u64).unwrap();
-        assert!(vault_pdf_path(&vault, "big.pdf").is_ok());
-        assert!(vault_pdf_path(&vault, "missing.pdf").is_err());
+        assert!(copy(&base, &vault, "big.pdf").is_err());
+        f.set_len(PDF_CAP as u64 - 1).unwrap();
+        assert!(copy(&base, &vault, "big.pdf").is_ok());
+        assert!(copy(&base, &vault, "missing.pdf").is_err());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn vault_pdf_refuses_a_fifo_without_blocking() {
+        let (base, vault) = vault_for("fifo");
+        let fifo = vault.join("pipe.pdf");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        // Opening a FIFO with no writer would block this test forever.
+        assert!(copy(&base, &vault, "pipe.pdf").is_err());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn vault_pdf_copy_survives_a_swap_to_html() {
+        let (base, vault) = vault_for("swap");
+        let src = vault.join("paper.pdf");
+        fs::write(&src, b"%PDF-1.4 real").unwrap();
+        let got = copy(&base, &vault, "paper.pdf").unwrap();
+        // The file the frame loads is the checked copy, whatever happens to the source.
+        fs::write(&src, b"<html><script>alert(1)</script></html>").unwrap();
+        assert_eq!(fs::read(&got).unwrap(), b"%PDF-1.4 real");
+        assert!(copy(&base, &vault, "paper.pdf").is_err());
+        assert_eq!(fs::read(&got).unwrap(), b"%PDF-1.4 real");
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn vault_pdf_copy_is_reused_until_the_source_changes() {
+        let (base, vault) = vault_for("refresh");
+        let src = vault.join("paper.pdf");
+        fs::write(&src, b"%PDF-1.4 one").unwrap();
+        let got = copy(&base, &vault, "paper.pdf").unwrap();
+        // Same size, older source: the copy is kept as it is.
+        fs::write(&got, b"%PDF-1.4 old").unwrap();
+        assert_eq!(
+            fs::read(copy(&base, &vault, "paper.pdf").unwrap()).unwrap(),
+            b"%PDF-1.4 old"
+        );
+        // Same size but newer: copied again.
+        fs::write(&src, b"%PDF-1.4 two").unwrap();
+        let later = std::time::SystemTime::now() + Duration::from_secs(60);
+        fs::File::options()
+            .write(true)
+            .open(&src)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        assert_eq!(
+            fs::read(copy(&base, &vault, "paper.pdf").unwrap()).unwrap(),
+            b"%PDF-1.4 two"
+        );
+        // Other size: copied again.
+        fs::write(&src, b"%PDF-1.4 three").unwrap();
+        assert_eq!(
+            fs::read(copy(&base, &vault, "paper.pdf").unwrap()).unwrap(),
+            b"%PDF-1.4 three"
+        );
         fs::remove_dir_all(&base).unwrap();
     }
 }

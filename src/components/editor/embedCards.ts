@@ -248,12 +248,12 @@ function renderPdf(box: HTMLElement, path: string | null, href: string) {
 }
 
 /**
- * A PDF framed from a file Rust checked: a remote one from its copy in the app
- * cache, a vault one (`href` without http) in place. The fallback card otherwise.
+ * A PDF framed from a copy Rust checked in the app cache: of a remote file, or of a
+ * vault one (`href` without http). The fallback card otherwise.
  */
 export async function loadPdf(box: HTMLElement, href: string): Promise<void> {
   if (!isHttp(href)) {
-    // Not cached: the vault file may have changed since the last check.
+    // Not cached here: Rust refreshes its copy when the vault file changes.
     skeleton(box);
     const path = await vaultPdf(href).catch(() => null);
     if (box.isConnected) renderPdf(box, path, href);
