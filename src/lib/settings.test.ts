@@ -28,6 +28,33 @@ describe("loadSettings", () => {
     expect(loadSettings().aiChatModel).toBe("fast");
   });
 
+  it("carries an old light aiModel over to aiChatModel", () => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ aiModel: "light" }));
+    const s = loadSettings();
+    expect(s.aiChatModel).toBe("light");
+    expect(s).not.toHaveProperty("aiModel");
+  });
+
+  it("lets a stored aiChatModel win over an old aiModel", () => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ aiModel: "light", aiChatModel: "fast" }));
+    expect(loadSettings().aiChatModel).toBe("fast");
+  });
+
+  it("ignores any other old aiModel", () => {
+    for (const aiModel of ["fast", "agent", "LIGHT", 1, null]) {
+      localStorage.setItem("foxnote.settings", JSON.stringify({ aiModel }));
+      const s = loadSettings();
+      expect(s.aiChatModel).toBe("fast");
+      expect(s).not.toHaveProperty("aiModel");
+    }
+  });
+
+  it("frees the model after 2 idle minutes by default, keeping a stored value", () => {
+    expect(DEFAULT_SETTINGS.aiIdleMinutes).toBe(2);
+    localStorage.setItem("foxnote.settings", JSON.stringify({ aiIdleMinutes: 5 }));
+    expect(loadSettings().aiIdleMinutes).toBe(5);
+  });
+
   it("shows the fox by default", () => {
     expect(DEFAULT_SETTINGS.aiShowFox).toBe(true);
     expect(loadSettings().aiShowFox).toBe(true);

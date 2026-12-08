@@ -14,15 +14,17 @@ interface Props {
   askConfirm: (title: string, message?: string) => Promise<boolean>;
 }
 
-const BLOCKED_TEXT = {
-  disabled: "L'IA locale è spenta.",
-  "no-model": "Scarica il modello Rapido per usare la volpe.",
-};
+const MODEL_NAME = { fast: "Rapido", light: "Leggero" };
 
 /** The floating fox chat window. */
 export default function FoxChat({ chat, onClose, openSettings, askConfirm }: Props) {
-  const { messages, busy, blocked, send, runAction, stop, clear, apply, discard, recheck } = chat;
+  const { messages, busy, blocked, model, send, runAction, stop, clear, apply, discard, recheck } = chat;
   const [text, setText] = useState("");
+  const modelName = MODEL_NAME[model];
+  const blockedText = {
+    disabled: "L'IA locale è spenta.",
+    "no-model": `Scarica il modello ${modelName} per usare la volpe.`,
+  };
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -67,7 +69,7 @@ export default function FoxChat({ chat, onClose, openSettings, askConfirm }: Pro
       }}
     >
       <div className="fox-chat-head">
-        <span className="fox-chat-title">Volpe · Rapido</span>
+        <span className="fox-chat-title">Volpe · {modelName}</span>
         <button onClick={clear}>Nuova chat</button>
         <button onClick={onClose} aria-label="Chiudi" title="Chiudi">
           <Icon name="x" size={14} />
@@ -75,7 +77,7 @@ export default function FoxChat({ chat, onClose, openSettings, askConfirm }: Pro
       </div>
       {blocked && (
         <div className="fox-chat-blocked">
-          <span>{BLOCKED_TEXT[blocked]}</span>
+          <span>{blockedText[blocked]}</span>
           <button onClick={openSettings}>Apri impostazioni</button>
         </div>
       )}

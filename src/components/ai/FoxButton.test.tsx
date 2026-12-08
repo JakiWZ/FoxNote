@@ -8,6 +8,7 @@ const chat = (busy = false): FoxChatState => ({
   messages: [],
   busy,
   blocked: null,
+  model: "fast",
   send: vi.fn(),
   runAction: vi.fn(),
   stop: vi.fn(),

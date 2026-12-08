@@ -11,6 +11,7 @@ function setup(over: Partial<FoxChatState> = {}, confirm = true) {
     messages: [],
     busy: false,
     blocked: null,
+    model: "fast",
     send: vi.fn(),
     runAction: vi.fn(),
     stop: vi.fn(),
@@ -212,6 +213,18 @@ describe("FoxChat", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apri impostazioni" }));
     expect(openSettings).toHaveBeenCalled();
     expect(input.disabled).toBe(false);
+  });
+
+  it("names the chosen chat model in the title and the download hint", () => {
+    setup({ blocked: "no-model", model: "light" });
+    expect(screen.getByText("Volpe · Leggero")).toBeTruthy();
+    expect(screen.getByText("Scarica il modello Leggero per usare la volpe.")).toBeTruthy();
+    expect(screen.queryByText(/Rapido/)).toBeNull();
+  });
+
+  it("names the fast model by default", () => {
+    setup();
+    expect(screen.getByText("Volpe · Rapido")).toBeTruthy();
   });
 
   it("says when the local AI is off", () => {

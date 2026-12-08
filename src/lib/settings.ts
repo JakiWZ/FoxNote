@@ -118,7 +118,7 @@ export const DEFAULT_SETTINGS: Settings = {
   aiEnabled: false,
   aiShowFox: true,
   aiChatModel: "fast",
-  aiIdleMinutes: 5,
+  aiIdleMinutes: 2,
   aiBackgroundSeconds: 60,
   hotkeys: {
     palette: "mod+p",
@@ -154,6 +154,8 @@ export function loadSettings(): Settings {
     }
     if (!Array.isArray(merged.repoFolders)) merged.repoFolders = [];
     if (!Array.isArray(merged.lifeProps)) merged.lifeProps = DEFAULT_SETTINGS.lifeProps;
+    // The first AI branch stored the chat model as `aiModel`.
+    if (parsed.aiChatModel === undefined && parsed.aiModel === "light") merged.aiChatModel = "light";
     if (merged.aiChatModel !== "light") merged.aiChatModel = "fast";
     merged.lifeDays = parseDays(String(merged.lifeDays));
     // Replaced by aiChatModel: do not carry it along or save it back.

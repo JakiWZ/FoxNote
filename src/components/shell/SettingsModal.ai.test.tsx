@@ -161,7 +161,7 @@ describe("SettingsModal — IA locale", () => {
     expect(streamChat).toHaveBeenCalledWith(
       expect.objectContaining({
         modelId: "fast",
-        idleMinutes: 5,
+        idleMinutes: 2,
         messages: [{ role: "user", content: "Rispondi solo: ok" }],
       })
     );

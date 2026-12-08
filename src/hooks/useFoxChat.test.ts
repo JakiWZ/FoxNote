@@ -68,6 +68,11 @@ beforeEach(() => {
 });
 
 describe("useFoxChat", () => {
+  it("exposes the chosen chat model", () => {
+    expect(setup().r().model).toBe("fast");
+    expect(setup({ settings: { ...on, aiChatModel: "light" } }).r().model).toBe("light");
+  });
+
   it("send_streams_reply", async () => {
     const s = pending();
     const { r } = setup();

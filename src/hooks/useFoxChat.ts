@@ -209,5 +209,5 @@ export function useFoxChat({ settings, getNote, getTarget, applyAi, notify }: De
   }, [stop, update]);
 
   const blocked = !aiEnabled ? "disabled" : modelReady === false ? "no-model" : null;
-  return { messages, busy, blocked, send, runAction, stop, clear, apply, discard, recheck } as const;
+  return { messages, busy, blocked, model: aiChatModel, send, runAction, stop, clear, apply, discard, recheck } as const;
 }
