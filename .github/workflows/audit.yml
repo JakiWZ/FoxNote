@@ -17,8 +17,7 @@ concurrency:
 
 jobs:
   npm:
-    # CI_RUNNER: see test.yml.
-    runs-on: ${{ vars.CI_RUNNER != '' && github.actor != 'dependabot[bot]' && vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -29,12 +28,10 @@ jobs:
         run: npm audit --audit-level=high
 
   cargo:
-    # CI_RUNNER: see test.yml.
-    runs-on: ${{ vars.CI_RUNNER != '' && github.actor != 'dependabot[bot]' && vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Dipendenze di sistema per Tauri
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
