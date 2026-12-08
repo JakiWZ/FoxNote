@@ -251,6 +251,34 @@ fn cache_path(app: &AppHandle, kind: &str, key: &str) -> Option<PathBuf> {
     )
 }
 
+/// Files in the embed cache untouched for this long are removed at startup.
+const CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// Remove files under `dir/<kind>/` older than `max_age`. Errors are ignored:
+/// the cache is rebuilt on demand.
+fn prune_old(dir: &Path, max_age: Duration) {
+    let Ok(kinds) = fs::read_dir(dir) else { return };
+    for kind in kinds.flatten() {
+        let Ok(files) = fs::read_dir(kind.path()) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let path = file.path();
+            let old = file.metadata().is_ok_and(|m| m.is_file()) && !is_fresh(&path, max_age);
+            if old {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
+}
+
+/// Keeps the embed cache from growing forever; runs off the main thread.
+pub fn prune_cache(app: &AppHandle) {
+    if let Ok(dir) = app.path().app_cache_dir() {
+        std::thread::spawn(move || prune_old(&dir.join("embeds"), CACHE_MAX_AGE));
+    }
+}
+
 fn is_fresh(path: &Path, max_age: Duration) -> bool {
     // A modification time in the future fails `elapsed()` and counts as a miss.
     fs::metadata(path)
@@ -805,6 +833,30 @@ pub async fn vault_pdf(app: AppHandle, path: String) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn prune_old_removes_only_files_past_the_age() {
+        let dir = std::env::temp_dir().join(format!("foxnote-prune-{}", std::process::id()));
+        let kind = dir.join("card");
+        fs::create_dir_all(&kind).unwrap();
+        let old = kind.join("old.json");
+        let new = kind.join("new.json");
+        fs::write(&old, b"{}").unwrap();
+        fs::write(&new, b"{}").unwrap();
+        let long_ago = std::time::SystemTime::now() - Duration::from_secs(40 * 24 * 60 * 60);
+        fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(long_ago)
+            .unwrap();
+        prune_old(&dir, CACHE_MAX_AGE);
+        assert!(!old.exists());
+        assert!(new.exists());
+        // A missing cache directory is not an error.
+        prune_old(&dir.join("missing"), CACHE_MAX_AGE);
+        fs::remove_dir_all(&dir).unwrap();
+    }
     use super::*;
     use std::io::Write;
 

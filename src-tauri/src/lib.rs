@@ -27,6 +27,10 @@ pub fn run() {
         .manage(WatcherState::default())
         // La master key del vault vive qui, solo in memoria, per la sessione.
         .manage(CryptoState::default())
+        .setup(|app| {
+            unfurl::prune_cache(app.handle());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             // git
             git::git_available,
