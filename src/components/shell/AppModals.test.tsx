@@ -91,6 +91,13 @@ describe("AppModals — caricamento fallito", () => {
     return (await import("./AppModals")).default;
   };
   const fail = () => Promise.reject(new Error("chunk"));
+  // Settles the failed lazy import without letting fake time pass.
+  const toastShown = async () => {
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
+    expect(screen.getByText("Impossibile caricare il pannello.")).toBeTruthy();
+  };
 
   it("keeps the cover and offers only «Continua bloccato» when the unlock chunk fails", async () => {
     const Modals = await withImport("../crypto/UnlockPanel", fail);
@@ -119,11 +126,12 @@ describe("AppModals — caricamento fallito", () => {
   it("the load-error toast closes itself, like the global one", async () => {
     const Modals = await withImport("./SettingsModal", fail);
     const onClose = vi.fn();
-    // Fake clock installed before the toast mounts; it still ticks, so findBy works.
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // A clock that never moves on its own: a slow machine must not spend the
+    // toast's 4.5 s while the failed chunk is still settling.
+    vi.useFakeTimers();
     try {
       render(<Modals {...base} showSettings onSettingsClose={onClose} />);
-      await screen.findByText("Impossibile caricare il pannello.");
+      await toastShown();
       act(() => void vi.advanceTimersByTime(1000));
       expect(onClose).not.toHaveBeenCalled();
       act(() => void vi.advanceTimersByTime(4000));
@@ -137,10 +145,10 @@ describe("AppModals — caricamento fallito", () => {
     const Modals = await withImport("./SettingsModal", fail);
     const first = vi.fn();
     const second = vi.fn();
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers();
     try {
       const { rerender } = render(<Modals {...base} showSettings onSettingsClose={first} />);
-      await screen.findByText("Impossibile caricare il pannello.");
+      await toastShown();
       act(() => void vi.advanceTimersByTime(3000));
       // App passes a fresh arrow on every render (typing, autosave).
       rerender(<Modals {...base} showSettings onSettingsClose={second} />);
