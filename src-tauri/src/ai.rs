@@ -12,7 +12,7 @@ use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::crypto::lock_or_recover;
-use crate::engine::{engine_bin, Engine};
+use crate::engine::Engine;
 use crate::models::model_path;
 
 const NEED_MODEL: &str = "Scarica il modello nelle impostazioni IA.";
@@ -198,7 +198,6 @@ pub fn ai_chat(
                     |args| {
                         Command::new(std::env::current_exe()?)
                             .arg("--engine-guard")
-                            .arg(engine_bin())
                             .args(args)
                             .stdin(Stdio::piped())
                             .stdout(Stdio::null())
