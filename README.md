@@ -44,6 +44,8 @@ npm run lint && npm run typecheck
 cd src-tauri && cargo test
 ```
 
+`npm install` also points git at `.githooks/`: every commit first runs lint, typecheck and tests (and the Rust checks when Rust files are staged). `git commit --no-verify` skips them once.
+
 ## Tech stack
 
 | Layer | Technology |
