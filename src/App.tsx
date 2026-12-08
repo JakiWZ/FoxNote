@@ -709,6 +709,8 @@ export default function App() {
         loadWorkspace,
         setShowTerminal,
         toggleTheme,
+        memorySaver: settings.memorySaver,
+        setMemorySaver: (v) => setSettings({ ...settings, memorySaver: v }),
         exportNote,
         saveTab,
         setShowTrash,
@@ -725,7 +727,7 @@ export default function App() {
       vault, workspaces, activeTab,
       createNoteRoot, createFolder, createCanvas, openDailyNote, openGraph,
       setCenter, openPanel, saveWorkspace, loadWorkspace, setShowTerminal,
-      toggleTheme, exportNote, saveTab, setShowTrash, setShowSettings,
+      toggleTheme, settings, setSettings, exportNote, saveTab, setShowTrash, setShowSettings,
       openVault, gitAutoCommit, resetTabs, askInput, refreshTree, notify,
       setGitRefresh,
     ]

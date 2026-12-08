@@ -14,7 +14,8 @@ const base = {
   onToggleTask: () => {},
 };
 
-const show = (content: string) => render(<Preview {...base} content={content} />);
+const show = (content: string, memorySaver = false) =>
+  render(<Preview {...base} content={content} memorySaver={memorySaver} />);
 
 // Notes are not trusted input: they arrive from shared vaults, git pulls and
 // downloaded templates. Only embeds that went through the provider allowlist
@@ -70,29 +71,17 @@ const YT = "```embed\nhttps://www.youtube.com/watch?v=abc123\n```";
 const loadBtn = (c: HTMLElement) => c.querySelector<HTMLButtonElement>("button.embed-load")!;
 
 describe("Preview — embed legittimi", () => {
-  it("shows a placeholder with provider, URL and a button, and no iframe, before the click", async () => {
+  it("builds the iframe for an allowlisted provider", async () => {
     const { container } = show(YT);
-    await waitFor(() => expect(loadBtn(container)).toBeTruthy());
-    expect(loadBtn(container).textContent).toBe("Carica YouTube");
-    expect(container.textContent).toContain("youtube.com/watch?v=abc123");
-    expect(container.querySelector("iframe")).toBeNull();
-  });
-
-  it("builds exactly one iframe for an allowlisted provider on click", async () => {
-    const { container } = show(YT);
-    await waitFor(() => expect(loadBtn(container)).toBeTruthy());
-    fireEvent.click(loadBtn(container));
-    expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
     expect(container.querySelector("iframe")!.getAttribute("src")).toBe(
       "https://www.youtube.com/embed/abc123"
     );
-    expect(container.querySelector("button.embed-load")).toBeNull();
   });
 
   it("sandboxes provider embeds", async () => {
     const { container } = show(YT);
-    await waitFor(() => expect(loadBtn(container)).toBeTruthy());
-    fireEvent.click(loadBtn(container));
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
     const frame = container.querySelector("iframe")!;
     expect(frame.getAttribute("sandbox")).toBe(
       "allow-scripts allow-same-origin allow-popups allow-forms allow-presentation"
@@ -102,9 +91,7 @@ describe("Preview — embed legittimi", () => {
 
   it("keeps user HTML in an opaque origin, so it cannot reach the app", async () => {
     const { container } = show("```embed\nhtml\n<b>ciao</b>\n```");
-    await waitFor(() => expect(loadBtn(container)).toBeTruthy());
-    expect(container.querySelector("iframe")).toBeNull();
-    fireEvent.click(loadBtn(container));
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
     const sandbox = container.querySelector("iframe")!.getAttribute("sandbox") ?? "";
     expect(sandbox).toContain("allow-scripts");
     // Without allow-same-origin the frame cannot touch window.parent or the
@@ -112,20 +99,64 @@ describe("Preview — embed legittimi", () => {
     expect(sandbox).not.toContain("allow-same-origin");
   });
 
+  it("loads at once, with no «Carica» button, while memory saver is off", async () => {
+    const { container } = show(YT);
+    await waitFor(() => expect(container.querySelectorAll("iframe")).toHaveLength(1));
+    expect(container.querySelector("button.embed-load")).toBeNull();
+  });
+});
+
+describe("Preview — Risparmio memoria attivo", () => {
+  it("keeps user HTML in an opaque origin once loaded", async () => {
+    const { container } = show("```embed\nhtml\n<b>ciao</b>\n```", true);
+    await waitFor(() => expect(loadBtn(container)).toBeTruthy());
+    expect(container.querySelector("iframe")).toBeNull();
+    fireEvent.click(loadBtn(container));
+    expect(container.querySelector("iframe")!.getAttribute("sandbox")).not.toContain(
+      "allow-same-origin"
+    );
+  });
+
+  it("shows a placeholder with provider, URL and a button, and no iframe, before the click", async () => {
+    const { container } = show(YT, true);
+    await waitFor(() => expect(loadBtn(container)).toBeTruthy());
+    expect(loadBtn(container).textContent).toBe("Carica YouTube");
+    expect(container.textContent).toContain("youtube.com/watch?v=abc123");
+    expect(container.querySelector("iframe")).toBeNull();
+  });
+
+  it("builds exactly one iframe on click", async () => {
+    const { container } = show(YT, true);
+    await waitFor(() => expect(loadBtn(container)).toBeTruthy());
+    fireEvent.click(loadBtn(container));
+    expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    expect(container.querySelector("button.embed-load")).toBeNull();
+  });
+
+  it("turning it off loads the placeholders still shown; turning it on keeps loaded frames", async () => {
+    const { container, rerender } = show(YT, true);
+    await waitFor(() => expect(loadBtn(container)).toBeTruthy());
+    rerender(<Preview {...base} content={YT} memorySaver={false} />);
+    await waitFor(() => expect(container.querySelectorAll("iframe")).toHaveLength(1));
+    expect(container.querySelector("button.embed-load")).toBeNull();
+    rerender(<Preview {...base} content={YT} memorySaver />);
+    await waitFor(() => expect(container.querySelectorAll("iframe")).toHaveLength(1));
+  });
+
   it("keeps a loaded embed when the note is edited, and loads none that were not clicked", async () => {
     const two = YT + "\n\n```embed\nhttps://gist.github.com/u/abc\n```";
-    const { container, rerender } = render(<Preview {...base} content={two} />);
+    const { container, rerender } = render(<Preview {...base} content={two} memorySaver />);
     await waitFor(() => expect(container.querySelectorAll("button.embed-load")).toHaveLength(2));
     fireEvent.click(loadBtn(container));
     expect(container.querySelectorAll("iframe")).toHaveLength(1);
-    rerender(<Preview {...base} content={two + "\n\nuna riga in più"} />);
+    rerender(<Preview {...base} content={two + "\n\nuna riga in più"} memorySaver />);
     await waitFor(() => expect(container.textContent).toContain("una riga in più"));
     expect(container.querySelectorAll("iframe")).toHaveLength(1);
     expect(container.querySelectorAll("button.embed-load")).toHaveLength(1);
   });
 
   it("clicking twice does not create a second iframe", async () => {
-    const { container } = show(YT);
+    const { container } = show(YT, true);
     await waitFor(() => expect(loadBtn(container)).toBeTruthy());
     const btn = loadBtn(container);
     fireEvent.click(btn);

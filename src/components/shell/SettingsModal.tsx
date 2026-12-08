@@ -360,6 +360,18 @@ export default function SettingsModal({
           />
         ),
       },
+      {
+        cat: "editor",
+        title: "Risparmio memoria",
+        hint: "Video, Gist e altri contenuti incorporati si caricano solo quando premi Carica.",
+        render: (d, set) => (
+          <input
+            type="checkbox"
+            checked={d.memorySaver}
+            onChange={(e) => set("memorySaver", e.target.checked)}
+          />
+        ),
+      },
       // ---- git ----
       {
         cat: "git",

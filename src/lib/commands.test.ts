@@ -22,3 +22,21 @@ describe("dashboard command", () => {
     expect(setCenter).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("memory saver command", () => {
+  it("offers to turn it on when off, and flips it", () => {
+    const setMemorySaver = vi.fn();
+    const cmd = commands({ memorySaver: false, setMemorySaver }).find((c) => c.id === "memory-saver")!;
+    expect(cmd.label).toBe("Risparmio memoria: attiva");
+    cmd.run();
+    expect(setMemorySaver).toHaveBeenCalledWith(true);
+  });
+
+  it("offers to turn it off when on, and flips it", () => {
+    const setMemorySaver = vi.fn();
+    const cmd = commands({ memorySaver: true, setMemorySaver }).find((c) => c.id === "memory-saver")!;
+    expect(cmd.label).toBe("Risparmio memoria: disattiva");
+    cmd.run();
+    expect(setMemorySaver).toHaveBeenCalledWith(false);
+  });
+});

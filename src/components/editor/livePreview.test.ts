@@ -20,13 +20,13 @@ const NOTE = [
   "Testo dopo.",
 ].join("\n");
 
-function mount(doc: string) {
+function mount(doc: string, memorySaver = false) {
   const parent = document.createElement("div");
   document.body.appendChild(parent);
   const view = new EditorView({
     state: EditorState.create({
       doc,
-      extensions: livePreview((p) => `asset://localhost/${p}`),
+      extensions: livePreview((p) => `asset://localhost/${p}`, memorySaver),
     }),
     parent,
   });
@@ -42,8 +42,15 @@ describe("livePreview con blocchi embed", () => {
     view!.destroy();
   });
 
-  it("shows a placeholder, loads one iframe on click, and keeps it when the cursor moves in and out", () => {
+  it("loads the iframe at once, with no button, while memory saver is off", () => {
     const { view, parent } = mount(NOTE);
+    expect(parent.querySelectorAll("iframe")).toHaveLength(1);
+    expect(parent.querySelector("button.embed-load")).toBeNull();
+    view.destroy();
+  });
+
+  it("with memory saver on, shows a placeholder, loads one iframe on click, and keeps it when the cursor moves in and out", () => {
+    const { view, parent } = mount(NOTE, true);
     expect(parent.querySelector("iframe")).toBeNull();
     const btn = parent.querySelector<HTMLButtonElement>("button.embed-load");
     expect(btn?.textContent).toBe("Carica GitHub Gist");

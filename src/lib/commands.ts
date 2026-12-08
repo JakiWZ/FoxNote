@@ -22,6 +22,8 @@ export interface CommandDeps {
   loadWorkspace: (name: string) => Promise<void>;
   setShowTerminal: (updater: (v: boolean) => boolean) => void;
   toggleTheme: () => void;
+  memorySaver: boolean;
+  setMemorySaver: (v: boolean) => void;
   exportNote: (fmt: "html" | "pdf", activeTab: { name: string } | null) => Promise<void>;
   saveTab: () => void;
   setShowTrash: (v: boolean) => void;
@@ -39,7 +41,7 @@ export function buildCommands(deps: CommandDeps): Command[] {
   const {
     vault, workspaces, activeTab, createNoteRoot, createFolder, createCanvas,
     openDailyNote, openGraph, setCenter, openPanel, saveWorkspace, loadWorkspace,
-    setShowTerminal, toggleTheme, exportNote, saveTab, setShowTrash,
+    setShowTerminal, toggleTheme, memorySaver, setMemorySaver, exportNote, saveTab, setShowTrash,
     setShowSettings, openVault, gitAutoCommit, resetTabs, askInput,
     refreshTree, notify, setGitRefresh,
   } = deps;
@@ -81,6 +83,11 @@ export function buildCommands(deps: CommandDeps): Command[] {
     })),
     { id: "terminal", label: "Mostra/nascondi terminale", run: () => setShowTerminal((s) => !s) },
     { id: "theme", label: "Cambia tema chiaro/scuro", run: toggleTheme },
+    {
+      id: "memory-saver",
+      label: `Risparmio memoria: ${memorySaver ? "disattiva" : "attiva"}`,
+      run: () => setMemorySaver(!memorySaver),
+    },
     { id: "export-html", label: "Esporta nota in HTML", run: () => exportNote("html", activeTab) },
     { id: "export-pdf", label: "Esporta nota in PDF", run: () => exportNote("pdf", activeTab) },
     { id: "save", label: "Salva la nota attiva", hint: "⌘S", run: () => saveTab() },

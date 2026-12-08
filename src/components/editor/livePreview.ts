@@ -77,7 +77,8 @@ class EmbedWidget extends WidgetType {
     readonly toLocalSrc: (p: string) => string,
     // URLs the user already loaded in this editor: they come back loaded when
     // the widget is rebuilt (cursor in and out of the block).
-    readonly loaded: Set<string>
+    readonly loaded: Set<string>,
+    readonly memorySaver: boolean
   ) {
     super();
   }
@@ -120,8 +121,8 @@ class EmbedWidget extends WidgetType {
       frame.setAttribute("allow", "fullscreen; clipboard-write");
       wrap.replaceChildren(frame);
     };
-    // Nothing is fetched until the user asks, to keep memory down.
-    if (this.loaded.has(this.url)) load();
+    // With memory saver on, nothing is fetched until the user asks.
+    if (!this.memorySaver || this.loaded.has(this.url)) load();
     else wrap.appendChild(embedPlaceholder(r.provider, this.url, load));
     return wrap;
   }
@@ -150,7 +151,8 @@ const EMBED_FENCE = /^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm;
 function buildEmbedDecos(
   state: EditorState,
   toLocalSrc: (p: string) => string,
-  loaded: Set<string>
+  loaded: Set<string>,
+  memorySaver: boolean
 ): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const text = state.doc.toString();
@@ -167,7 +169,7 @@ function buildEmbedDecos(
     builder.add(
       from,
       to,
-      Decoration.replace({ widget: new EmbedWidget(url, toLocalSrc, loaded), block: true })
+      Decoration.replace({ widget: new EmbedWidget(url, toLocalSrc, loaded, memorySaver), block: true })
     );
   }
   return builder.finish();
@@ -177,13 +179,13 @@ function buildEmbedDecos(
  * Block decorations change line heights, so CodeMirror requires them to come
  * from a state field — providing them from a ViewPlugin throws at render time.
  */
-function embedField(toLocalSrc: (p: string) => string) {
+function embedField(toLocalSrc: (p: string) => string, memorySaver: boolean) {
   const loaded = new Set<string>();
   const field = StateField.define<DecorationSet>({
-    create: (state) => buildEmbedDecos(state, toLocalSrc, loaded),
+    create: (state) => buildEmbedDecos(state, toLocalSrc, loaded, memorySaver),
     update: (deco, tr) =>
       tr.docChanged || tr.selection
-        ? buildEmbedDecos(tr.state, toLocalSrc, loaded)
+        ? buildEmbedDecos(tr.state, toLocalSrc, loaded, memorySaver)
         : deco.map(tr.changes),
   });
   return [field, EditorView.decorations.from(field)];
@@ -305,10 +307,10 @@ const headingColour = HighlightStyle.define([
 ]);
 
 /** `toLocalSrc` resolves vault-relative paths (PDFs) for the WebView. */
-export const livePreview = (toLocalSrc: (p: string) => string) => [
+export const livePreview = (toLocalSrc: (p: string) => string, memorySaver = false) => [
   syntaxHighlighting(mdHighlight),
   syntaxHighlighting(headingColour),
   hideMarksPlugin,
-  embedField(toLocalSrc),
+  embedField(toLocalSrc, memorySaver),
   tableField,
 ];

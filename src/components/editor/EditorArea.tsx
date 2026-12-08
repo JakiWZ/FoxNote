@@ -30,7 +30,7 @@ interface Props {
   saveTab: (path?: string) => Promise<void>;
   vault: string;
   dark: boolean;
-  settings: Pick<Settings, "wrap" | "lineNumbers">;
+  settings: Pick<Settings, "wrap" | "lineNumbers" | "memorySaver">;
   mdFiles: [string, string][];
   updateContent: (path: string, content: string) => void;
   notify: (msg: string) => void;
@@ -98,6 +98,7 @@ export default function EditorArea(props: Props) {
               onNotify={notify}
               wrap={settings.wrap}
               lineNumbers={settings.lineNumbers}
+              memorySaver={settings.memorySaver}
               onWikiClick={(name) => void openWiki(name)}
               getKnownNotes={() => knownNotes}
             />
@@ -118,6 +119,7 @@ export default function EditorArea(props: Props) {
               }}
               onToggleTask={(idx) => toggleTask(activeTab.path, idx)}
               dark={dark}
+              memorySaver={settings.memorySaver}
             />
             {backlinks.length > 0 && (
               <div className="backlinks">
@@ -180,6 +182,7 @@ export default function EditorArea(props: Props) {
               content={rightTab.content}
               dark={dark}
               live
+              memorySaver={settings.memorySaver}
               vault={vault}
               onNotify={notify}
               getNoteNames={() => mdFiles.map(([n]) => n)}

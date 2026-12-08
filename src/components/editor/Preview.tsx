@@ -19,6 +19,8 @@ interface Props {
   onToggleTask: (index: number) => void;
   /** Whether the UI is in dark mode; drives the Mermaid diagram theme. */
   dark?: boolean;
+  /** From settings: embeds load only on click. */
+  memorySaver?: boolean;
 }
 
 const CALLOUT_ICON: Record<string, string> = {
@@ -291,6 +293,7 @@ function embedKey(box: HTMLElement, index: number): string {
 
 export default function Preview({
   content, vault, knownNotes, resolveNote, onWikiClick, onTagClick, onToggleTask, dark = true,
+  memorySaver = false,
 }: Props) {
   // Unguessable marker for placeholders this component emitted, so markup that
   // merely looks like an embed cannot get an iframe built for it.
@@ -432,13 +435,15 @@ export default function Preview({
       const name = decodeURIComponent(el.getAttribute("data-wiki") || "").toLowerCase();
       if (!knownNotes.has(name)) el.classList.add("missing");
     });
-    // Embeds are loaded on click only; restore those the user already loaded.
+    // With memory saver on, embeds load on click only: restore those the user
+    // already loaded. Off, every embed loads. Turning it on later leaves
+    // frames already loaded in place.
     hostRef.current
       ?.querySelectorAll<HTMLElement>("[data-embed-src], [data-embed-html]")
       .forEach((el, i) => {
-        if (loadedEmbeds.current.has(embedKey(el, i))) fillEmbed(el, nonce);
+        if (!memorySaver || loadedEmbeds.current.has(embedKey(el, i))) fillEmbed(el, nonce);
       });
-  }, [html, knownNotes, nonce, dark]);
+  }, [html, knownNotes, nonce, dark, memorySaver]);
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const el = e.target as HTMLElement;

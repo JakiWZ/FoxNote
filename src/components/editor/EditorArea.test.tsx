@@ -19,7 +19,7 @@ const props: Omit<ComponentProps<typeof EditorArea>, "activeTab"> = {
   saveTab: async () => {},
   vault: "/v",
   dark: true,
-  settings: { wrap: true, lineNumbers: false },
+  settings: { wrap: true, lineNumbers: false, memorySaver: true },
   mdFiles: [],
   updateContent: noop,
   notify: noop,

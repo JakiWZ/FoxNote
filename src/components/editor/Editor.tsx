@@ -28,6 +28,8 @@ interface Props {
   wrap?: boolean;
   /** From settings: show the line-number gutter. */
   lineNumbers?: boolean;
+  /** From settings: embeds in live mode load only on click. */
+  memorySaver?: boolean;
   /**
    * Follow a `[[wikilink]]` the user ⌘/Ctrl+clicked. If absent, wikilinks are
    * styled but not navigable.
@@ -128,6 +130,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
     onNotify,
     wrap = true,
     lineNumbers: showLineNumbers = false,
+    memorySaver = false,
     onWikiClick,
     getKnownNotes,
   },
@@ -267,7 +270,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       }),
       ...(dark ? [oneDark] : []),
       ...(live
-        ? livePreview((p) => convertFileSrc(`${vaultRef.current ?? ""}/${p}`))
+        ? livePreview((p) => convertFileSrc(`${vaultRef.current ?? ""}/${p}`), memorySaver)
         : []),
     ];
 
@@ -282,9 +285,9 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       view.destroy();
       viewRef.current = null;
     };
-    // Rebuild only when switching files, theme, or live-preview mode.
+    // Rebuild only when switching files, theme, live-preview mode, or memory saver.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, dark, live, wrap, showLineNumbers]);
+  }, [path, dark, live, wrap, showLineNumbers, memorySaver]);
 
   // If the file content changes externally (e.g. reloaded), sync it in.
   useEffect(() => {
