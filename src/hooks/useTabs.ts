@@ -109,7 +109,7 @@ export function useTabs(
       // Deduplicate by memoising the in-flight promise per path.
       const inflight = openInflight.current.get(path);
       if (inflight) return inflight;
-      const existing = tabs.find((t) => t.path === path);
+      const existing = tabsRef.current.find((t) => t.path === path);
       if (existing) {
         setActivePath(path);
         return { kind: "note" as const };
@@ -179,7 +179,7 @@ export function useTabs(
         openInflight.current.delete(path);
       }
     },
-    [tabs, pushHistory, opts]
+    [pushHistory, opts]
   );
 
   const closeTab = useCallback((path: string) => {

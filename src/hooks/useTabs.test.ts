@@ -102,7 +102,7 @@ describe("testo scritto mentre un salvataggio è in corso", () => {
     expect(result.current.tabs[0].dirty).toBe(false);
   });
 
-  it.fails("un openFile tenuto da prima (es. dal grafo) non riapre dal disco una nota già aperta", async () => {
+  it("un openFile tenuto da prima (es. dal grafo) non riapre dal disco una nota già aperta", async () => {
     const onDraftFound = vi.fn(async () => true);
     const hook = renderHook(() => useTabs("/v", { ...opts, onDraftFound }));
     const openedEarly = hook.result.current.openFile;
