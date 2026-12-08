@@ -63,6 +63,7 @@ foxnote-crypto = { path = "crypto" }
 # la chiave in memoria.
 zeroize = { version = "1", features = ["zeroize_derive"] }
 encoding_rs = "0.8"
+percent-encoding = "2"
 
 [dev-dependencies]
 proptest = "1.11.0"

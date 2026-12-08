@@ -272,7 +272,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       }),
       ...(dark ? [oneDark] : []),
       ...(live
-        ? livePreview((p) => convertFileSrc(`${vaultRef.current ?? ""}/${p}`), memorySaver)
+        ? livePreview((p) => convertFileSrc(`${vaultRef.current ?? ""}/${p}`, "vault"), memorySaver)
         : []),
     ];
 

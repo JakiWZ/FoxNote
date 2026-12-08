@@ -27,6 +27,24 @@ pub fn run() {
         .manage(WatcherState::default())
         // La master key del vault vive qui, solo in memoria, per la sessione.
         .manage(CryptoState::default())
+        // Vault images, checked against the open vault on every request.
+        .register_asynchronous_uri_scheme_protocol("vault", |_ctx, request, responder| {
+            let path = request.uri().path().to_string();
+            tauri::async_runtime::spawn_blocking(move || {
+                let response = match vault::current_asset_vault()
+                    .ok_or(403)
+                    .and_then(|root| vault::scan::vault_image(&root, &path))
+                {
+                    Ok((mime, body)) => tauri::http::Response::builder()
+                        .header(tauri::http::header::CONTENT_TYPE, mime)
+                        .body(body),
+                    Err(status) => tauri::http::Response::builder()
+                        .status(status)
+                        .body(Vec::new()),
+                };
+                responder.respond(response.expect("static status and header"));
+            });
+        })
         .setup(|app| {
             unfurl::prune_cache(app.handle());
             Ok(())

@@ -1479,6 +1479,7 @@ dependencies = [
  "encoding_rs",
  "foxnote-crypto",
  "notify",
+ "percent-encoding",
  "portable-pty",
  "proptest",
  "regex",

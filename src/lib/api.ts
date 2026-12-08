@@ -16,7 +16,7 @@ export interface SearchHit {
 }
 
 export const dirExists = (path: string) => invoke<boolean>("dir_exists", { path });
-/** Widen the asset protocol to exactly this vault, so images and PDFs load. */
+/** Make this the vault whose images vault:// serves and whose PDFs can be shown. */
 export const allowVaultAssets = (root: string) =>
   invoke<void>("allow_vault_assets", { root });
 

@@ -18,7 +18,7 @@ vi.mock("../../lib/api", () => api);
 const asset = vi.hoisted(() => ({ base: "asset://localhost/" }));
 vi.mock("@tauri-apps/api/core", async (orig) => ({
   ...(await orig<typeof import("@tauri-apps/api/core")>()),
-  convertFileSrc: (p: string) => `${asset.base}${encodeURIComponent(p)}`,
+  convertFileSrc: (p: string, protocol = "asset") => `${asset.base.replace("asset", protocol)}${encodeURIComponent(p)}`,
 }));
 const opener = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
 vi.mock("@tauri-apps/plugin-opener", () => opener);
@@ -129,11 +129,11 @@ describe("Preview — embed legittimi", () => {
 });
 
 describe("Preview — immagini del vault", () => {
-  it("keeps the asset:// address of a vault image (macOS serves vault files there)", async () => {
+  it("keeps the vault:// address of a vault image (macOS serves vault images there)", async () => {
     const { container } = show("![[foto.png]]");
     await waitFor(() => expect(container.querySelector("img.embed-img")).toBeTruthy());
     expect(container.querySelector("img.embed-img")?.getAttribute("src")).toBe(
-      `asset://localhost/${encodeURIComponent("/v/foto.png")}`
+      `vault://localhost/${encodeURIComponent("/v/foto.png")}`
     );
   });
 

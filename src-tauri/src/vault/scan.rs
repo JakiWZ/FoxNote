@@ -14,10 +14,8 @@ use crate::crypto::{self, CryptoState, KeySet};
 
 use super::{index, read_note, FileNode};
 
-/// The vault folder currently allowed on the asset protocol. Tracked so the
-/// previous vault's directory can be revoked when switching: without this, the
-/// scope would accumulate and a note in vault B could resolve
-/// `http://asset.localhost/<path inside vault A>` URLs (bug fix).
+/// The open vault: `vault://` serves images from here only, so a note in
+/// vault B cannot load files of vault A.
 static CURRENT_ASSET_VAULT: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// The open vault, as the Rust side knows it: never a root sent by the webview.
@@ -86,41 +84,72 @@ fn build_tree(dir: &Path, notes: &mut Vec<(String, String)>, linked: bool) -> Ve
     nodes
 }
 
-/// Grant the asset protocol access to exactly this vault folder.
+/// Make `root` the vault whose images `vault://` serves (see `vault_image`).
 ///
-/// The scope starts empty and is widened only to the folder the user picked,
-/// never to $HOME or a broad glob: serving arbitrary local paths over a custom
-/// protocol is what allowed Obsidian's `app://local/<path>` file-exfiltration
-/// bug (fixed in 1.2.8), and the same shape would apply here.
-///
-/// When switching vaults the previously allowed directory is revoked, so the
-/// scope never accumulates across vaults (bug fix: a note in vault B used to
-/// be able to resolve asset URLs pointing inside vault A).
+/// Nothing goes on the asset protocol's scope: Tauri cannot revoke a forbid,
+/// so forbidding the previous vault there broke its images for good when the
+/// user came back to it. The check now happens on every request instead.
 #[tauri::command]
 pub fn allow_vault_assets(app: tauri::AppHandle, root: String) -> Result<(), String> {
-    use tauri::Manager;
     let dir = PathBuf::from(&root);
     if !dir.is_dir() {
         return Err(format!("Non è una cartella: {root}"));
     }
-    // Canonicalize so a vault reached through a symlink compares equal to the
-    // same vault reached by its real path: otherwise the previous vault's
-    // scope is never revoked below, reopening the cross-vault asset leak this
-    // function exists to close.
+    // Canonical, so a vault reached through a symlink compares equal to its real path.
     let dir = dir.canonicalize().unwrap_or(dir);
-    let scope = app.asset_protocol_scope();
-    if let Ok(mut prev) = CURRENT_ASSET_VAULT.lock() {
-        if let Some(old) = prev.take() {
-            if old != dir {
-                // forbid_directory takes precedence over a prior allow, so the
-                // previous vault's files are no longer reachable as assets.
-                let _ = scope.forbid_directory(&old, true);
-                crate::unfurl::forget_vault_pdfs(&app);
-            }
+    if let Ok(mut current) = CURRENT_ASSET_VAULT.lock() {
+        if current.as_ref().is_some_and(|old| *old != dir) {
+            crate::unfurl::forget_vault_pdfs(&app);
         }
-        *prev = Some(dir.clone());
+        *current = Some(dir);
     }
-    scope.allow_directory(&dir, true).map_err(|e| e.to_string())
+    Ok(())
+}
+
+/// Largest image `vault://` reads into memory.
+const IMAGE_CAP: u64 = 50 * 1024 * 1024;
+
+/// The image a `vault://localhost/<percent-encoded absolute path>` request asks for,
+/// if it lies inside `root` (symlinks followed): its MIME type and bytes, or an
+/// HTTP status. Only images: a vault file served as HTML could run scripts.
+pub(crate) fn vault_image(root: &Path, url_path: &str) -> Result<(&'static str, Vec<u8>), u16> {
+    let path = percent_encoding::percent_decode_str(url_path.strip_prefix('/').unwrap_or(url_path))
+        .decode_utf8()
+        .map_err(|_| 403u16)?;
+    let path = Path::new(path.as_ref());
+    if !path.is_absolute() {
+        return Err(403);
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        // Inside <img> an SVG cannot run scripts.
+        "svg" => "image/svg+xml",
+        _ => return Err(403),
+    };
+    let root = root.canonicalize().map_err(|_| 403u16)?;
+    let file = match path.canonicalize() {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(404),
+        Err(_) => return Err(403),
+    };
+    if !file.starts_with(&root) {
+        return Err(403);
+    }
+    // Before opening: a FIFO named x.png would block the read forever.
+    match fs::metadata(&file) {
+        Ok(m) if m.is_file() && m.len() <= IMAGE_CAP => {}
+        _ => return Err(403),
+    }
+    fs::read(&file).map(|body| (mime, body)).map_err(|_| 404u16)
 }
 
 /// True when the path is an existing directory. Used by the startup picker so a

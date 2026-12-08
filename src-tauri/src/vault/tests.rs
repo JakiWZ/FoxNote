@@ -2623,3 +2623,65 @@ fn code_notes_are_dev_tagged_or_hold_a_code_block() {
         ]
     );
 }
+
+#[test]
+fn vault_image_serves_only_images_inside_the_vault() {
+    let root = tempdir("vault_image");
+    fs::write(root.join("foto.png"), b"png bytes").unwrap();
+    fs::create_dir_all(root.join("sub dir")).unwrap();
+    fs::write(root.join("sub dir/è.JPG"), b"jpg").unwrap();
+    fs::write(root.join("nota.md"), b"# secret").unwrap();
+    let url = |p: &Path| {
+        format!(
+            "/{}",
+            percent_encoding::utf8_percent_encode(
+                &p.to_string_lossy(),
+                percent_encoding::NON_ALPHANUMERIC
+            )
+        )
+    };
+
+    assert_eq!(
+        vault_image(&root, &url(&root.join("foto.png"))),
+        Ok(("image/png", b"png bytes".to_vec()))
+    );
+    assert_eq!(
+        vault_image(&root, &url(&root.join("sub dir/è.JPG"))),
+        Ok(("image/jpeg", b"jpg".to_vec()))
+    );
+    // Not an image, missing, a folder, outside, or escaping with `..`.
+    assert_eq!(vault_image(&root, &url(&root.join("nota.md"))), Err(403));
+    assert_eq!(vault_image(&root, &url(&root.join("manca.png"))), Err(404));
+    let outside = tempdir("vault_image_outside");
+    fs::write(outside.join("x.png"), b"other vault").unwrap();
+    assert_eq!(vault_image(&root, &url(&outside.join("x.png"))), Err(403));
+    assert_eq!(
+        vault_image(
+            &root,
+            &url(&root
+                .join("../")
+                .join(outside.file_name().unwrap())
+                .join("x.png"))
+        ),
+        Err(403)
+    );
+    assert_eq!(vault_image(&root, "/relative.png"), Err(403));
+    assert_eq!(vault_image(&root, ""), Err(403));
+}
+
+#[cfg(unix)]
+#[test]
+fn vault_image_refuses_a_symlink_out_of_the_vault() {
+    let root = tempdir("vault_image_link");
+    let outside = tempdir("vault_image_link_out");
+    fs::write(outside.join("x.png"), b"other vault").unwrap();
+    std::os::unix::fs::symlink(outside.join("x.png"), root.join("link.png")).unwrap();
+    let url = format!(
+        "/{}",
+        percent_encoding::utf8_percent_encode(
+            &root.join("link.png").to_string_lossy(),
+            percent_encoding::NON_ALPHANUMERIC
+        )
+    );
+    assert_eq!(vault_image(&root, &url), Err(403));
+}
