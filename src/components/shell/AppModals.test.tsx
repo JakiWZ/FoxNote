@@ -133,6 +133,24 @@ describe("AppModals — caricamento fallito", () => {
     }
   });
 
+  it("the load-error toast still closes on time when the parent re-renders with a new onClose", async () => {
+    const Modals = await withImport("./SettingsModal", fail);
+    const first = vi.fn();
+    const second = vi.fn();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { rerender } = render(<Modals {...base} showSettings onSettingsClose={first} />);
+      await screen.findByText("Impossibile caricare il pannello.");
+      act(() => void vi.advanceTimersByTime(3000));
+      // App passes a fresh arrow on every render (typing, autosave).
+      rerender(<Modals {...base} showSettings onSettingsClose={second} />);
+      act(() => void vi.advanceTimersByTime(1700));
+      expect(second).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("retries the import when the overlay is opened again", async () => {
     let calls = 0;
     const Modals = await withImport("./SettingsModal", () =>

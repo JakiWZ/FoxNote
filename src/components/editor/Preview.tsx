@@ -169,7 +169,6 @@ function escapeAttr(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
-/** Render ```embed blocks. Runs before marked, so the fence never reaches it. */
 /** What an unloaded embed box shows: provider, shortened URL and the load button. */
 function embedPlaceholder(provider: string, url: string): string {
   const short = url.length > 60 ? url.slice(0, 57) + "…" : url;
@@ -180,6 +179,7 @@ function embedPlaceholder(provider: string, url: string): string {
   )}</div><button class="embed-load">Carica ${escapeAttr(provider)}</button></div>`;
 }
 
+/** Render ```embed blocks. Runs before marked, so the fence never reaches it. */
 function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
   return src.replace(/^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm, (_m, body) => {
     const lines = String(body)

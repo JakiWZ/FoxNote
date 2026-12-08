@@ -37,10 +37,13 @@ const LOAD_FAILED = "Impossibile caricare il pannello.";
 
 // Like the global toast, it goes away by itself, so the hotkey can reopen the panel.
 function LoadFailedToast({ onClose }: { onClose: () => void }) {
+  // App passes a new onClose on every render; the timer must not restart with it.
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
-    const t = window.setTimeout(onClose, 4500);
+    const t = window.setTimeout(() => close.current(), 4500);
     return () => clearTimeout(t);
-  }, [onClose]);
+  }, []);
   return <ToastBox msg={LOAD_FAILED} onClose={onClose} />;
 }
 

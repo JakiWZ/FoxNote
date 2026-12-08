@@ -106,6 +106,7 @@ export default function EditorArea(props: Props) {
         {(mode === "preview" || mode === "split") && (
           <div className="editor-pane" style={{ borderLeft: mode === "split" ? "1px solid var(--border)" : undefined }}>
             <Preview
+              key={activeTab.path}
               content={activeTab.content}
               vault={vault}
               knownNotes={knownNotes}
