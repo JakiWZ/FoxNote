@@ -3,6 +3,8 @@ mod fuzz;
 mod git;
 mod repos;
 mod terminal;
+#[cfg(test)]
+mod test_dir;
 mod unfurl;
 mod vault;
 mod watcher;

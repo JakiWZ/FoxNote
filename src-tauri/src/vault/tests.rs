@@ -5,13 +5,11 @@
 //! e averli inline nascondeva il codice di produzione.
 use super::*;
 use crate::crypto::KEY_LEN;
+use crate::test_dir::TestDir;
 use std::fs;
 
-fn tempdir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("foxnote_test_{name}_{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+fn tempdir(name: &str) -> TestDir {
+    TestDir::new(&format!("foxnote_test_{name}"))
 }
 
 #[test]
@@ -1097,7 +1095,7 @@ fn frontmatter_parse_reads_typed_values() {
     assert!(frontmatter::parse("---\n: : non yaml [\n---\n").is_empty());
 }
 
-fn task_vault(name: &str) -> (PathBuf, String) {
+fn task_vault(name: &str) -> (TestDir, String) {
     let dir = tempdir(name);
     fs::create_dir_all(dir.join("Tasks")).unwrap();
     fs::create_dir_all(dir.join("Altro")).unwrap();
@@ -1365,7 +1363,7 @@ fn list_bases_skips_hidden_folders() {
 
 // ---- Viste, opzioni con colore, status e board ----
 
-fn board_vault(name: &str) -> (PathBuf, String, String) {
+fn board_vault(name: &str) -> (TestDir, String, String) {
     let dir = tempdir(name);
     fs::create_dir_all(dir.join("Tasks")).unwrap();
     for (i, (stato, prio)) in [

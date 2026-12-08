@@ -117,9 +117,7 @@ mod tests {
 
     #[test]
     fn own_saves_are_ignored_and_external_edits_are_not() {
-        let dir = std::env::temp_dir().join(format!("foxnote_test_own_{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_dir::TestDir::new("foxnote_test_own");
         let note = dir.join("Nota 🦊.md");
         let keys = crate::crypto::KeySet::new();
         crate::vault::write_file_keyed(note.to_str().unwrap(), "mine", &keys).unwrap();
