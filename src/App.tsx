@@ -10,7 +10,6 @@ import {
   writeFile as apiWriteFile,
 } from "./lib/api";
 import type { EditorHandle } from "./components/editor/Editor";
-import type { CanvasData } from "./components/views/Canvas";
 import Welcome from "./components/shell/Welcome";
 import AppModals from "./components/shell/AppModals";
 import MainShell from "./components/shell/MainShell";
@@ -37,6 +36,7 @@ import { useBacklinks } from "./hooks/useBacklinks";
 import { useUnlinked } from "./hooks/useUnlinked";
 import { useStarred } from "./hooks/useStarred";
 import { useRecent } from "./hooks/useRecent";
+import { useCanvas } from "./hooks/useCanvas";
 import { useWorkspaces } from "./hooks/useWorkspaces";
 import { useOutline } from "./hooks/useOutline";
 import { useFileOps } from "./hooks/useFileOps";
@@ -108,9 +108,6 @@ export default function App() {
   // ---- Tags panel ----
   const [tags, setTags] = useState<[string, number][]>([]);
 
-  // ---- Canvas view ----
-  const [canvasPath, setCanvasPath] = useState<string | null>(null);
-  const [canvasData, setCanvasData] = useState<CanvasData>({ nodes: [], edges: [] });
 
   // ---- Template picker ----
   const [templatePicker, setTemplatePicker] = useState(false);
@@ -247,6 +244,7 @@ export default function App() {
     (path: string) => apiCreateFolder(inVault(), path),
     [inVault]
   );
+  const { canvasPath, canvasData, openCanvas } = useCanvas(readFile, setCenter);
 
   const { knownNotes, resolveNotePath } = useNoteIndex(mdFiles);
 
@@ -353,43 +351,15 @@ export default function App() {
   }, []);
 
   // ---- Open a note (md or canvas) by path ----
-  // In-flight canvas opens keyed by path, to deduplicate concurrent opens
-  // (bug fix: two rapid opens of different canvases used to race their
-  // readFile/setCanvasData/setCenter calls, leaving path-A paired with
-  // data-B). The same problem for markdown tabs is handled inside useTabs.
-  const canvasInflight = useRef<Map<string, Promise<void>>>(new Map());
   const openFile = useCallback(
     async (path: string, fromHistory = false) => {
-      if (path.endsWith(".canvas")) {
-        const existing = canvasInflight.current.get(path);
-        if (existing) return existing;
-        const promise = (async () => {
-          const raw = await readFile(path).catch(() => "");
-          let data: CanvasData = { nodes: [], edges: [] };
-          try {
-            const p = JSON.parse(raw);
-            data = { nodes: p.nodes ?? [], edges: p.edges ?? [] };
-          } catch {
-            /* new / empty canvas */
-          }
-          setCanvasPath(path);
-          setCanvasData(data);
-          setCenter("canvas");
-        })();
-        canvasInflight.current.set(path, promise);
-        try {
-          await promise;
-        } finally {
-          canvasInflight.current.delete(path);
-        }
-        return;
-      }
+      if (path.endsWith(".canvas")) return openCanvas(path);
       setCenter("editor");
       rememberRecent(path);
       const res = await openTab(path, fromHistory);
       if (res.kind === "needs-unlock") setNeedsUnlock(true);
     },
-    [openTab, rememberRecent, setNeedsUnlock, readFile]
+    [openTab, rememberRecent, setNeedsUnlock, openCanvas]
   );
 
   const navBackClick = () => {
@@ -448,9 +418,6 @@ export default function App() {
     tabs,
     setTabs,
     setActivePath,
-    setCenter,
-    setCanvasPath,
-    setCanvasData,
     setMode,
     refreshTree,
     notify,
