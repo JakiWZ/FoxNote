@@ -169,10 +169,33 @@ fn checked_url(url: &str) -> Result<Url, FetchError> {
     }
 }
 
+/// Where a redirect from `current` to `location` leads; https never downgrades to http.
+fn next_hop(current: &Url, location: &str) -> Result<Url, FetchError> {
+    let next = checked_url(
+        current
+            .join(location)
+            .map_err(|_| FetchError::BadUrl)?
+            .as_str(),
+    )?;
+    if current.scheme() == "https" && next.scheme() == "http" {
+        return Err(FetchError::BadUrl);
+    }
+    Ok(next)
+}
+
 /// GET a public http(s) URL: returns the final URL, the content type and at most `cap`
 /// bytes of the body (a longer body is cut at `cap`).
 pub(crate) fn safe_get(url: &str, cap: usize) -> Result<(String, String, Vec<u8>), FetchError> {
-    safe_get_accepting(url, cap, None)
+    safe_get_until(url, cap, Instant::now() + TIMEOUT)
+}
+
+/// `safe_get` within a caller's `deadline`, so one budget can cover several requests.
+fn safe_get_until(
+    url: &str,
+    cap: usize,
+    deadline: Instant,
+) -> Result<(String, String, Vec<u8>), FetchError> {
+    safe_get_accepting(url, cap, None, deadline)
 }
 
 /// `safe_get` with an `Accept` header (JSON APIs).
@@ -180,9 +203,9 @@ fn safe_get_accepting(
     url: &str,
     cap: usize,
     accept: Option<&str>,
+    // One budget for the whole call, redirects and body included.
+    deadline: Instant,
 ) -> Result<(String, String, Vec<u8>), FetchError> {
-    // One 8 s budget for the whole call, redirects and body included.
-    let deadline = Instant::now() + TIMEOUT;
     let agent = agent();
     let mut current = checked_url(url)?;
     for _ in 0..=MAX_REDIRECTS {
@@ -202,8 +225,7 @@ fn safe_get_accepting(
                 .get("location")
                 .and_then(|v| v.to_str().ok())
                 .ok_or(FetchError::Status(status.as_u16()))?;
-            let next = current.join(location).map_err(|_| FetchError::BadUrl)?;
-            current = checked_url(next.as_str())?;
+            current = next_hop(&current, location)?;
             continue;
         }
         if !status.is_success() {
@@ -432,8 +454,8 @@ fn parse_card(html: &str, base: &str) -> Card {
 }
 
 /// The image as a `data:` URL, or `None` if it is not a small png/jpeg/gif/webp.
-fn image_data_url(url: &str) -> Option<String> {
-    let (_, content_type, bytes) = safe_get(url, IMAGE_CAP)
+fn image_data_url(url: &str, deadline: Instant) -> Option<String> {
+    let (_, content_type, bytes) = safe_get_until(url, IMAGE_CAP, deadline)
         .map_err(|e| eprintln!("embed image failed for {}: {e}", loggable(url)))
         .ok()?;
     data_url(&content_type, &bytes)
@@ -455,8 +477,18 @@ fn data_url(content_type: &str, bytes: &[u8]) -> Option<String> {
     Some(format!("data:{mime};base64,{data}"))
 }
 
+/// True for an HTML page, or a response without a type; other bodies are not parsed.
+fn is_page(content_type: &str) -> bool {
+    let mime = content_type.split(';').next().unwrap_or("").trim();
+    mime.is_empty()
+        || mime.eq_ignore_ascii_case("text/html")
+        || mime.eq_ignore_ascii_case("application/xhtml+xml")
+}
+
 fn fetch_card(url: &str) -> Result<Card, FetchError> {
-    let (final_url, content_type, body) = safe_get(url, HTML_CAP)?;
+    // Page and image share one 8 s budget.
+    let deadline = Instant::now() + TIMEOUT;
+    let (final_url, content_type, body) = safe_get_until(url, HTML_CAP, deadline)?;
     // A direct image link (a video thumbnail) is its own card image.
     if let Some(image) = data_url(&content_type, &body) {
         return Ok(Card {
@@ -464,8 +496,14 @@ fn fetch_card(url: &str) -> Result<Card, FetchError> {
             ..parse_card("", &final_url)
         });
     }
-    let mut card = parse_card(&String::from_utf8_lossy(&body), &final_url);
-    card.image = card.image.and_then(|img| image_data_url(&img));
+    // A file that is not a page (zip, video…) gets the plain card: title = host.
+    let html = if is_page(&content_type) {
+        String::from_utf8_lossy(&body)
+    } else {
+        "".into()
+    };
+    let mut card = parse_card(&html, &final_url);
+    card.image = card.image.and_then(|img| image_data_url(&img, deadline));
     Ok(card)
 }
 
@@ -549,6 +587,7 @@ fn fetch_gist(id: &str) -> Result<Vec<GistFile>, FetchError> {
         &format!("https://api.github.com/gists/{id}"),
         HTML_CAP,
         Some("application/vnd.github+json"),
+        Instant::now() + TIMEOUT,
     )?;
     // Cut at the cap means the JSON is incomplete.
     if body.len() >= HTML_CAP {
@@ -662,7 +701,12 @@ fn fetch_post(url: &str) -> Result<Post, FetchError> {
         .append_pair("url", url)
         .append_pair("omit_script", "1")
         .append_pair("dnt", "true");
-    let (_, _, body) = safe_get_accepting(api.as_str(), HTML_CAP, Some("application/json"))?;
+    let (_, _, body) = safe_get_accepting(
+        api.as_str(),
+        HTML_CAP,
+        Some("application/json"),
+        Instant::now() + TIMEOUT,
+    )?;
     // Cut at the cap means the JSON is incomplete.
     if body.len() >= HTML_CAP {
         return Err(FetchError::Net("post response too large".into()));
@@ -845,6 +889,51 @@ pub async fn vault_pdf(app: AppHandle, path: String) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn redirects_may_not_downgrade_https_to_http() {
+        let https = Url::parse("https://a.example/x").unwrap();
+        assert!(matches!(
+            next_hop(&https, "http://a.example/y"),
+            Err(FetchError::BadUrl)
+        ));
+        assert_eq!(
+            next_hop(&https, "/y").unwrap().as_str(),
+            "https://a.example/y"
+        );
+        let http = Url::parse("http://a.example/x").unwrap();
+        assert_eq!(
+            next_hop(&http, "https://b.example/").unwrap().as_str(),
+            "https://b.example/"
+        );
+        assert_eq!(
+            next_hop(&http, "http://b.example/").unwrap().as_str(),
+            "http://b.example/"
+        );
+        assert!(matches!(
+            next_hop(&https, "file:///etc/passwd"),
+            Err(FetchError::BadUrl)
+        ));
+    }
+
+    #[test]
+    fn only_html_pages_are_parsed() {
+        assert!(is_page("text/html; charset=utf-8"));
+        assert!(is_page("application/xhtml+xml"));
+        assert!(is_page("TEXT/HTML"));
+        // Some servers send no type at all: still worth a look.
+        assert!(is_page(""));
+        assert!(!is_page("application/zip"));
+        assert!(!is_page("application/octet-stream"));
+        assert!(!is_page("video/mp4"));
+    }
+
+    #[test]
+    fn the_card_image_shares_the_page_deadline() {
+        // A spent deadline stops the image before any connection.
+        let spent = Instant::now();
+        assert_eq!(image_data_url("https://example.com/a.png", spent), None);
+    }
 
     #[test]
     fn vault_pdf_copies_are_removed_and_other_kinds_kept() {
