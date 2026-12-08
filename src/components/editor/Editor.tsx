@@ -10,6 +10,7 @@ import { oneDark } from "@codemirror/theme-one-dark";
 import { livePreview } from "./livePreview";
 import { wikilinkField } from "./wikilinkDecorations";
 import { wikilinkComplete } from "./wikilinkComplete";
+import { pasteAs } from "./pasteAs";
 import { slashComplete, slashAddToOptions } from "./slashComplete";
 import { savePastedImage } from "../../lib/api";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -213,6 +214,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       // Inline `[[wikilink]]` styling + a data-wiki attribute the click handler
       // below reads to navigate on ⌘/Ctrl+click. Active in every mode.
       wikilinkField(() => getKnownNotesRef.current?.() ?? new Set<string>()),
+      pasteAs(),
       EditorView.domEventHandlers({
         // Obsidian live-preview behaviour:
         //  - Click on a wikilink that is on the SAME line as the editor cursor:

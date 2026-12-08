@@ -386,6 +386,12 @@ export function resolveEmbed(
   const value = raw.trim();
   if (!value) return null;
 
+  // `card:<url>` forces the link card, whatever the URL would resolve to.
+  if (/^card:https?:/i.test(value)) {
+    const inner = resolveEmbed(value.slice(5));
+    return inner && { ...inner, kind: "link-card", src: inner.kind === "link-card" ? inner.src : "" };
+  }
+
   // Local PDF inside the vault: no scheme, ends in .pdf
   if (!/^[a-z][\w+.-]*:/i.test(value)) {
     if (/\.pdf$/i.test(value)) {

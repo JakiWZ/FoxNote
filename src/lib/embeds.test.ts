@@ -215,3 +215,19 @@ describe("resolveEmbed — YouTube video card", () => {
     expect(r?.src).toBe("");
   });
 });
+
+describe("card: prefix", () => {
+  it("forces a link card for a frameable URL, keeping href without the prefix", () => {
+    const r = resolveEmbed("card:https://www.figma.com/design/abc/Name");
+    expect(r?.kind).toBe("link-card");
+    expect(r?.href).toBe("https://www.figma.com/design/abc/Name");
+  });
+  it("forces a card for a YouTube link too", () => {
+    expect(resolveEmbed("card:https://youtu.be/dQw4w9WgXcQ")?.kind).toBe("link-card");
+  });
+  it("rejects non-http text after the prefix", () => {
+    expect(resolveEmbed("card:javascript:alert(1)")).toBeNull();
+    expect(resolveEmbed("card:notes.pdf")).toBeNull();
+    expect(resolveEmbed("card:")).toBeNull();
+  });
+});
