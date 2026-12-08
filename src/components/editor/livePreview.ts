@@ -74,7 +74,10 @@ const hideMarksPlugin = ViewPlugin.fromClass(
 class EmbedWidget extends WidgetType {
   constructor(
     readonly url: string,
-    readonly toLocalSrc: (p: string) => string
+    readonly toLocalSrc: (p: string) => string,
+    // URLs the user already loaded in this editor: they come back loaded when
+    // the widget is rebuilt (cursor in and out of the block).
+    readonly loaded: Set<string>
   ) {
     super();
   }
@@ -109,13 +112,36 @@ class EmbedWidget extends WidgetType {
       return wrap;
     }
     wrap.className = `embed-box embed-${r.aspect}`;
-    const frame = document.createElement("iframe");
-    frame.src = r.src;
-    frame.loading = "lazy";
-    frame.setAttribute("allow", "fullscreen; clipboard-write");
-    wrap.appendChild(frame);
+    const load = () => {
+      this.loaded.add(this.url);
+      const frame = document.createElement("iframe");
+      frame.src = r.src;
+      frame.loading = "lazy";
+      frame.setAttribute("allow", "fullscreen; clipboard-write");
+      wrap.replaceChildren(frame);
+    };
+    // Nothing is fetched until the user asks, to keep memory down.
+    if (this.loaded.has(this.url)) load();
+    else wrap.appendChild(embedPlaceholder(r.provider, this.url, load));
     return wrap;
   }
+}
+
+function embedPlaceholder(provider: string, url: string, onLoad: () => void) {
+  const box = document.createElement("div");
+  box.className = "embed-placeholder";
+  const title = document.createElement("div");
+  title.className = "embed-card-title";
+  title.textContent = provider;
+  const host = document.createElement("div");
+  host.className = "embed-card-host";
+  host.textContent = url.length > 60 ? url.slice(0, 57) + "…" : url;
+  const btn = document.createElement("button");
+  btn.className = "embed-load";
+  btn.textContent = `Carica ${provider}`;
+  btn.addEventListener("click", onLoad, { once: true });
+  box.append(title, host, btn);
+  return box;
 }
 
 /** Match a whole ```embed fence and capture its first non-empty line. */
@@ -123,7 +149,8 @@ const EMBED_FENCE = /^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm;
 
 function buildEmbedDecos(
   state: EditorState,
-  toLocalSrc: (p: string) => string
+  toLocalSrc: (p: string) => string,
+  loaded: Set<string>
 ): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const text = state.doc.toString();
@@ -140,7 +167,7 @@ function buildEmbedDecos(
     builder.add(
       from,
       to,
-      Decoration.replace({ widget: new EmbedWidget(url, toLocalSrc), block: true })
+      Decoration.replace({ widget: new EmbedWidget(url, toLocalSrc, loaded), block: true })
     );
   }
   return builder.finish();
@@ -151,11 +178,12 @@ function buildEmbedDecos(
  * from a state field — providing them from a ViewPlugin throws at render time.
  */
 function embedField(toLocalSrc: (p: string) => string) {
+  const loaded = new Set<string>();
   const field = StateField.define<DecorationSet>({
-    create: (state) => buildEmbedDecos(state, toLocalSrc),
+    create: (state) => buildEmbedDecos(state, toLocalSrc, loaded),
     update: (deco, tr) =>
       tr.docChanged || tr.selection
-        ? buildEmbedDecos(tr.state, toLocalSrc)
+        ? buildEmbedDecos(tr.state, toLocalSrc, loaded)
         : deco.map(tr.changes),
   });
   return [field, EditorView.decorations.from(field)];

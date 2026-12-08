@@ -42,6 +42,19 @@ describe("livePreview con blocchi embed", () => {
     view!.destroy();
   });
 
+  it("shows a placeholder, loads one iframe on click, and keeps it when the cursor moves in and out", () => {
+    const { view, parent } = mount(NOTE);
+    expect(parent.querySelector("iframe")).toBeNull();
+    const btn = parent.querySelector<HTMLButtonElement>("button.embed-load");
+    expect(btn?.textContent).toBe("Carica GitHub Gist");
+    btn!.click();
+    expect(parent.querySelectorAll("iframe")).toHaveLength(1);
+    view.dispatch({ selection: { anchor: NOTE.indexOf("https://") } });
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(parent.querySelectorAll("iframe")).toHaveLength(1);
+    view.destroy();
+  });
+
   it("survives an edit inside the document", () => {
     const { view } = mount(NOTE);
     expect(() =>

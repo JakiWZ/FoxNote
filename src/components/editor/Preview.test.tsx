@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, waitFor } from "@testing-library/react";
+import { fireEvent, render, waitFor } from "@testing-library/react";
 import Preview from "./Preview";
 
 const loads = vi.hoisted(() => ({ mermaid: 0, katex: 0 }));
@@ -66,30 +66,77 @@ describe("Preview — iframe scritti a mano in una nota", () => {
   });
 });
 
+const YT = "```embed\nhttps://www.youtube.com/watch?v=abc123\n```";
+const loadBtn = (c: HTMLElement) => c.querySelector<HTMLButtonElement>("button.embed-load")!;
+
 describe("Preview — embed legittimi", () => {
-  it("builds the iframe for an allowlisted provider", async () => {
-    const { container } = show("```embed\nhttps://www.youtube.com/watch?v=abc123\n```");
-    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
-    const frame = container.querySelector("iframe")!;
-    expect(frame.getAttribute("src")).toBe("https://www.youtube.com/embed/abc123");
+  it("shows a placeholder with provider, URL and a button, and no iframe, before the click", async () => {
+    const { container } = show(YT);
+    await waitFor(() => expect(loadBtn(container)).toBeTruthy());
+    expect(loadBtn(container).textContent).toBe("Carica YouTube");
+    expect(container.textContent).toContain("youtube.com/watch?v=abc123");
+    expect(container.querySelector("iframe")).toBeNull();
+  });
+
+  it("builds exactly one iframe for an allowlisted provider on click", async () => {
+    const { container } = show(YT);
+    await waitFor(() => expect(loadBtn(container)).toBeTruthy());
+    fireEvent.click(loadBtn(container));
+    expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    expect(container.querySelector("iframe")!.getAttribute("src")).toBe(
+      "https://www.youtube.com/embed/abc123"
+    );
+    expect(container.querySelector("button.embed-load")).toBeNull();
   });
 
   it("sandboxes provider embeds", async () => {
-    const { container } = show("```embed\nhttps://www.youtube.com/watch?v=abc123\n```");
-    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
-    expect(container.querySelector("iframe")!.getAttribute("sandbox")).toContain(
-      "allow-scripts"
+    const { container } = show(YT);
+    await waitFor(() => expect(loadBtn(container)).toBeTruthy());
+    fireEvent.click(loadBtn(container));
+    const frame = container.querySelector("iframe")!;
+    expect(frame.getAttribute("sandbox")).toBe(
+      "allow-scripts allow-same-origin allow-popups allow-forms allow-presentation"
     );
+    expect(frame.getAttribute("allow")).toBe("fullscreen; clipboard-write");
   });
 
   it("keeps user HTML in an opaque origin, so it cannot reach the app", async () => {
     const { container } = show("```embed\nhtml\n<b>ciao</b>\n```");
-    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    await waitFor(() => expect(loadBtn(container)).toBeTruthy());
+    expect(container.querySelector("iframe")).toBeNull();
+    fireEvent.click(loadBtn(container));
     const sandbox = container.querySelector("iframe")!.getAttribute("sandbox") ?? "";
     expect(sandbox).toContain("allow-scripts");
     // Without allow-same-origin the frame cannot touch window.parent or the
     // Tauri bridge, which is what makes running the user's scripts acceptable.
     expect(sandbox).not.toContain("allow-same-origin");
+  });
+
+  it("keeps a loaded embed when the note is edited, and loads none that were not clicked", async () => {
+    const two = YT + "\n\n```embed\nhttps://gist.github.com/u/abc\n```";
+    const { container, rerender } = render(<Preview {...base} content={two} />);
+    await waitFor(() => expect(container.querySelectorAll("button.embed-load")).toHaveLength(2));
+    fireEvent.click(loadBtn(container));
+    expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    rerender(<Preview {...base} content={two + "\n\nuna riga in più"} />);
+    await waitFor(() => expect(container.textContent).toContain("una riga in più"));
+    expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    expect(container.querySelectorAll("button.embed-load")).toHaveLength(1);
+  });
+
+  it("clicking twice does not create a second iframe", async () => {
+    const { container } = show(YT);
+    await waitFor(() => expect(loadBtn(container)).toBeTruthy());
+    const btn = loadBtn(container);
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    expect(container.querySelectorAll("iframe")).toHaveLength(1);
+  });
+
+  it("still reports an invalid embed URL", async () => {
+    const { container } = show("```embed\nnon un url\n```");
+    await waitFor(() => expect(container.querySelector(".embed-invalid")).toBeTruthy());
+    expect(container.querySelector("iframe")).toBeNull();
   });
 
   it("does not load an unknown domain until confirmed", async () => {

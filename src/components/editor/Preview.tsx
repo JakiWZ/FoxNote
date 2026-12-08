@@ -170,6 +170,16 @@ function escapeAttr(s: string): string {
 }
 
 /** Render ```embed blocks. Runs before marked, so the fence never reaches it. */
+/** What an unloaded embed box shows: provider, shortened URL and the load button. */
+function embedPlaceholder(provider: string, url: string): string {
+  const short = url.length > 60 ? url.slice(0, 57) + "…" : url;
+  return `<div class="embed-placeholder"><div class="embed-card-title">${escapeAttr(
+    provider
+  )}</div><div class="embed-card-host">${escapeAttr(
+    short
+  )}</div><button class="embed-load">Carica ${escapeAttr(provider)}</button></div>`;
+}
+
 function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
   return src.replace(/^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm, (_m, body) => {
     const lines = String(body)
@@ -180,7 +190,10 @@ function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
     // An `html` first line means the rest is user HTML, not a URL.
     if (lines[0].toLowerCase() === "html") {
       const html = lines.slice(1).join("\n");
-      return `<div class="embed-box embed-video" data-embed-nonce="${nonce}" data-embed-html="${escapeAttr(html)}"></div>`;
+      return `<div class="embed-box embed-video" data-embed-nonce="${nonce}" data-embed-html="${escapeAttr(html)}">${embedPlaceholder(
+        "HTML",
+        "Codice HTML della nota"
+      )}</div>`;
     }
     const r = resolveEmbed(lines[0], (p) => convertFileSrc(`${vault}/${p}`));
     if (!r) {
@@ -188,7 +201,10 @@ function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
     }
     const cls = `embed-box embed-${r.aspect}`;
     if (r.kind === "iframe" || r.kind === "pdf") {
-      return `<div class="${cls}" data-embed-nonce="${nonce}" data-embed-src="${escapeAttr(r.src)}"></div>`;
+      return `<div class="${cls}" data-embed-nonce="${nonce}" data-embed-src="${escapeAttr(r.src)}">${embedPlaceholder(
+        r.provider,
+        lines[0]
+      )}</div>`;
     }
     if (r.kind === "confirm") {
       return `<div class="embed-card embed-confirm" data-embed-nonce="${nonce}" data-embed-url="${escapeAttr(
@@ -266,7 +282,11 @@ function fillEmbed(box: HTMLElement, nonce: string) {
     frame.setAttribute("allowfullscreen", "");
     frame.src = src;
   }
-  box.appendChild(frame);
+  box.replaceChildren(frame);
+}
+
+function embedKey(box: HTMLElement, index: number): string {
+  return `${index}:${box.getAttribute("data-embed-src") ?? box.getAttribute("data-embed-html")}`;
 }
 
 export default function Preview({
@@ -282,6 +302,9 @@ export default function Preview({
   const [html, setHtml] = useState("");
   const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
+  // Embeds the user clicked, as "index:source". Editing the note rebuilds the
+  // DOM, and these come back loaded while every other embed stays a placeholder.
+  const loadedEmbeds = useRef(new Set<string>());
   const hoverTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -409,10 +432,12 @@ export default function Preview({
       const name = decodeURIComponent(el.getAttribute("data-wiki") || "").toLowerCase();
       if (!knownNotes.has(name)) el.classList.add("missing");
     });
-    // Turn embed placeholders into real iframes now that the HTML is in the DOM.
+    // Embeds are loaded on click only; restore those the user already loaded.
     hostRef.current
       ?.querySelectorAll<HTMLElement>("[data-embed-src], [data-embed-html]")
-      .forEach((el) => fillEmbed(el, nonce));
+      .forEach((el, i) => {
+        if (loadedEmbeds.current.has(embedKey(el, i))) fillEmbed(el, nonce);
+      });
   }, [html, knownNotes, nonce, dark]);
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -440,6 +465,19 @@ export default function Preview({
       return;
     }
 
+    // Embed placeholder: the iframe is only created by this click.
+    const embed = el.closest("button.embed-load")?.closest<HTMLElement>(
+      "[data-embed-src], [data-embed-html]"
+    );
+    if (embed) {
+      e.preventDefault();
+      const all = Array.from(
+        hostRef.current?.querySelectorAll<HTMLElement>("[data-embed-src], [data-embed-html]") ?? []
+      );
+      loadedEmbeds.current.add(embedKey(embed, all.indexOf(embed)));
+      fillEmbed(embed, nonce);
+      return;
+    }
     // Unknown-domain embed: nothing is loaded until this is clicked.
     const load = el.closest("button.embed-load") as HTMLElement | null;
     if (load) {
