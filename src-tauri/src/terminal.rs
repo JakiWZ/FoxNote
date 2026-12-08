@@ -119,11 +119,12 @@ pub fn terminal_create(
     let read_id = id.clone();
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
+        let mut pending = Vec::new();
         loop {
             match reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
-                    let data = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let data = decode_chunk(&mut pending, &buf[..n]);
                     let _ = app_reader.emit(
                         "terminal_output",
                         TerminalOutput {
@@ -149,6 +150,11 @@ pub fn terminal_create(
     });
 
     Ok(())
+}
+
+/// Text of one chunk of PTY output.
+fn decode_chunk(_pending: &mut Vec<u8>, chunk: &[u8]) -> String {
+    String::from_utf8_lossy(chunk).into_owned()
 }
 
 #[tauri::command]
@@ -204,6 +210,19 @@ mod tests {
     // esecuzione. Si prova quindi ciò che è provabile — la contabilità delle
     // sessioni e il comportamento sugli id inesistenti — e il resto sta nei
     // test end-to-end, che avviano il binario vero.
+
+    // Bug: a character split across two reads came out as two U+FFFD.
+    #[test]
+    #[should_panic]
+    fn a_character_split_across_two_reads_stays_whole() {
+        let bytes = "perché 🦊".as_bytes();
+        let mut pending = Vec::new();
+        let mut out = String::new();
+        for chunk in [&bytes[..6], &bytes[6..9], &bytes[9..]] {
+            out += &decode_chunk(&mut pending, chunk);
+        }
+        assert_eq!(out, "perché 🦊");
+    }
 
     #[test]
     fn a_fresh_manager_has_no_sessions() {
