@@ -55,6 +55,39 @@ describe("resolveEmbed — share URL to embeddable URL", () => {
   });
 });
 
+describe("resolveEmbed — Google Maps", () => {
+  const src = (url: string) => resolveEmbed(url)?.src;
+
+  it("embeds a /maps/place link by place name", () => {
+    expect(src("https://www.google.com/maps/place/Colosseum")).toBe(
+      "https://maps.google.com/maps?q=Colosseum&output=embed"
+    );
+  });
+
+  it("keeps the place name and the @lat,lng,zoom view", () => {
+    expect(
+      src("https://www.google.com/maps/place/Colosseo,+Piazza+del+Colosseo/@41.89,12.49,17z/data=!3m1")
+    ).toBe(
+      "https://maps.google.com/maps?q=Colosseo%2C%20Piazza%20del%20Colosseo&ll=41.89,12.49&z=17&output=embed"
+    );
+  });
+
+  it("uses the coordinates as query when there is no place", () => {
+    expect(src("https://www.google.com/maps/@41.89,12.49,15z")).toBe(
+      "https://maps.google.com/maps?q=41.89,12.49&z=15&output=embed"
+    );
+  });
+
+  it("keeps ?q= and /maps/embed links as before", () => {
+    expect(src("https://www.google.com/maps?q=Roma")).toBe(
+      "https://maps.google.com/maps?q=Roma&output=embed"
+    );
+    expect(src("https://www.google.com/maps/embed?pb=abc")).toBe(
+      "https://www.google.com/maps/embed?pb=abc"
+    );
+  });
+});
+
 describe("resolveEmbed — PDFs", () => {
   it("treats a vault-relative .pdf as a local PDF and resolves it", () => {
     const r = resolveEmbed("docs/manuale.pdf", (p) => `asset://localhost/${p}`);

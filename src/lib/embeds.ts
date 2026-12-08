@@ -101,10 +101,23 @@ export const PROVIDERS: Provider[] = [
       if (!u.pathname.startsWith("/maps")) return null;
       if (u.pathname.startsWith("/maps/embed")) return id(u);
       // A plain maps link isn't embeddable; use the query-based embed form.
-      const q = u.searchParams.get("q");
-      return q
-        ? `https://maps.google.com/maps?q=${encodeURIComponent(q)}&output=embed`
-        : `https://maps.google.com/maps?q=${encodeURIComponent(id(u))}&output=embed`;
+      const place = u.pathname.match(/^\/maps\/place\/([^/]+)/)?.[1];
+      const view = u.pathname.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(\d+(?:\.\d+)?)z/);
+      let q = u.searchParams.get("q");
+      if (!q && place) {
+        try {
+          q = decodeURIComponent(place.replace(/\+/g, " "));
+        } catch {
+          return null; // malformed percent-escape
+        }
+      }
+      if (!q && view) {
+        return `https://maps.google.com/maps?q=${view[1]},${view[2]}&z=${view[3]}&output=embed`;
+      }
+      if (!q) return `https://maps.google.com/maps?q=${encodeURIComponent(id(u))}&output=embed`;
+      const ll = place && view ? `&ll=${view[1]},${view[2]}` : "";
+      const z = view ? `&z=${view[3]}` : "";
+      return `https://maps.google.com/maps?q=${encodeURIComponent(q)}${ll}${z}&output=embed`;
     },
   },
   {
