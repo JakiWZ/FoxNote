@@ -534,6 +534,18 @@ describe("loadPdf", () => {
     expect(el.querySelector(`a[href="${PDF}"]`)).toBeTruthy();
   });
 
+  it("shrinks the tall PDF box to the card when the PDF fails, and keeps it when it loads", async () => {
+    api.embedPdf.mockRejectedValueOnce("Anteprima non disponibile").mockResolvedValueOnce(CACHED);
+    const failed = box();
+    failed.className = "embed-box embed-tall";
+    await loadPdf(failed, PDF);
+    expect(failed.classList.contains("embed-failed")).toBe(true);
+    const loaded = box();
+    loaded.className = "embed-box embed-tall";
+    await loadPdf(loaded, `${PDF}?ok`);
+    expect(loaded.classList.contains("embed-failed")).toBe(false);
+  });
+
   it("downloads once per URL, even when drawn twice", async () => {
     api.embedPdf.mockResolvedValue(CACHED);
     await loadPdf(box(), PDF);

@@ -238,7 +238,11 @@ export async function loadPost(box: HTMLElement, url: string, href: string): Pro
 }
 
 function renderPdf(box: HTMLElement, path: string | null, href: string) {
-  if (!path) return renderLinkCard(box, null, href);
+  if (!path) {
+    // The box is sized for a PDF page; the fallback card only needs its own height.
+    box.classList.add("embed-failed");
+    return renderLinkCard(box, null, href);
+  }
   const frame = document.createElement("iframe");
   frame.loading = "lazy";
   // No sandbox: WebKit's PDF viewer is a plugin, and sandboxed frames disable plugins.

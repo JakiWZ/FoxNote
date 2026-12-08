@@ -554,6 +554,7 @@ body {
 .embed-square { aspect-ratio: 1 / 1; }
 .embed-wide { height: 160px; }
 .embed-tall { height: 520px; }
+.embed-box.embed-failed { height: auto; aspect-ratio: auto; padding: 16px 18px; }
 
 .embed-card {
   margin: 14px 0; padding: 16px 18px;
