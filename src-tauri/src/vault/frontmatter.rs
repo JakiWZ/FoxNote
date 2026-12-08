@@ -27,12 +27,34 @@ pub(crate) fn span(text: &str) -> Option<(usize, usize)> {
     None
 }
 
+/// Parses a note's frontmatter or a `.base` file. Both are small and may come
+/// from a shared vault: the default budget (250,000 nodes) let an alias bomb
+/// hold the scan for over a second, these limits stop it at once.
+pub(crate) fn from_yaml<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
+    let mut budget = serde_saphyr::Budget::default();
+    budget.max_nodes = 20_000;
+    budget.max_events = 100_000;
+    budget.max_aliases = 1_000;
+    let mut options = serde_saphyr::Options::default();
+    options.budget = Some(budget);
+    serde_saphyr::from_str_with_options(text, options).map_err(|e| e.to_string())
+}
+
+/// YAML as Obsidian writes it: YAML 1.2 rules, so a date stays `2026-11-02`
+/// instead of being quoted into text; no `%YAML` directive.
+pub(crate) fn to_yaml<T: serde::Serialize>(v: &T) -> Result<String, String> {
+    let mut options = serde_saphyr::SerializerOptions::default();
+    options.yaml_12 = true;
+    options.no_lang_directive = true;
+    serde_saphyr::to_string_with_options(v, options).map_err(|e| e.to_string())
+}
+
 /// Le proprietà della nota. Frontmatter assente o YAML non valido = nessuna.
 pub(crate) fn parse(text: &str) -> Map<String, Value> {
     let Some((start, end)) = span(text) else {
         return Map::new();
     };
-    match serde_yaml_ng::from_str::<Value>(&text[start..end]) {
+    match from_yaml::<Value>(&text[start..end]) {
         Ok(Value::Object(map)) => map,
         _ => Map::new(),
     }
@@ -52,9 +74,9 @@ fn check_key(key: &str) -> Result<(), String> {
 /// virgolette, `'3'` tra virgolette se è testo che sembra un numero.
 fn scalar(v: &Value) -> Result<String, String> {
     match v {
-        Value::String(_) | Value::Number(_) | Value::Bool(_) => serde_yaml_ng::to_string(v)
-            .map(|s| s.trim_end().to_string())
-            .map_err(|e| e.to_string()),
+        Value::String(_) | Value::Number(_) | Value::Bool(_) => {
+            to_yaml(v).map(|s| s.trim_end().to_string())
+        }
         _ => Err("Valore non supportato in una proprietà".into()),
     }
 }

@@ -1529,9 +1529,9 @@ fn adding_a_view_writes_it_and_keeps_the_rest() {
         ("board", "Per stato", Some("status"))
     );
     assert!(r.notice.is_none());
-    let yaml: serde_yaml_ng::Value = serde_yaml_ng::from_str(&after).unwrap();
+    let yaml: serde_json::Value = serde_saphyr::from_str(&after).unwrap();
     let order: Vec<&str> = yaml["views"][2]["order"]
-        .as_sequence()
+        .as_array()
         .unwrap()
         .iter()
         .filter_map(|o| o.as_str())
@@ -2137,9 +2137,8 @@ fn every_group_by_foxnote_writes_has_a_direction_because_obsidian_refuses_files_
     let (_dir, root, base) = board_vault("groupby_direction");
     add_base_view_keyed(&base, "Nuova", "board", &no_keys()).unwrap();
     save_base_group_keyed(&base, 1, Some("prio"), Some("status"), &no_keys()).unwrap();
-    let y: serde_yaml_ng::Value =
-        serde_yaml_ng::from_str(&fs::read_to_string(&base).unwrap()).unwrap();
-    for (i, v) in y["views"].as_sequence().unwrap().iter().enumerate() {
+    let y: serde_json::Value = serde_saphyr::from_str(&fs::read_to_string(&base).unwrap()).unwrap();
+    for (i, v) in y["views"].as_array().unwrap().iter().enumerate() {
         if let Some(g) = v.get("groupBy") {
             assert!(
                 g.get("direction").is_some(),
@@ -2682,4 +2681,19 @@ fn vault_image_refuses_a_symlink_out_of_the_vault() {
         )
     );
     assert_eq!(vault_image(&root, &url), Err(403));
+}
+
+#[test]
+fn frontmatter_alias_bomb_is_refused_but_small_aliases_work() {
+    // 10^9 nodes once expanded: refused by the parse budget, no properties.
+    let mut bomb = String::from("---\na: &a [x,x,x,x,x,x,x,x,x,x]\n");
+    for i in 1..9u8 {
+        let (c, p) = ((b'a' + i) as char, (b'a' + i - 1) as char);
+        bomb += &format!("{c}: &{c} [*{p},*{p},*{p},*{p},*{p},*{p},*{p},*{p},*{p},*{p}]\n");
+    }
+    bomb += "---\ncorpo\n";
+    assert!(crate::vault::frontmatter::parse(&bomb).is_empty());
+
+    let ok = crate::vault::frontmatter::parse("---\ntags: &t [lavoro, casa]\naltri: *t\n---\n");
+    assert_eq!(ok["altri"], serde_json::json!(["lavoro", "casa"]));
 }
