@@ -16,6 +16,11 @@ on:
 permissions:
   contents: read
 
+# A new push to the same PR makes the running check worthless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   clippy:
     name: Clippy
@@ -77,18 +82,16 @@ jobs:
       # `-o` li lascia passare.
       - run: npm run lint
 
-  # Build check su tutte le piattaforme supportate, su ogni push/PR. Senza
-  # questo, rotture di compilazione su Windows o Linux si vedono solo al tag,
-  # quando ormai la release è già in corso.
+  # Build check su tutte le piattaforme supportate. Senza questo, rotture di
+  # compilazione su Windows o macOS si vedono solo al tag, quando ormai la
+  # release è già in corso. Sulle PR solo Linux: Windows e macOS consumano i
+  # minuti 2 e 10 volte più in fretta, e restano controllati a ogni push su main.
   build-matrix:
     name: Build check (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: ubuntu-latest
-          - platform: windows-latest
-          - platform: macos-latest
+        platform: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
