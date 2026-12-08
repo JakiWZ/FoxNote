@@ -7,7 +7,7 @@ use std::io::{self, Read};
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use regex::Regex;
@@ -44,6 +44,7 @@ pub(crate) enum FetchError {
     Blocked,
     Status(u16),
     TooManyRedirects,
+    Timeout,
     Net(String),
 }
 
@@ -54,6 +55,7 @@ impl fmt::Display for FetchError {
             Self::Blocked => f.write_str(BLOCKED),
             Self::Status(code) => write!(f, "HTTP status {code}"),
             Self::TooManyRedirects => f.write_str("too many redirects"),
+            Self::Timeout => f.write_str("timed out"),
             Self::Net(msg) => f.write_str(msg),
         }
     }
@@ -65,6 +67,7 @@ impl From<ureq::Error> for FetchError {
             ureq::Error::Io(e) if e.kind() == io::ErrorKind::PermissionDenied => Self::Blocked,
             // These variants echo the URL, query string included: keep it out of the logs.
             ureq::Error::BadUri(_) | ureq::Error::Http(_) => Self::BadUrl,
+            ureq::Error::Timeout(_) => Self::Timeout,
             other => Self::Net(other.to_string()),
         }
     }
@@ -75,19 +78,23 @@ fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_public_v4(v4),
         IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return is_public_v4(v4);
+            let seg = v6.segments();
+            // IPv4-mapped ::ffff:0:0/96, IPv4-compatible ::/96 and NAT64 64:ff9b::/96
+            // carry an IPv4 in the last 32 bits: judge that one, so DNS64 networks still work.
+            if v6.to_ipv4_mapped().is_some()
+                || (seg[..6] == [0; 6] && !v6.is_loopback() && !v6.is_unspecified())
+                || seg[..6] == [0x64, 0xff9b, 0, 0, 0, 0]
+            {
+                let [.., a, b, c, d] = v6.octets();
+                return is_public_v4(Ipv4Addr::new(a, b, c, d));
             }
-            let first = v6.segments()[0];
+            let first = seg[0];
             !(v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
                 || (first & 0xfe00) == 0xfc00 // unique local fc00::/7
                 || (first & 0xffc0) == 0xfe80 // link-local fe80::/10
-                || (first & 0xffc0) == 0xfec0 // deprecated site-local fec0::/10
-                // IPv4-compatible ::/96 and NAT64 64:ff9b::/96 can carry a private IPv4.
-                || v6.segments()[..6] == [0; 6]
-                || v6.segments()[..6] == [0x64, 0xff9b, 0, 0, 0, 0])
+                || (first & 0xffc0) == 0xfec0) // deprecated site-local fec0::/10
         }
     }
 }
@@ -130,7 +137,6 @@ impl Resolver for PublicOnly {
 
 fn agent() -> ureq::Agent {
     let config = ureq::Agent::config_builder()
-        .timeout_global(Some(TIMEOUT))
         // Redirects are followed by hand so each hop is re-checked.
         .max_redirects(0)
         .http_status_as_error(false)
@@ -145,6 +151,14 @@ fn agent() -> ureq::Agent {
     )
 }
 
+/// Time left before `deadline`, or `Timeout` once it has passed.
+fn remaining(deadline: Instant) -> Result<Duration, FetchError> {
+    match deadline.checked_duration_since(Instant::now()) {
+        Some(left) if !left.is_zero() => Ok(left),
+        _ => Err(FetchError::Timeout),
+    }
+}
+
 fn checked_url(url: &str) -> Result<Url, FetchError> {
     let url = Url::parse(url).map_err(|_| FetchError::BadUrl)?;
     if matches!(url.scheme(), "http" | "https") && url.host_str().is_some() {
@@ -157,10 +171,17 @@ fn checked_url(url: &str) -> Result<Url, FetchError> {
 /// GET a public http(s) URL: returns the final URL, the content type and at most `cap`
 /// bytes of the body (a longer body is cut at `cap`).
 pub(crate) fn safe_get(url: &str, cap: usize) -> Result<(String, String, Vec<u8>), FetchError> {
+    // One 8 s budget for the whole call, redirects and body included.
+    let deadline = Instant::now() + TIMEOUT;
     let agent = agent();
     let mut current = checked_url(url)?;
     for _ in 0..=MAX_REDIRECTS {
-        let mut resp = agent.get(current.as_str()).call()?;
+        let mut resp = agent
+            .get(current.as_str())
+            .config()
+            .timeout_global(Some(remaining(deadline)?))
+            .build()
+            .call()?;
         let status = resp.status();
         if status.is_redirection() {
             let location = resp
@@ -371,18 +392,28 @@ fn fetch_card(url: &str) -> Result<Card, FetchError> {
     Ok(card)
 }
 
+const UNAVAILABLE: &str = "Anteprima non disponibile";
+
 /// Link card for `url`, from the disk cache when fresher than 7 days.
-#[tauri::command(async)]
-pub fn embed_card(app: AppHandle, url: String) -> Result<Card, String> {
-    if let Some(card) = cache_get(&app, "card", &url, CARD_MAX_AGE) {
-        return Ok(card);
-    }
-    let card = fetch_card(&url).map_err(|e| {
-        eprintln!("embed card failed for {}: {e}", loggable(&url));
-        "Anteprima non disponibile".to_string()
-    })?;
-    cache_put(&app, "card", &url, &card);
-    Ok(card)
+#[tauri::command]
+pub async fn embed_card(app: AppHandle, url: String) -> Result<Card, String> {
+    // Blocking I/O goes to the blocking pool: on an async worker it would stall other IPC.
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(card) = cache_get(&app, "card", &url, CARD_MAX_AGE) {
+            return Ok(card);
+        }
+        let card = fetch_card(&url).map_err(|e| {
+            eprintln!("embed card failed for {}: {e}", loggable(&url));
+            UNAVAILABLE.to_string()
+        })?;
+        cache_put(&app, "card", &url, &card);
+        Ok(card)
+    })
+    .await
+    .map_err(|e| {
+        eprintln!("embed card task failed: {e}");
+        UNAVAILABLE.to_string()
+    })?
 }
 
 #[cfg(test)]
@@ -496,6 +527,9 @@ mod tests {
             "ff02::1",
             "::ffff:127.0.0.1",
             "::ffff:10.0.0.1",
+            "64:ff9b::7f00:1",
+            "64:ff9b::a00:1",
+            "::7f00:1",
         ] {
             assert!(!is_public(ip.parse().unwrap()), "{ip} must be refused");
         }
@@ -503,7 +537,12 @@ mod tests {
 
     #[test]
     fn public_addresses_are_allowed() {
-        for ip in ["93.184.215.14", "2606:4700::1111", "8.8.8.8"] {
+        for ip in [
+            "93.184.215.14",
+            "2606:4700::1111",
+            "8.8.8.8",
+            "64:ff9b::5db8:d70e",
+        ] {
             assert!(is_public(ip.parse().unwrap()), "{ip} must be allowed");
         }
     }
@@ -567,5 +606,17 @@ mod tests {
     fn live_example_com() {
         let card = fetch_card("https://example.com").unwrap();
         assert_eq!(card.title, "Example Domain");
+    }
+
+    #[test]
+    fn deadline_leaves_the_remaining_time_then_times_out() {
+        let left = remaining(Instant::now() + Duration::from_secs(5)).unwrap();
+        assert!(left <= Duration::from_secs(5) && left > Duration::from_secs(4));
+        assert!(matches!(
+            remaining(Instant::now()),
+            Err(FetchError::Timeout)
+        ));
+        let past = Instant::now() - Duration::from_secs(1);
+        assert!(matches!(remaining(past), Err(FetchError::Timeout)));
     }
 }
