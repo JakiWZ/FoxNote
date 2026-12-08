@@ -79,4 +79,26 @@ describe("testo scritto mentre un salvataggio è in corso", () => {
     expect(result.current.tabs[0].dirty).toBe(false);
     expect(localStorage.getItem(draftKey(NOTE))).toBeNull();
   });
+
+  it.fails("salvare a destra non cancella le modifiche non salvate della stessa nota a sinistra", async () => {
+    const { result } = await openNote();
+    act(() => result.current.openInRightPane(result.current.tabs[0]));
+    act(() => result.current.updateContent(NOTE, "scritto a sinistra"));
+    act(() => result.current.updateRight("scritto a destra"));
+    vi.mocked(writeFile).mockResolvedValueOnce(undefined);
+    await act(() => result.current.saveRight());
+    const left = result.current.tabs[0];
+    expect(left.content).toBe("scritto a sinistra");
+    expect(left.dirty).toBe(true);
+  });
+
+  it("salvare a destra aggiorna la stessa nota a sinistra se lì non è cambiata", async () => {
+    const { result } = await openNote();
+    act(() => result.current.openInRightPane(result.current.tabs[0]));
+    act(() => result.current.updateRight("scritto a destra"));
+    vi.mocked(writeFile).mockResolvedValueOnce(undefined);
+    await act(() => result.current.saveRight());
+    expect(result.current.tabs[0].content).toBe("scritto a destra");
+    expect(result.current.tabs[0].dirty).toBe(false);
+  });
 });
