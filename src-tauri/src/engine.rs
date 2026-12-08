@@ -117,26 +117,50 @@ fn pid_file() -> PathBuf {
     std::env::temp_dir().join("foxnote-engine.pid")
 }
 
-/// `foxnote-app --engine-guard <llama-server> <args>...`: runs the engine as a child
-/// and kills it when stdin closes, which the kernel does even when the app is SIGKILLed.
-pub fn engine_guard(args: Vec<String>) -> i32 {
+/// `foxnote-app --engine-guard <args() output>`: runs the engine as a child and
+/// kills it when stdin closes, which the kernel does even when the app is SIGKILLed.
+pub fn engine_guard(given: Vec<String>) -> i32 {
     // Anyone can start the app with these arguments, and what we spawn inherits the
-    // app's identity and macOS privacy permissions: run nothing but our own engine.
-    if args.first().map(Path::new) != Some(engine_bin().as_path()) {
-        eprintln!("engine guard: refusing a foreign engine");
-        return 2;
-    }
-    run_guard(&args, io::stdin(), &pid_file())
-}
-
-fn run_guard(args: &[String], mut stdin: impl Read + Send + 'static, pid_file: &Path) -> i32 {
-    let Some((bin, rest)) = args.split_first() else {
-        eprintln!("engine guard: no engine given");
+    // app's identity and macOS privacy permissions: run only our engine, only as `args()` builds it.
+    let Some(args) = guard_args(&given) else {
+        eprintln!("engine guard: refusing unexpected arguments");
         return 2;
     };
+    run_guard(&engine_bin(), &args, io::stdin(), &pid_file())
+}
+
+/// The engine command rebuilt by `args()` from the values in `given`, or `None`
+/// unless `given` is exactly that command (no extra flags such as `--tools`).
+fn guard_args(given: &[String]) -> Option<Vec<String>> {
+    let value = |flag: &str| {
+        let i = given.iter().position(|a| a == flag)?;
+        given.get(i + 1)
+    };
+    let existing_file = |flag: &str| {
+        let path = PathBuf::from(value(flag)?);
+        (path.is_absolute() && path.is_file()).then_some(path)
+    };
+    let model = existing_file("-m")?;
+    let key_file = existing_file("--api-key-file")?;
+    let port = value("--port")?.parse::<u16>().ok().filter(|&p| p != 0)?;
+    let idle_secs = value("--sleep-idle-seconds")?.parse::<u64>().ok()?;
+    let built = args(&model, port, &key_file, idle_secs);
+    (built == given).then_some(built)
+}
+
+fn run_guard(
+    bin: &Path,
+    args: &[String],
+    mut stdin: impl Read + Send + 'static,
+    pid_file: &Path,
+) -> i32 {
+    // An engine whose earlier guard was killed would otherwise be forgotten when we overwrite the file.
+    if let Ok(app) = std::env::current_exe() {
+        clean_leftover_at(pid_file, &app, bin);
+    }
     // Null stdio: the engine logs every request, which would leak prompts to our stderr.
     let spawned = Command::new(bin)
-        .args(rest)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -148,7 +172,6 @@ fn run_guard(args: &[String], mut stdin: impl Read + Send + 'static, pid_file: &
             return 1;
         }
     };
-    let _ = fs::remove_file(pid_file);
     if let Err(e) = write_private(pid_file, &format!("{} {}", std::process::id(), child.id())) {
         eprintln!("engine guard: cannot write pid file: {e}");
     }
@@ -189,7 +212,7 @@ fn parse_pids(s: &str) -> Option<(u32, u32)> {
 }
 
 fn ps(pid: u32, field: &str) -> Option<String> {
-    let out = Command::new("ps")
+    let out = Command::new("/bin/ps")
         .args(["-p", &pid.to_string(), "-o", field])
         .output()
         .ok()?;
@@ -215,7 +238,7 @@ fn read_small_file(path: &Path) -> io::Result<String> {
 }
 
 fn force_kill(pid: u32) {
-    let killed = Command::new("kill")
+    let killed = Command::new("/bin/kill")
         .args(["-KILL", &pid.to_string()])
         .status();
     if !killed.is_ok_and(|s| s.success()) {
@@ -765,7 +788,7 @@ mod tests {
     }
 
     fn sleep_args() -> Vec<String> {
-        vec!["sleep".into(), "30".into()]
+        vec!["30".into()]
     }
 
     #[test]
@@ -775,7 +798,7 @@ mod tests {
         let (reader, writer) = io::pipe().unwrap();
         let guarded = {
             let pid_file = pid_file.clone();
-            thread::spawn(move || run_guard(&sleep_args(), reader, &pid_file))
+            thread::spawn(move || run_guard(Path::new("sleep"), &sleep_args(), reader, &pid_file))
         };
         let (guard_pid, engine_pid) = wait_for_pids(&pid_file);
         assert_eq!(guard_pid, std::process::id());
@@ -793,8 +816,8 @@ mod tests {
         let dir = scratch("guard-exit");
         let pid_file = dir.0.join("foxnote-engine.pid");
         let (reader, _writer) = io::pipe().unwrap();
-        let args = ["sh", "-c", "exit 3"].map(String::from);
-        assert_eq!(run_guard(&args, reader, &pid_file), 3);
+        let args = ["-c", "exit 3"].map(String::from);
+        assert_eq!(run_guard(Path::new("sh"), &args, reader, &pid_file), 3);
         assert!(!pid_file.exists(), "pid file left behind");
     }
 
@@ -803,9 +826,93 @@ mod tests {
         let dir = scratch("guard-missing");
         let pid_file = dir.0.join("foxnote-engine.pid");
         let (reader, _writer) = io::pipe().unwrap();
-        let args = ["/nonexistent/llama-server".to_string()];
-        assert_ne!(run_guard(&args, reader, &pid_file), 0);
-        assert_ne!(run_guard(&[], io::empty(), &pid_file), 0);
+        let bin = Path::new("/nonexistent/llama-server");
+        assert_ne!(run_guard(bin, &[], reader, &pid_file), 0);
+    }
+
+    /// Model and key files that exist, and the command line `ensure` would give the guard.
+    fn guard_input(dir: &Path) -> Vec<String> {
+        let (model, key) = (dir.join("model.gguf"), dir.join("k.key"));
+        fs::write(&model, "gguf").unwrap();
+        fs::write(&key, "secret").unwrap();
+        args(&model, 4242, &key, 120)
+    }
+
+    #[test]
+    fn guard_accepts_exactly_the_engine_command() {
+        let dir = scratch("guard-args-ok");
+        let input = guard_input(&dir.0);
+        assert_eq!(guard_args(&input), Some(input.clone()));
+    }
+
+    #[test]
+    fn guard_refuses_extra_flags_and_bad_values() {
+        let dir = scratch("guard-args-bad");
+        let input = guard_input(&dir.0);
+        let with = |extra: &[&str]| {
+            let mut a = input.clone();
+            a.extend(extra.iter().map(|s| s.to_string()));
+            a
+        };
+        let set = |flag: &str, value: &str| {
+            let mut a = input.clone();
+            let i = a.iter().position(|x| x == flag).unwrap();
+            a[i + 1] = value.to_string();
+            a
+        };
+        let rejected = [
+            with(&["--tools", "exec_shell_command,read_file,write_file"]),
+            with(&["--path", "/"]),
+            with(&["--media-path", "/"]),
+            with(&["--log-file", "/tmp/x"]),
+            with(&["--host", "0.0.0.0"]),
+            set("--host", "0.0.0.0"),
+            set("--port", "0"),
+            set("--port", "70000"),
+            set("--port", "abc"),
+            set("--port", " 4242"),
+            set("--sleep-idle-seconds", "-1"),
+            set("--sleep-idle-seconds", "🦊"),
+            set("-m", "model.gguf"),
+            set("-m", &dir.0.join("missing.gguf").to_string_lossy()),
+            set("-m", &dir.0.to_string_lossy()),
+            set("--api-key-file", "k.key"),
+            set(
+                "--api-key-file",
+                &dir.0.join("missing.key").to_string_lossy(),
+            ),
+            input[..input.len() - 1].to_vec(),
+            Vec::new(),
+        ];
+        for a in rejected {
+            assert_eq!(guard_args(&a), None, "accepted {a:?}");
+        }
+    }
+
+    #[test]
+    fn guard_kills_a_leftover_engine_before_recording_its_own() {
+        use std::os::unix::process::ExitStatusExt;
+        let dir = scratch("guard-leftover");
+        let (fake, mut orphan) = fake_engine(&dir.0);
+        let mut other = sleeper().unwrap();
+        let pid_file = leftover(&dir.0, &format!("{} {}", other.id(), orphan.id()));
+        let (reader, writer) = io::pipe().unwrap();
+        let guarded = {
+            let (fake, pid_file) = (fake.clone(), pid_file.clone());
+            let args = vec!["30".to_string()];
+            thread::spawn(move || run_guard(&fake, &args, reader, &pid_file))
+        };
+        assert_eq!(
+            orphan.wait().unwrap().signal(),
+            Some(9),
+            "orphan not killed"
+        );
+        let (_, engine_pid) = wait_for_pids(&pid_file);
+        assert_ne!(engine_pid, orphan.id());
+        drop(writer);
+        guarded.join().unwrap();
+        assert!(alive(&mut other), "unrelated process killed");
+        reap(other);
     }
 
     #[test]

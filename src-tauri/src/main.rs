@@ -2,14 +2,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    // `args_os` for the check: `args` panics on a non-UTF-8 argument, which the app may be given.
+    // `args_os`: `args` panics on a non-UTF-8 argument, which the app may be given.
     if std::env::args_os()
         .nth(1)
         .is_some_and(|a| a == "--engine-guard")
     {
-        std::process::exit(foxnote_app_lib::engine_guard(
-            std::env::args().skip(2).collect(),
-        ));
+        let args: Option<Vec<String>> = std::env::args_os()
+            .skip(2)
+            .map(|a| a.into_string().ok())
+            .collect();
+        std::process::exit(args.map_or(2, foxnote_app_lib::engine_guard));
     }
     foxnote_app_lib::run()
 }
