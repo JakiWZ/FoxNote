@@ -76,23 +76,34 @@ export function renderLinkCard(box: HTMLElement, card: Card | null, href: string
   box.replaceChildren(...(img ? [img, body] : [body]));
 }
 
-// One request per URL per session, failures included: Preview rebuilds its HTML
-// on every keystroke and Live rebuilds widgets on cursor moves and scrolling.
+// One request per URL per session: Preview rebuilds its HTML on every keystroke
+// and Live rebuilds widgets on cursor moves and scrolling. A failure is kept for
+// FAILURE_TTL only, so cards come back once the network does (e.g. after sleep).
 // shortcut: keeps at most CACHE_MAX entries (images ~100 KB each), oldest out first.
 const CACHE_MAX = 100;
+const FAILURE_TTL = 30_000;
 const pending = new Map<string, Promise<unknown>>();
 const settled = new Map<string, unknown>();
 
-/** One `load()` per `key`; a failure is remembered as null. */
+/** One `load()` per `key`; a failure is remembered as null for FAILURE_TTL. */
 function fetchOnce<T>(key: string, load: () => Promise<T>): Promise<T | null> {
   let p = pending.get(key) as Promise<T | null> | undefined;
   if (!p) {
-    p = load()
+    const mine: Promise<T | null> = load()
       .catch(() => null)
       .then((value) => {
         settled.set(key, value);
+        if (value === null) {
+          setTimeout(() => {
+            // Only forget this very attempt: the cache may have been reset or refilled since.
+            if (pending.get(key) !== mine) return;
+            pending.delete(key);
+            settled.delete(key);
+          }, FAILURE_TTL);
+        }
         return value;
       });
+    p = mine;
     pending.set(key, p);
     if (pending.size > CACHE_MAX) {
       const oldest = pending.keys().next().value as string;
@@ -150,8 +161,16 @@ export async function loadVideoCard(box: HTMLElement, href: string, thumb: strin
 // highlightAuto tries every language on the main thread: above this size it would freeze the UI.
 const AUTO_DETECT_MAX = 20_000;
 
+// Highlighted HTML per settled file: a known gist is redrawn on every keystroke and rebuild.
+const highlighted = new WeakMap<GistFile, string>();
+
 /** Fill `code` with the file's content; highlight.js escapes it, and is the only markup. */
 function fillCode(code: HTMLElement, file: GistFile) {
+  const known = highlighted.get(file);
+  if (known !== undefined) {
+    code.innerHTML = known;
+    return;
+  }
   const lang = file.language?.toLowerCase();
   if (lang && hljs.getLanguage(lang)) {
     code.innerHTML = hljs.highlight(file.content, { language: lang, ignoreIllegals: true }).value;
@@ -160,6 +179,7 @@ function fillCode(code: HTMLElement, file: GistFile) {
   } else {
     code.textContent = file.content;
   }
+  highlighted.set(file, code.innerHTML);
 }
 
 function renderGist(box: HTMLElement, files: GistFile[] | null, id: string, href: string) {

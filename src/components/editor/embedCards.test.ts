@@ -177,12 +177,34 @@ describe("loadLinkCard — una richiesta per link nella sessione", () => {
     expect(b.querySelector(".embed-card-title")?.textContent).toBe("tauri-apps/tauri");
   });
 
-  it("does not retry a failed URL in the same session", async () => {
+  it("does not retry a failed URL within 30 s", async () => {
     await loadLinkCard(box(), HREF);
     const again = box();
     await loadLinkCard(again, HREF);
     expect(api.embedCard).toHaveBeenCalledTimes(1);
     expect(again.textContent).toContain("Anteprima non disponibile");
+  });
+
+  it("retries a failed URL after 30 s, then keeps the card it got", async () => {
+    vi.useFakeTimers();
+    try {
+      await loadLinkCard(box(), HREF);
+      vi.advanceTimersByTime(29_000);
+      await loadLinkCard(box(), HREF);
+      expect(api.embedCard).toHaveBeenCalledTimes(1);
+      // Back online after waking: the next draw asks again.
+      api.embedCard.mockResolvedValue(card());
+      vi.advanceTimersByTime(1_000);
+      const el = box();
+      await loadLinkCard(el, HREF);
+      expect(api.embedCard).toHaveBeenCalledTimes(2);
+      expect(el.querySelector(".embed-card-title")?.textContent).toBe("tauri-apps/tauri");
+      vi.advanceTimersByTime(60_000);
+      await loadLinkCard(box(), HREF);
+      expect(api.embedCard).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("draws a known card at once, with no skeleton", async () => {
@@ -374,6 +396,17 @@ describe("loadGist", () => {
     void loadGist(again, ID, GIST);
     expect(again.querySelector("pre")).toBeTruthy();
     expect(api.embedGist).toHaveBeenCalledTimes(1);
+  });
+
+  it("highlights a known gist once, however often it is drawn again", async () => {
+    api.embedGist.mockResolvedValue([file()]);
+    const highlight = vi.spyOn(hljs, "highlight");
+    await loadGist(box(), ID, GIST);
+    const again = box();
+    await loadGist(again, ID, GIST);
+    expect(highlight).toHaveBeenCalledTimes(1);
+    expect(again.querySelector(".hljs-keyword")?.textContent).toBe("class");
+    highlight.mockRestore();
   });
 
   it("writes nothing into a box that left the page", async () => {
