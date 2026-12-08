@@ -470,7 +470,9 @@ describe("Preview — YouTube come scheda video", () => {
     await waitFor(() =>
       expect(container.querySelector(".embed-card-title")?.textContent).toBe("Big Buck Bunny")
     );
-    expect(api.embedCard).toHaveBeenCalledWith("https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg");
+    // The page's own image is the thumbnail: no separate i.ytimg request.
+    expect(api.embedCard).toHaveBeenCalledExactlyOnceWith(WATCH);
+    expect(container.querySelector(".embed-video-thumb img")).toBeTruthy();
     expect(container.querySelector(".embed-play")).toBeTruthy();
     expect(container.querySelector("iframe")).toBeNull();
   });

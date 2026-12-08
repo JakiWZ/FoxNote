@@ -151,11 +151,14 @@ function renderVideoCard(box: HTMLElement, page: Card | null, pic: Card | null, 
 
 /** Video card: thumbnail with a play icon, the title, and «Guarda su YouTube». */
 export async function loadVideoCard(box: HTMLElement, href: string, thumb: string): Promise<void> {
-  if (settled.has(href) && settled.has(thumb)) {
-    return renderVideoCard(box, (settled.get(href) as Card | null) ?? null, (settled.get(thumb) as Card | null) ?? null, href);
+  const known = (settled.get(href) as Card | null | undefined) ?? null;
+  if (settled.has(href) && (known?.image || settled.has(thumb))) {
+    return renderVideoCard(box, known, known?.image ? known : ((settled.get(thumb) as Card | null) ?? null), href);
   }
   skeleton(box);
-  const [page, pic] = await Promise.all([fetchCard(href), fetchCard(thumb)]);
+  const page = await fetchCard(href);
+  // The page's og:image is already the thumbnail: i.ytimg only when the page gave none.
+  const pic = page?.image ? page : await fetchCard(thumb);
   if (box.isConnected) renderVideoCard(box, page, pic, href);
 }
 
@@ -197,6 +200,10 @@ function renderGist(box: HTMLElement, files: GistFile[] | null, id: string, href
         el("span", "gist-name", file.name),
         browserLink("gist-raw", "view raw", `${base}/raw/${encodeURIComponent(file.name)}`)
       );
+      if (file.binary) {
+        wrap.append(head, browserLink("gist-truncated", "File binario — apri su GitHub", href));
+        return wrap;
+      }
       const pre = document.createElement("pre");
       const code = el("code", "hljs");
       fillCode(code, file);

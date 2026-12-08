@@ -249,20 +249,28 @@ describe("loadVideoCard", () => {
   const WATCH = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
   const THUMB = "https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg";
 
-  it("takes the title from the video page and the thumbnail through embedCard", async () => {
+  it("takes title and thumbnail from the video page, without a separate thumbnail request", async () => {
+    api.embedCard.mockResolvedValue(card({ title: "Big Buck Bunny", image: "data:image/jpeg;base64,PAGE" }));
+    const el = box();
+    await loadVideoCard(el, WATCH, THUMB);
+    expect(api.embedCard).toHaveBeenCalledExactlyOnceWith(WATCH);
+    expect(el.querySelector(".embed-card-title")?.textContent).toBe("Big Buck Bunny");
+    expect(el.querySelector("img")?.getAttribute("src")).toBe("data:image/jpeg;base64,PAGE");
+    expect(el.querySelector(".embed-play")).toBeTruthy();
+    expect(el.querySelector("iframe")).toBeNull();
+  });
+
+  it("falls back to the i.ytimg thumbnail when the page has no image", async () => {
     api.embedCard.mockImplementation(async (url: string) =>
       url === THUMB
         ? card({ title: "i.ytimg.com", image: "data:image/jpeg;base64,/9j/" })
-        : card({ title: "Big Buck Bunny", image: "data:image/jpeg;base64,OTHER" })
+        : card({ title: "Big Buck Bunny", image: null })
     );
     const el = box();
     await loadVideoCard(el, WATCH, THUMB);
-    expect(api.embedCard).toHaveBeenCalledWith(WATCH);
     expect(api.embedCard).toHaveBeenCalledWith(THUMB);
     expect(el.querySelector(".embed-card-title")?.textContent).toBe("Big Buck Bunny");
     expect(el.querySelector("img")?.getAttribute("src")).toBe("data:image/jpeg;base64,/9j/");
-    expect(el.querySelector(".embed-play")).toBeTruthy();
-    expect(el.querySelector("iframe")).toBeNull();
   });
 
   it("«Guarda su YouTube» opens the original link", async () => {
@@ -281,7 +289,8 @@ describe("loadVideoCard", () => {
     void loadVideoCard(el, WATCH, THUMB);
     expect(el.querySelector(".embed-card-skeleton")).toBeNull();
     expect(el.querySelector(".embed-card-title")?.textContent).toBe("Big Buck Bunny");
-    expect(api.embedCard).toHaveBeenCalledTimes(2);
+    // One request: the page's image is the thumbnail.
+    expect(api.embedCard).toHaveBeenCalledTimes(1);
   });
 
   it("still offers the video when both requests fail", async () => {
@@ -312,10 +321,20 @@ const file = (over: Partial<GistFile> = {}): GistFile => ({
   language: "Ruby",
   content: "class HelloWorld\n  def initialize(name)\n  end\nend",
   truncated: false,
+  binary: false,
   ...over,
 });
 
 describe("loadGist", () => {
+  it("shows a binary file as a link to GitHub, not as empty code", async () => {
+    api.embedGist.mockResolvedValue([file({ name: "logo.png", language: null, content: "", binary: true })]);
+    const el = box();
+    await loadGist(el, ID, GIST);
+    expect(el.querySelector("pre")).toBeNull();
+    expect(el.querySelector(".gist-name")?.textContent).toBe("logo.png");
+    expect(el.textContent).toContain("File binario — apri su GitHub");
+  });
+
   it("renders each file as a highlighted <pre><code class=hljs> with its name and a raw link", async () => {
     api.embedGist.mockResolvedValue([file(), file({ name: "b.js", language: "JavaScript", content: "const a = 1;" })]);
     const el = box();

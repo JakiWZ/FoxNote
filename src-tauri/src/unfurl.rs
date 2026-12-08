@@ -532,6 +532,9 @@ pub struct GistFile {
     language: Option<String>,
     content: String,
     truncated: bool,
+    /// The API sends no content for binary files. Default: caches written before this field.
+    #[serde(default)]
+    binary: bool,
 }
 
 #[derive(Deserialize)]
@@ -557,6 +560,7 @@ fn parse_gist(json: &[u8]) -> Result<Vec<GistFile>, FetchError> {
         .files
         .into_iter()
         .map(|(name, f)| {
+            let binary = f.content.is_none();
             let mut content = f.content.unwrap_or_default();
             let mut truncated = f.truncated.unwrap_or(false);
             if content.len() > GIST_FILE_CAP {
@@ -572,6 +576,7 @@ fn parse_gist(json: &[u8]) -> Result<Vec<GistFile>, FetchError> {
                 language: f.language,
                 content,
                 truncated,
+                binary,
             }
         })
         .collect())
@@ -1248,6 +1253,9 @@ mod tests {
         assert!(!files[1].truncated);
         assert!(files[2].truncated);
         assert_eq!(files[3].content, "");
+        // No content from the API: a binary file, not an empty one.
+        assert!(files[3].binary);
+        assert!(!files[1].binary);
     }
 
     #[test]

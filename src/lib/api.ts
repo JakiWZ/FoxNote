@@ -382,6 +382,8 @@ export interface GistFile {
   language: string | null;
   content: string;
   truncated: boolean;
+  /** No content from GitHub: shown as a link, not as empty code. */
+  binary: boolean;
 }
 /** Rejects with the generic «Anteprima non disponibile». */
 export const embedGist = (id: string) => invoke<GistFile[]>("embed_gist", { id });
