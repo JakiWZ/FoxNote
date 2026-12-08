@@ -89,13 +89,22 @@ fn is_public(ip: IpAddr) -> bool {
                 let [.., a, b, c, d] = v6.octets();
                 return is_public_v4(Ipv4Addr::new(a, b, c, d));
             }
+            // 6to4 2002::/16 carries the IPv4 in segments 1-2.
+            if seg[0] == 0x2002 {
+                let [a, b] = seg[1].to_be_bytes();
+                let [c, d] = seg[2].to_be_bytes();
+                return is_public_v4(Ipv4Addr::new(a, b, c, d));
+            }
             let first = seg[0];
             !(v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
                 || (first & 0xfe00) == 0xfc00 // unique local fc00::/7
                 || (first & 0xffc0) == 0xfe80 // link-local fe80::/10
-                || (first & 0xffc0) == 0xfec0) // deprecated site-local fec0::/10
+                || (first & 0xffc0) == 0xfec0 // deprecated site-local fec0::/10
+                || (first == 0x2001 && seg[1] == 0) // Teredo 2001::/32
+                || (first == 0x2001 && seg[1] == 0x0db8) // documentation 2001:db8::/32
+                || seg[..4] == [0x100, 0, 0, 0]) // discard-only 100::/64
         }
     }
 }
@@ -111,6 +120,7 @@ fn is_public_v4(ip: Ipv4Addr) -> bool {
         || (a == 100 && (b & 0xc0) == 64) // carrier-grade NAT 100.64.0.0/10
         || (a == 192 && b == 0 && c == 0) // IETF protocol assignments
         || (a == 198 && (b & 0xfe) == 18) // benchmarking 198.18.0.0/15
+        || matches!((a, b, c), (192, 0, 2) | (198, 51, 100) | (203, 0, 113)) // documentation
         || a >= 240) // reserved 240.0.0.0/4
 }
 
@@ -918,6 +928,26 @@ pub async fn vault_pdf(app: AppHandle, path: String) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn tunnels_and_documentation_ranges_are_not_public() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        // 6to4 carries the IPv4 in segments 1-2: a private one is refused, a public one allowed.
+        assert!(!is_public(ip("2002:7f00:1::1")));
+        assert!(!is_public(ip("2002:c0a8:101::1")));
+        assert!(is_public(ip("2002:5db8:d822::1")));
+        // Teredo, documentation and discard-only prefixes.
+        assert!(!is_public(ip("2001:0:4136:e378::1")));
+        assert!(!is_public(ip("2001:db8::1")));
+        assert!(!is_public(ip("100::1")));
+        assert!(!is_public(ip("192.0.2.1")));
+        assert!(!is_public(ip("198.51.100.7")));
+        assert!(!is_public(ip("203.0.113.9")));
+        // Ordinary public addresses still pass.
+        assert!(is_public(ip("2606:4700::1111")));
+        assert!(is_public(ip("2001:4860:4860::8888")));
+        assert!(is_public(ip("93.184.216.34")));
+    }
 
     #[test]
     fn pages_are_decoded_with_their_charset() {
