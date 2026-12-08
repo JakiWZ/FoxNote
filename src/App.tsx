@@ -22,7 +22,6 @@ import {
 } from "./lib/panels";
 import { EMBED_EVENT } from "./components/editor/slashComplete";
 import { loadVaults, rememberVault, forgetVault, lastVault, composeVaultPath, BENVENUTO_CONTENT, shouldReopenVault, type RecentVault } from "./lib/vaults";
-import { matchHotkey } from "./lib/settings";
 import { buildCommands } from "./lib/commands";
 import {
   useSettings,
@@ -45,6 +44,7 @@ import { useMenuActions } from "./hooks/useMenuActions";
 import { useVaultTabs } from "./hooks/useVaultTabs";
 import { useNoteIndex } from "./hooks/useNoteIndex";
 import { useSearch } from "./hooks/useSearch";
+import { useGlobalHotkeys } from "./hooks/useGlobalHotkeys";
 import "./styles.css";
 
 type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
@@ -576,33 +576,19 @@ export default function App() {
     else buildGraph();
   }, [graphMode, buildLocalGraph, buildGraph, activeTab?.name]);
 
-  // Configurable global hotkeys.
-  useEffect(() => {
-    const hk = settings.hotkeys;
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "p") {
-        e.preventDefault();
-        setPaletteCmd(true);
-        setPalette(true);
-      } else if (matchHotkey(e, hk.palette)) {
-        e.preventDefault();
-        setPaletteCmd(false);
-        setPalette((p) => !p);
-      } else if (matchHotkey(e, hk.terminal)) {
-        e.preventDefault();
-        setShowTerminal((s) => !s);
-      } else if (matchHotkey(e, hk.daily)) {
-        e.preventDefault();
-        openDailyNote();
-      } else if (matchHotkey(e, hk.settings)) {
-        e.preventDefault();
-        setShowSettings(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings]);
+  useGlobalHotkeys(settings.hotkeys, {
+    commands: () => {
+      setPaletteCmd(true);
+      setPalette(true);
+    },
+    palette: () => {
+      setPaletteCmd(false);
+      setPalette((p) => !p);
+    },
+    terminal: () => setShowTerminal((s) => !s),
+    daily: openDailyNote,
+    settings: () => setShowSettings(true),
+  });
 
   // Generic horizontal/vertical drag-resize helper.
   const startDrag = (
