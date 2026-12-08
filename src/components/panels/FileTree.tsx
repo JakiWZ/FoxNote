@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FileNode } from "../../lib/api";
 import Icon from "../shell/Icon";
-import { rowWindow } from "../../lib/virtual";
+import { rowWindow, useScrollViewport } from "../../lib/virtual";
 
 interface Props {
   nodes: FileNode[];
@@ -130,30 +130,8 @@ export default function FileTree({
   const draggedFlag = useRef(false);
 
   // The sidebar body that hosts the tree is the scroller; the tree is its only child.
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const [viewport, setViewport] = useState({ top: 0, height: 600 });
-  const empty = nodes.length === 0;
-  useEffect(() => {
-    const el = listRef.current?.parentElement;
-    if (!el) return;
-    let frame = 0;
-    const read = () => {
-      frame = 0;
-      setViewport((v) => (v.top === el.scrollTop && v.height === el.clientHeight ? v : { top: el.scrollTop, height: el.clientHeight }));
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(read);
-    };
-    read();
-    el.addEventListener("scroll", schedule, { passive: true });
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
-    ro?.observe(el);
-    return () => {
-      el.removeEventListener("scroll", schedule);
-      ro?.disconnect();
-      if (frame) cancelAnimationFrame(frame);
-    };
-  }, [empty]);
+  const [list, setList] = useState<HTMLDivElement | null>(null);
+  const viewport = useScrollViewport(list?.parentElement ?? null);
 
   const toggleOpen = (p: string) =>
     setOpenPaths((s) => {
@@ -228,13 +206,15 @@ export default function FileTree({
   };
 
   const rows = useMemo(() => flatten(nodes, openPaths), [nodes, openPaths]);
-  const win = rowWindow(viewport.top, viewport.height, ROW_H, rows.length);
+  // Clamp: a shrunk tree must not be windowed at a stale, deeper scroll position.
+  const top = Math.min(viewport.top, Math.max(0, rows.length * ROW_H - viewport.height));
+  const win = rowWindow(top, viewport.height, ROW_H, rows.length);
 
   if (nodes.length === 0) {
     return <div className="tree-empty">Cartella vuota</div>;
   }
   return (
-    <div ref={listRef} style={{ paddingTop: win.padTop, paddingBottom: win.padBottom }}>
+    <div ref={setList} style={{ paddingTop: win.padTop, paddingBottom: win.padBottom }}>
       {rows.slice(win.start, win.end).map((r) => (
         <TreeRow key={r.node.path} node={r.node} depth={r.depth} ctx={ctx} />
       ))}

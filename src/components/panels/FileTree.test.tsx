@@ -49,7 +49,10 @@ describe("FileTree — virtual rows", () => {
     // jsdom has no layout: give the sidebar a realistic visible height.
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete (document as Partial<Document>).elementFromPoint;
+  });
 
   it("draws only a few dozen rows for a folder with 5000 notes", () => {
     const { container } = renderTree([BIG]);
@@ -78,6 +81,23 @@ describe("FileTree — virtual rows", () => {
     expect(screen.queryByText("nota-0001")).toBeNull();
     expect(screen.queryByText("grande")).toBeNull();
     expect(rows(container).length).toBeLessThan(80);
+  });
+
+  it("when the tree shrinks while scrolled deep it is still drawn", async () => {
+    const after = file("/v/after.md");
+    const { scroller, rerender, props } = renderTree([BIG, after]);
+    fireEvent.click(screen.getByText("grande"));
+    scroller.scrollTop = 4000 * 23;
+    fireEvent.scroll(scroller);
+    await waitFor(() => expect(screen.getByText("nota-4000")).toBeTruthy());
+    // The watcher empties the folder before any scroll event reports the new position.
+    rerender(
+      <div className="sidepanel-body" data-folder-path="/v">
+        <FileTree {...props} nodes={[dir("/v/grande", []), after]} />
+      </div>
+    );
+    expect(screen.getByText("grande")).toBeTruthy();
+    expect(screen.getByText("after")).toBeTruthy();
   });
 
   it("indents rows by 12px per depth level", () => {
@@ -138,10 +158,8 @@ describe("FileTree — virtual rows", () => {
     const onMove = vi.fn();
     renderTree([dir("/v/a", [file("/v/a/inside.md")]), file("/v/one.md")], { onMove });
     const folderRow = screen.getByText("a").closest(".tree-row") as HTMLElement;
-    Object.defineProperty(document, "elementFromPoint", {
-      configurable: true,
-      value: () => folderRow,
-    });
+    // jsdom has no elementFromPoint; give it one for this test only.
+    document.elementFromPoint = () => folderRow;
     fireEvent.mouseDown(screen.getByText("one"), { button: 0, clientX: 0, clientY: 50 });
     fireEvent.mouseMove(window, { clientX: 0, clientY: 0 });
     fireEvent.mouseUp(window);

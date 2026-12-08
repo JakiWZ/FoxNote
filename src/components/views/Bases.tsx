@@ -3,7 +3,7 @@ import Icon from "../shell/Icon";
 import BaseBoard from "./BaseBoard";
 import BaseCell, { display } from "./BaseCell";
 import { compareRows } from "./baseSort";
-import { rowWindow } from "../../lib/virtual";
+import { rowWindow, useScrollViewport } from "../../lib/virtual";
 import {
   addBaseOption,
   addBaseView,
@@ -49,34 +49,11 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
   const [newName, setNewName] = useState<string | null>(null);
   const [newView, setNewView] = useState<{ name: string; kind: "table" | "board" } | null>(null);
   const request = useRef(0);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const [viewport, setViewport] = useState({ top: 0, height: 600 });
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const viewport = useScrollViewport(scrollEl);
   // Una richiesta più recente può scartare quella che doveva leggere l'ordinamento
   // salvato: la richiesta resta "in debito" finché una risposta valida non lo applica.
   const wantSort = useRef(false);
-
-  // Posizione e altezza dell'area scorrevole: da qui si ricava la finestra di righe.
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    let frame = 0;
-    const read = () => {
-      frame = 0;
-      setViewport((v) => (v.top === el.scrollTop && v.height === el.clientHeight ? v : { top: el.scrollTop, height: el.clientHeight }));
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(read);
-    };
-    read();
-    el.addEventListener("scroll", schedule, { passive: true });
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
-    ro?.observe(el);
-    return () => {
-      el.removeEventListener("scroll", schedule);
-      ro?.disconnect();
-      if (frame) cancelAnimationFrame(frame);
-    };
-  }, []);
 
   const load = useCallback(
     async (initSort: boolean) => {
@@ -351,7 +328,7 @@ export default function Bases({ noteNames, vault, onOpenNote }: Props) {
 
       {error && <div className="base-error">{error}</div>}
 
-      <div className="base-scroll" ref={scrollRef}>
+      <div className="base-scroll" ref={setScrollEl}>
         {result?.notice ? (
           <div className="base-empty-hint">{result.notice}</div>
         ) : isBoard && result ? (
