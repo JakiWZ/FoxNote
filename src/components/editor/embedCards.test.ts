@@ -410,6 +410,14 @@ describe("loadPost", () => {
     expect(opener.openUrl).toHaveBeenCalledWith(POST);
   });
 
+  it("shows no date element when the post has no date", async () => {
+    api.embedPost.mockResolvedValue(post({ date: "" }));
+    const el = box();
+    await loadPost(el, POST, POST);
+    expect(el.querySelector(".post-date")).toBeNull();
+    expect(el.querySelector(".post-text")).toBeTruthy();
+  });
+
   it("keeps HTML in the text as text", async () => {
     const evil = "<img src=x onerror=alert(1)><script>alert(1)</script>";
     api.embedPost.mockResolvedValue(post({ author: evil, handle: evil, text: evil, date: evil }));

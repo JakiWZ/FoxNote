@@ -200,7 +200,8 @@ function renderPost(box: HTMLElement, post: Post | null, href: string) {
   const head = el("div", "post-head");
   head.append(el("span", "post-author", post.author), el("span", "post-handle", post.handle));
   const body = el("div", "embed-card-body");
-  body.append(head, el("div", "post-text", post.text), el("div", "post-date", post.date));
+  body.append(head, el("div", "post-text", post.text));
+  if (post.date) body.append(el("div", "post-date", post.date));
   if (isHttp(href)) body.append(openButton("Apri su X", href));
   box.replaceChildren(body);
 }

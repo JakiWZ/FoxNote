@@ -608,6 +608,7 @@ a.gist-raw, a.gist-truncated { color: var(--link); cursor: pointer; text-decorat
 a.gist-truncated { display: block; padding: 6px 14px; font-size: 12px; }
 .embed-gist pre { margin: 0; border-radius: 0; font-size: 12.5px; }
 /* X post (embedCards.ts): text keeps its line breaks. */
+.embed-post .embed-card-body { flex: 0 0 auto; }
 .post-head { display: flex; gap: 8px; align-items: baseline; }
 .post-author { font-weight: 600; }
 .post-handle, .post-date { font-size: 12px; color: var(--text-muted); }
