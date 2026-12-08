@@ -12,7 +12,7 @@ import {
 } from "@codemirror/view";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { PROVIDER_SANDBOX, resolveEmbed } from "../../lib/embeds";
+import { frameSandbox, isRemote, resolveEmbed } from "../../lib/embeds";
 import { browserLink, loadGist, loadLinkCard, loadPdf, loadPost, loadVideoCard } from "./embedCards";
 import { syntaxTree, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
@@ -102,12 +102,11 @@ class EmbedWidget extends WidgetType {
     const load = () => {
       this.loaded.add(this.url);
       // A remote PDF is framed from a local copy, never from its site.
-      if (r.kind === "pdf" && /^https?:\/\//i.test(r.src)) return void loadPdf(wrap, r.src);
+      if (r.kind === "pdf" && isRemote(r)) return void loadPdf(wrap, r.src);
       const frame = document.createElement("iframe");
       frame.src = r.src;
       frame.loading = "lazy";
-      // Vault files are untrusted: an asset frame gets no scripts and no origin.
-      frame.setAttribute("sandbox", r.src.startsWith("asset:") ? "" : PROVIDER_SANDBOX);
+      frame.setAttribute("sandbox", frameSandbox(r));
       frame.setAttribute("allow", "fullscreen; clipboard-write");
       wrap.replaceChildren(frame);
     };

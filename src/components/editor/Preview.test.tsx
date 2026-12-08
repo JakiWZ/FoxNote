@@ -13,9 +13,11 @@ const api = vi.hoisted(() => ({
   embedPdf: vi.fn(async (_url: string): Promise<unknown> => "/cache/embeds/pdf/1.pdf"),
 }));
 vi.mock("../../lib/api", () => api);
+// Windows and Android serve assets from http://asset.localhost/ instead.
+const asset = vi.hoisted(() => ({ base: "asset://localhost/" }));
 vi.mock("@tauri-apps/api/core", async (orig) => ({
   ...(await orig<typeof import("@tauri-apps/api/core")>()),
-  convertFileSrc: (p: string) => `asset://localhost/${encodeURIComponent(p)}`,
+  convertFileSrc: (p: string) => `${asset.base}${encodeURIComponent(p)}`,
 }));
 const opener = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
 vi.mock("@tauri-apps/plugin-opener", () => opener);
@@ -260,6 +262,25 @@ describe("Preview — PDF nel vault", () => {
     const frame = container.querySelector("iframe")!;
     expect(frame.getAttribute("src")).toMatch(/^asset:/);
     expect(frame.getAttribute("sandbox")).toBe("");
+  });
+
+  it("tells vault from remote by the note's link, not the asset URL (Windows: http://asset.localhost)", async () => {
+    asset.base = "http://asset.localhost/";
+    try {
+      resetCardCache();
+      api.embedPdf.mockClear();
+      const vault = show(block("foo.pdf")).container;
+      await waitFor(() => expect(vault.querySelector("iframe")).toBeTruthy());
+      const frame = vault.querySelector("iframe")!;
+      expect(frame.getAttribute("src")).toMatch(/^http:\/\/asset\.localhost\//);
+      expect(api.embedPdf).not.toHaveBeenCalled();
+      expect(frame.getAttribute("sandbox")).toBe("");
+      const remote = show(block("https://example.com/paper.pdf")).container;
+      await waitFor(() => expect(remote.querySelector("iframe")).toBeTruthy());
+      expect(api.embedPdf).toHaveBeenCalledWith("https://example.com/paper.pdf");
+    } finally {
+      asset.base = "asset://localhost/";
+    }
   });
 });
 

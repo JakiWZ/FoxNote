@@ -7,7 +7,7 @@ import DOMPurify from "dompurify";
 import "katex/dist/katex.min.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { PROVIDER_SANDBOX, resolveEmbed } from "../../lib/embeds";
+import { frameSandbox, isRemote, resolveEmbed } from "../../lib/embeds";
 import { loadGist, loadLinkCard, loadPdf, loadPost, loadVideoCard } from "./embedCards";
 
 interface Props {
@@ -205,8 +205,10 @@ function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
     const cls = `embed-box embed-${r.aspect}`;
     if (r.kind === "iframe" || r.kind === "pdf") {
       // A remote PDF is framed from a local copy (see fillEmbed), never from its site.
-      const remotePdf = r.kind === "pdf" && /^https?:\/\//i.test(r.src) ? " data-embed-pdf" : "";
-      return `<div class="${cls}" data-embed-nonce="${nonce}" data-embed-src="${escapeAttr(r.src)}"${remotePdf}>${embedPlaceholder(
+      const remotePdf = r.kind === "pdf" && isRemote(r) ? " data-embed-pdf" : "";
+      return `<div class="${cls}" data-embed-nonce="${nonce}" data-embed-src="${escapeAttr(
+        r.src
+      )}" data-embed-sandbox="${frameSandbox(r)}"${remotePdf}>${embedPlaceholder(
         r.provider,
         lines[0]
       )}</div>`;
@@ -285,8 +287,8 @@ function fillEmbed(box: HTMLElement, nonce: string) {
     // Defence in depth: even with a valid nonce, never load a URL the provider
     // allowlist would not have produced.
     if (!/^https?:\/\//i.test(src) && !src.startsWith("asset:")) return;
-    // Vault files are untrusted: an asset frame gets no scripts and no origin.
-    frame.setAttribute("sandbox", src.startsWith("asset:") ? "" : PROVIDER_SANDBOX);
+    // Chosen at render time from the note's link (see frameSandbox); missing means strictest.
+    frame.setAttribute("sandbox", box.getAttribute("data-embed-sandbox") ?? "");
     frame.setAttribute("allow", "fullscreen; clipboard-write");
     frame.setAttribute("allowfullscreen", "");
     frame.src = src;
@@ -424,7 +426,7 @@ export default function Preview({
         // confirmation prompt for unknown domains.
         ADD_ATTR: [
           "data-wiki", "data-tag", "data-task", "class", "width", "target", "id",
-          "data-embed-url", "data-embed-src", "data-embed-nonce",
+          "data-embed-url", "data-embed-src", "data-embed-nonce", "data-embed-sandbox",
           "data-embed-html", "data-embed-thumb", "data-embed-gist", "data-embed-post", "data-embed-pdf", "rel",
         ],
       });

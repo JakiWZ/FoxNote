@@ -359,6 +359,15 @@ function gistId(u: URL): string | null {
   return last && /^[0-9a-f]{1,64}$/i.test(last) ? last : null;
 }
 
+/**
+ * Remote or vault, from the note's own link: a vault file's converted URL is
+ * asset:// on macOS but http://asset.localhost/ on Windows and Android.
+ */
+export const isRemote = (r: ResolvedEmbed) => /^https?:\/\//i.test(r.href);
+
+/** Sandbox for a framed embed: providers need their origin; vault files are untrusted, so no scripts, no origin. */
+export const frameSandbox = (r: ResolvedEmbed) => (isRemote(r) ? PROVIDER_SANDBOX : "");
+
 export function findProvider(url: string): Provider | null {
   const u = parse(url);
   if (!u) return null;

@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { cellOffset, livePreview } from "./livePreview";
 import { PROVIDER_SANDBOX } from "../../lib/embeds";
+import { resetCardCache } from "./embedCards";
 
 const api = vi.hoisted(() => ({
   embedPost: vi.fn(async (_url: string) => ({ author: "jack", handle: "@jack", text: "just setting up my twttr", date: "March 21, 2006", url: "https://x.com/jack/status/20" })),
@@ -38,13 +39,13 @@ const NOTE = [
   "Testo dopo.",
 ].join("\n");
 
-function mount(doc: string, memorySaver = false) {
+function mount(doc: string, memorySaver = false, toLocalSrc = (p: string) => `asset://localhost/${p}`) {
   const parent = document.createElement("div");
   document.body.appendChild(parent);
   const view = new EditorView({
     state: EditorState.create({
       doc,
-      extensions: livePreview((p) => `asset://localhost/${p}`, memorySaver),
+      extensions: livePreview(toLocalSrc, memorySaver),
     }),
     parent,
   });
@@ -113,6 +114,21 @@ describe("livePreview con blocchi embed", () => {
     expect(frame.getAttribute("src")).toMatch(/^asset:/);
     expect(frame.getAttribute("sandbox")).toBe("");
     view.destroy();
+  });
+
+  it("tells vault from remote by the note's link, not the asset URL (Windows: http://asset.localhost)", async () => {
+    resetCardCache();
+    api.embedPdf.mockClear();
+    const windows = (p: string) => `http://asset.localhost/${p}`;
+    const vault = mount(NOTE.replace("https://www.figma.com/design/abc123/Design", "foo.pdf"), false, windows);
+    const frame = vault.parent.querySelector("iframe")!;
+    expect(frame.getAttribute("src")).toBe("http://asset.localhost/foo.pdf");
+    expect(frame.getAttribute("sandbox")).toBe("");
+    expect(api.embedPdf).not.toHaveBeenCalled();
+    vault.view.destroy();
+    const remote = mount(NOTE.replace("https://www.figma.com/design/abc123/Design", "https://example.com/paper.pdf"), false, windows);
+    await vi.waitFor(() => expect(api.embedPdf).toHaveBeenCalledWith("https://example.com/paper.pdf"));
+    remote.view.destroy();
   });
 
   it("survives an edit inside the document", () => {
