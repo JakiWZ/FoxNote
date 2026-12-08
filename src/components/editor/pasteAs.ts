@@ -109,15 +109,18 @@ function apply(view: EditorView, index: number) {
   }
   const { from, to } = m;
   let text = item.text;
+  let anchor = from + text.length;
   if (text.startsWith("```")) {
-    // A block needs its own lines.
-    const line = view.state.doc.lineAt(from);
-    if (from > line.from) text = "\n" + text;
-    if (to < view.state.doc.lineAt(to).to) text += "\n";
+    // A block needs its own lines, and the cursor goes below it: on the
+    // closing fence Live would keep showing the raw source.
+    if (from > view.state.doc.lineAt(from).from) text = "\n" + text;
+    const newlineAfter = view.state.sliceDoc(to, to + 1) === "\n";
+    if (!newlineAfter) text += "\n";
+    anchor = from + text.length + (newlineAfter ? 1 : 0);
   }
   view.dispatch({
     changes: { from, to, insert: text },
-    selection: { anchor: from + text.length },
+    selection: { anchor },
     effects: close.of(null),
     annotations: [ownChange.of(true), isolateHistory.of("full")],
     userEvent: "input",

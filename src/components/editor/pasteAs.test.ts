@@ -80,11 +80,26 @@ describe("pasteAs", () => {
     expect(labels(v)).toEqual([]);
   });
 
-  it("Embed produces the exact block", () => {
+  // The cursor must leave the closing fence: on it, Live keeps showing the raw source.
+  const cursorLine = (v: EditorView) => v.state.doc.lineAt(v.state.selection.main.head);
+
+  it("Embed at the end of the note adds a newline and puts the cursor below the block", () => {
     const v = setup();
     paste(v, "https://youtu.be/dQw4w9WgXcQ");
     pick(v, "Embed YouTube");
-    expect(v.state.doc.toString()).toBe("```embed\nhttps://youtu.be/dQw4w9WgXcQ\n```");
+    expect(v.state.doc.toString()).toBe("```embed\nhttps://youtu.be/dQw4w9WgXcQ\n```\n");
+    expect(cursorLine(v).number).toBe(4);
+    undo(v);
+    expect(v.state.doc.toString()).toBe("https://youtu.be/dQw4w9WgXcQ");
+  });
+
+  it("Embed before an existing newline adds none and puts the cursor on the next line", () => {
+    const v = setup("\nafter", 0);
+    paste(v, "https://youtu.be/dQw4w9WgXcQ");
+    pick(v, "Embed YouTube");
+    expect(v.state.doc.toString()).toBe("```embed\nhttps://youtu.be/dQw4w9WgXcQ\n```\nafter");
+    expect(cursorLine(v).text).toBe("after");
+    expect(v.state.selection.main.head).toBe(cursorLine(v).from);
   });
 
   it("Scheda produces a card: block, on its own lines inside a paragraph", () => {
@@ -92,6 +107,15 @@ describe("pasteAs", () => {
     paste(v, "https://example.com");
     pick(v, "Scheda");
     expect(v.state.doc.toString()).toBe("before \n```embed\ncard:https://example.com\n```\nafter");
+    expect(cursorLine(v).text).toBe("after");
+  });
+
+  it("Scheda at the end of a line of text adds a newline after the block", () => {
+    const v = setup("see ");
+    paste(v, "https://example.com");
+    pick(v, "Scheda");
+    expect(v.state.doc.toString()).toBe("see \n```embed\ncard:https://example.com\n```\n");
+    expect(cursorLine(v).number).toBe(5);
   });
 
   it("undo restores the plain URL in one step, then removes the paste", () => {
