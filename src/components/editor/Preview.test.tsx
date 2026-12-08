@@ -5,6 +5,7 @@ import { resetCardCache } from "./embedCards";
 
 // Like the real command offline: a rejection, never undefined.
 const api = vi.hoisted(() => ({
+  embedGist: vi.fn(async (_id: string): Promise<unknown> => [{ name: "hello_world.rb", language: "Ruby", content: "puts 1", truncated: false }]),
   embedCard: vi.fn(async (_url: string): Promise<unknown> => {
     throw "Anteprima non disponibile";
   }),
@@ -156,7 +157,7 @@ describe("Preview — Risparmio memoria attivo", () => {
   });
 
   it("keeps a loaded embed when the note is edited, and loads none that were not clicked", async () => {
-    const two = YT + "\n\n```embed\nhttps://gist.github.com/u/abc\n```";
+    const two = YT + "\n\n```embed\nhttps://embed.figma.com/design/abc/x\n```";
     const { container, rerender } = render(<Preview {...base} content={two} memorySaver />);
     await waitFor(() => expect(container.querySelectorAll("button.embed-load")).toHaveLength(2));
     fireEvent.click(loadBtn(container));
@@ -205,6 +206,16 @@ const deferred = () => {
   const promise = new Promise<ReturnType<typeof card>>((r) => (resolve = r));
   return { promise, resolve };
 };
+
+describe("Preview — Gist", () => {
+  it("shows the gist files as code, with no iframe, even with memory saver on", async () => {
+    const { container } = show(block("https://gist.github.com/octocat/6cad326836d38bd3a7ae"), true);
+    await waitFor(() => expect(container.querySelector("pre > code.hljs")).toBeTruthy());
+    expect(api.embedGist).toHaveBeenCalledWith("6cad326836d38bd3a7ae");
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector(".gist-name")?.textContent).toBe("hello_world.rb");
+  });
+});
 
 describe("Preview — schede dei link", () => {
   beforeEach(() => {

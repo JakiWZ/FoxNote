@@ -171,13 +171,25 @@ fn checked_url(url: &str) -> Result<Url, FetchError> {
 /// GET a public http(s) URL: returns the final URL, the content type and at most `cap`
 /// bytes of the body (a longer body is cut at `cap`).
 pub(crate) fn safe_get(url: &str, cap: usize) -> Result<(String, String, Vec<u8>), FetchError> {
+    safe_get_accepting(url, cap, None)
+}
+
+/// `safe_get` with an `Accept` header (JSON APIs).
+fn safe_get_accepting(
+    url: &str,
+    cap: usize,
+    accept: Option<&str>,
+) -> Result<(String, String, Vec<u8>), FetchError> {
     // One 8 s budget for the whole call, redirects and body included.
     let deadline = Instant::now() + TIMEOUT;
     let agent = agent();
     let mut current = checked_url(url)?;
     for _ in 0..=MAX_REDIRECTS {
-        let mut resp = agent
-            .get(current.as_str())
+        let mut request = agent.get(current.as_str());
+        if let Some(accept) = accept {
+            request = request.header("Accept", accept);
+        }
+        let mut resp = request
             .config()
             .timeout_global(Some(remaining(deadline)?))
             .build()
@@ -405,6 +417,8 @@ fn fetch_card(url: &str) -> Result<Card, FetchError> {
 }
 
 const UNAVAILABLE: &str = "Anteprima non disponibile";
+const GIST_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+const GIST_FILE_CAP: usize = 200 * 1024;
 
 /// Link card for `url`, from the disk cache when fresher than 7 days.
 #[tauri::command]
@@ -424,6 +438,109 @@ pub async fn embed_card(app: AppHandle, url: String) -> Result<Card, String> {
     .await
     .map_err(|e| {
         eprintln!("embed card task failed: {e}");
+        UNAVAILABLE.to_string()
+    })?
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct GistFile {
+    name: String,
+    language: Option<String>,
+    content: String,
+    truncated: bool,
+}
+
+#[derive(Deserialize)]
+struct ApiGist {
+    files: std::collections::BTreeMap<String, ApiGistFile>,
+}
+
+#[derive(Deserialize)]
+struct ApiGistFile {
+    language: Option<String>,
+    content: Option<String>,
+    truncated: Option<bool>,
+}
+
+/// Gist ids are hex (new ones 32 digits, old ones decimal); the id goes into an API path.
+fn is_gist_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The gist id of `https://gist.github.com/<user>/<id>[.js|.pibb][#file-x]`.
+#[cfg(test)]
+fn gist_id(url: &str) -> Option<String> {
+    let url = checked_url(url).ok()?;
+    if url.host_str() != Some("gist.github.com") {
+        return None;
+    }
+    let last = url.path_segments()?.rfind(|s| !s.is_empty())?;
+    let id = last.rsplit_once('.').map_or(last, |(id, ext)| match ext {
+        "js" | "pibb" | "json" => id,
+        _ => last,
+    });
+    is_gist_id(id).then(|| id.to_string())
+}
+
+fn parse_gist(json: &[u8]) -> Result<Vec<GistFile>, FetchError> {
+    let gist: ApiGist = serde_json::from_slice(json).map_err(|e| FetchError::Net(e.to_string()))?;
+    Ok(gist
+        .files
+        .into_iter()
+        .map(|(name, f)| {
+            let mut content = f.content.unwrap_or_default();
+            let mut truncated = f.truncated.unwrap_or(false);
+            if content.len() > GIST_FILE_CAP {
+                let mut end = GIST_FILE_CAP;
+                while !content.is_char_boundary(end) {
+                    end -= 1;
+                }
+                content.truncate(end);
+                truncated = true;
+            }
+            GistFile {
+                name,
+                language: f.language,
+                content,
+                truncated,
+            }
+        })
+        .collect())
+}
+
+fn fetch_gist(id: &str) -> Result<Vec<GistFile>, FetchError> {
+    let (_, _, body) = safe_get_accepting(
+        &format!("https://api.github.com/gists/{id}"),
+        HTML_CAP,
+        Some("application/vnd.github+json"),
+    )?;
+    // Cut at the cap means the JSON is incomplete.
+    if body.len() >= HTML_CAP {
+        return Err(FetchError::Net("gist response too large".into()));
+    }
+    parse_gist(&body)
+}
+
+/// The files of gist `id` from the GitHub API, from the disk cache when fresher than a day.
+#[tauri::command]
+pub async fn embed_gist(app: AppHandle, id: String) -> Result<Vec<GistFile>, String> {
+    if !is_gist_id(&id) {
+        return Err(UNAVAILABLE.to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(files) = cache_get(&app, "gist", &id, GIST_MAX_AGE) {
+            return Ok(files);
+        }
+        let files = fetch_gist(&id).map_err(|e| {
+            eprintln!("embed gist {id} failed: {e}");
+            UNAVAILABLE.to_string()
+        })?;
+        cache_put(&app, "gist", &id, &files);
+        Ok(files)
+    })
+    .await
+    .map_err(|e| {
+        eprintln!("embed gist task failed: {e}");
         UNAVAILABLE.to_string()
     })?
 }
@@ -643,5 +760,61 @@ mod tests {
         ));
         let past = Instant::now() - Duration::from_secs(1);
         assert!(matches!(remaining(past), Err(FetchError::Timeout)));
+    }
+
+    #[test]
+    fn gist_id_reads_the_id_from_gist_urls() {
+        let id = Some("6cad326836d38bd3a7ae".to_string());
+        for url in [
+            "https://gist.github.com/octocat/6cad326836d38bd3a7ae",
+            "https://gist.github.com/octocat/6cad326836d38bd3a7ae/",
+            "https://gist.github.com/octocat/6cad326836d38bd3a7ae#file-hello_world-rb",
+            "https://gist.github.com/octocat/6cad326836d38bd3a7ae.js",
+            "https://gist.github.com/octocat/6cad326836d38bd3a7ae.pibb",
+            "https://gist.github.com/6cad326836d38bd3a7ae",
+        ] {
+            assert_eq!(gist_id(url), id, "{url}");
+        }
+    }
+
+    #[test]
+    fn gist_id_refuses_everything_else() {
+        for url in [
+            "https://gist.github.com/",
+            "https://gist.github.com/octocat",
+            "https://gist.github.com/octocat/not-an-id",
+            "https://gist.github.com/octocat/abc.exe",
+            "https://example.com/octocat/6cad326836d38bd3a7ae",
+            "ftp://gist.github.com/octocat/6cad326836d38bd3a7ae",
+            "nonsense",
+        ] {
+            assert_eq!(gist_id(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn parse_gist_reads_files_and_caps_content() {
+        let big = "é".repeat(GIST_FILE_CAP);
+        let json = serde_json::json!({"files": {
+            "b.rb": {"language": "Ruby", "content": "puts 1", "truncated": false},
+            "a.txt": {"language": null, "content": big, "truncated": false},
+            "c.md": {"language": "Markdown", "content": "x", "truncated": true},
+            "d.bin": {"language": null}
+        }})
+        .to_string();
+        let files = parse_gist(json.as_bytes()).unwrap();
+        let names: Vec<_> = files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["a.txt", "b.rb", "c.md", "d.bin"]);
+        assert!(files[0].truncated && files[0].content.len() <= GIST_FILE_CAP);
+        assert_eq!(files[1].language.as_deref(), Some("Ruby"));
+        assert!(!files[1].truncated);
+        assert!(files[2].truncated);
+        assert_eq!(files[3].content, "");
+    }
+
+    #[test]
+    fn parse_gist_rejects_garbage() {
+        assert!(parse_gist(b"<html>").is_err());
+        assert!(parse_gist(br#"{"message":"Not Found"}"#).is_err());
     }
 }

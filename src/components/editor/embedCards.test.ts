@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Card } from "../../lib/api";
-import { loadLinkCard, loadVideoCard, renderLinkCard, resetCardCache } from "./embedCards";
+import type { Card, GistFile } from "../../lib/api";
+import { loadGist, loadLinkCard, loadVideoCard, renderLinkCard, resetCardCache } from "./embedCards";
 
 // Like the real command offline: a rejection, never undefined.
 const api = vi.hoisted(() => ({
+  embedGist: vi.fn(async (_id: string): Promise<unknown> => {
+    throw "Anteprima non disponibile";
+  }),
   embedCard: vi.fn(async (_url: string): Promise<unknown> => {
     throw "Anteprima non disponibile";
   }),
@@ -30,6 +33,7 @@ const box = () => {
 beforeEach(() => {
   resetCardCache();
   api.embedCard.mockReset();
+  api.embedGist.mockReset();
   opener.openUrl.mockClear();
   document.body.replaceChildren();
 });
@@ -248,5 +252,96 @@ describe("loadVideoCard", () => {
     resolve(card({ title: "Vecchia nota" }));
     await done;
     expect(el.textContent).not.toContain("Vecchia nota");
+  });
+});
+
+const GIST = "https://gist.github.com/octocat/6cad326836d38bd3a7ae";
+const ID = "6cad326836d38bd3a7ae";
+const file = (over: Partial<GistFile> = {}): GistFile => ({
+  name: "hello_world.rb",
+  language: "Ruby",
+  content: "class HelloWorld\n  def initialize(name)\n  end\nend",
+  truncated: false,
+  ...over,
+});
+
+describe("loadGist", () => {
+  it("renders each file as a highlighted <pre><code class=hljs> with its name and a raw link", async () => {
+    api.embedGist.mockResolvedValue([file(), file({ name: "b.js", language: "JavaScript", content: "const a = 1;" })]);
+    const el = box();
+    await loadGist(el, ID, GIST);
+    expect(api.embedGist).toHaveBeenCalledWith(ID);
+    const codes = el.querySelectorAll("pre > code.hljs");
+    expect(codes).toHaveLength(2);
+    expect(codes[0].querySelector(".hljs-keyword")?.textContent).toBe("class");
+    expect(codes[0].textContent).toContain("def initialize(name)");
+    const heads = el.querySelectorAll(".gist-name");
+    expect([...heads].map((h) => h.textContent)).toEqual(["hello_world.rb", "b.js"]);
+    const raw = el.querySelector<HTMLAnchorElement>("a.gist-raw");
+    expect(raw?.textContent).toBe("view raw");
+    expect(raw?.getAttribute("href")).toBe(`https://gist.github.com/octocat/${ID}/raw/hello_world.rb`);
+  });
+
+  it("keeps hostile code as text", async () => {
+    const evil = "</pre><script>alert(1)</script><img src=x onerror=alert(2)>";
+    api.embedGist.mockResolvedValue([file({ content: evil }), file({ name: "<b>x</b>", language: null, content: evil })]);
+    const el = box();
+    await loadGist(el, ID, GIST);
+    expect(el.querySelector("script")).toBeNull();
+    expect(el.querySelector("img")).toBeNull();
+    expect(el.querySelector("b")).toBeNull();
+    expect(el.querySelectorAll("pre")).toHaveLength(2);
+    expect(el.querySelector("code")?.textContent).toBe(evil);
+  });
+
+  it("falls back to auto-detection for an unknown or missing language", async () => {
+    api.embedGist.mockResolvedValue([file({ language: "Nonexistent" }), file({ language: null })]);
+    const el = box();
+    await loadGist(el, ID, GIST);
+    expect(el.querySelectorAll("pre > code.hljs")).toHaveLength(2);
+  });
+
+  it("shows «File troncato — apri su GitHub» for a truncated file", async () => {
+    api.embedGist.mockResolvedValue([file({ truncated: true }), file({ name: "ok.rb" })]);
+    const el = box();
+    await loadGist(el, ID, GIST);
+    const notes = el.querySelectorAll(".gist-truncated");
+    expect(notes).toHaveLength(1);
+    expect(notes[0].textContent).toBe("File troncato — apri su GitHub");
+    expect(notes[0].getAttribute("href")).toBe(GIST);
+  });
+
+  it("shows the link card fallback when the API fails or returns no files", async () => {
+    api.embedGist.mockRejectedValue("Anteprima non disponibile");
+    const el = box();
+    await loadGist(el, ID, GIST);
+    expect(el.textContent).toContain("Anteprima non disponibile");
+    expect(el.querySelector(`a[href="${GIST}"]`)).toBeTruthy();
+    resetCardCache();
+    api.embedGist.mockResolvedValue([]);
+    const empty = box();
+    await loadGist(empty, ID, GIST);
+    expect(empty.textContent).toContain("Anteprima non disponibile");
+  });
+
+  it("asks once per gist and draws a known one at once", async () => {
+    api.embedGist.mockResolvedValue([file()]);
+    await Promise.all([loadGist(box(), ID, GIST), loadGist(box(), ID, GIST)]);
+    const again = box();
+    void loadGist(again, ID, GIST);
+    expect(again.querySelector("pre")).toBeTruthy();
+    expect(api.embedGist).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes nothing into a box that left the page", async () => {
+    let resolve!: (f: GistFile[]) => void;
+    api.embedGist.mockReturnValue(new Promise<GistFile[]>((r) => (resolve = r)));
+    const el = box();
+    const done = loadGist(el, ID, GIST);
+    expect(el.querySelector(".embed-card-skeleton")).toBeTruthy();
+    el.remove();
+    resolve([file()]);
+    await done;
+    expect(el.querySelector("pre")).toBeNull();
   });
 });

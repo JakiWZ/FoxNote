@@ -19,10 +19,23 @@ describe("resolveEmbed — share URL to embeddable URL", () => {
     expect(r?.src).toBe("https://embed.figma.com/board/xyz/Lavagna?embed-host=foxnote");
   });
 
-  it("uses the .pibb endpoint for gists", () => {
-    const r = resolveEmbed("https://gist.github.com/octocat/aa5a315d61ae9438b18d");
-    expect(r?.kind).toBe("iframe");
-    expect(r?.src).toBe("https://gist.github.com/octocat/aa5a315d61ae9438b18d.pibb");
+  it("resolves gists to the gist id, never a frame", () => {
+    for (const url of [
+      "https://gist.github.com/octocat/aa5a315d61ae9438b18d",
+      "https://gist.github.com/octocat/aa5a315d61ae9438b18d.js",
+      "https://gist.github.com/octocat/aa5a315d61ae9438b18d#file-x-rb",
+      "https://gist.github.com/aa5a315d61ae9438b18d",
+    ]) {
+      const r = resolveEmbed(url);
+      expect(r?.kind, url).toBe("gist");
+      expect(r?.src, url).toBe("aa5a315d61ae9438b18d");
+      expect(r?.href, url).toBe(url);
+    }
+  });
+
+  it("falls back to a link card for a gist link without an id", () => {
+    expect(resolveEmbed("https://gist.github.com/octocat")?.kind).toBe("link-card");
+    expect(resolveEmbed("https://gist.github.com/octocat/not-an-id")?.kind).toBe("link-card");
   });
 
   it("maps a Drive file link to /preview", () => {

@@ -596,6 +596,17 @@ a.embed-card-title:hover { text-decoration: underline; }
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .embed-card-site { font-size: 11.5px; color: var(--text-muted); }
+/* Gist (embedCards.ts): one box per file, the code scrolls sideways. */
+.embed-gist { padding: 0; gap: 0; overflow: hidden; align-items: stretch; }
+.gist-file + .gist-file { border-top: 1px solid var(--border); }
+.gist-head {
+  display: flex; justify-content: space-between; gap: 12px; padding: 8px 14px;
+  font-size: 12px; color: var(--text-muted);
+}
+.gist-name { font-family: var(--font-mono); overflow-wrap: anywhere; }
+a.gist-raw, a.gist-truncated { color: var(--link); cursor: pointer; text-decoration: none; }
+a.gist-truncated { display: block; padding: 6px 14px; font-size: 12px; }
+.embed-gist pre { margin: 0; border-radius: 0; font-size: 12.5px; }
 .embed-card-skeleton {
   width: 100%; height: 64px; border-radius: 6px; background: var(--border);
   animation: embed-pulse 1.2s ease-in-out infinite alternate;

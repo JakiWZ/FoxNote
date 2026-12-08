@@ -105,6 +105,7 @@ pub fn run() {
             crypto::crypto_decrypt_note,
             // embeds
             unfurl::embed_card,
+            unfurl::embed_gist,
             // watcher
             watcher::watch_vault,
             // terminal

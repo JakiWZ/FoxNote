@@ -2,7 +2,9 @@
 // Live. Everything from the remote page goes in through textContent; the only
 // image accepted is a data: URL the Rust side already fetched.
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { embedCard, type Card } from "../../lib/api";
+import hljs from "highlight.js/lib/common";
+import "highlight.js/styles/atom-one-dark.css";
+import { embedCard, embedGist, type Card, type GistFile } from "../../lib/api";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) {
   const node = document.createElement(tag);
@@ -77,19 +79,20 @@ export function renderLinkCard(box: HTMLElement, card: Card | null, href: string
 // on every keystroke and Live rebuilds widgets on cursor moves and scrolling.
 // shortcut: keeps at most CACHE_MAX entries (images ~100 KB each), oldest out first.
 const CACHE_MAX = 100;
-const pending = new Map<string, Promise<Card | null>>();
-const settled = new Map<string, Card | null>();
+const pending = new Map<string, Promise<unknown>>();
+const settled = new Map<string, unknown>();
 
-function fetchCard(url: string): Promise<Card | null> {
-  let p = pending.get(url);
+/** One `load()` per `key`; a failure is remembered as null. */
+function fetchOnce<T>(key: string, load: () => Promise<T>): Promise<T | null> {
+  let p = pending.get(key) as Promise<T | null> | undefined;
   if (!p) {
-    p = embedCard(url)
+    p = load()
       .catch(() => null)
-      .then((card) => {
-        settled.set(url, card);
-        return card;
+      .then((value) => {
+        settled.set(key, value);
+        return value;
       });
-    pending.set(url, p);
+    pending.set(key, p);
     if (pending.size > CACHE_MAX) {
       const oldest = pending.keys().next().value as string;
       pending.delete(oldest);
@@ -98,6 +101,8 @@ function fetchCard(url: string): Promise<Card | null> {
   }
   return p;
 }
+
+const fetchCard = (url: string) => fetchOnce(url, () => embedCard(url));
 
 /** For tests: forget every card. */
 export function resetCardCache() {
@@ -108,7 +113,7 @@ export function resetCardCache() {
 /** Skeleton, then the card from Rust; nothing is written once `box` has left the page. */
 export async function loadLinkCard(box: HTMLElement, href: string): Promise<void> {
   // A card already known is drawn at once: no skeleton flash, no await.
-  if (settled.has(href)) return renderLinkCard(box, settled.get(href) ?? null, href);
+  if (settled.has(href)) return renderLinkCard(box, (settled.get(href) as Card | null) ?? null, href);
   skeleton(box);
   const card = await fetchCard(href);
   if (box.isConnected) renderLinkCard(box, card, href);
@@ -134,9 +139,49 @@ function renderVideoCard(box: HTMLElement, page: Card | null, pic: Card | null, 
 /** Video card: thumbnail with a play icon, the title, and «Guarda su YouTube». */
 export async function loadVideoCard(box: HTMLElement, href: string, thumb: string): Promise<void> {
   if (settled.has(href) && settled.has(thumb)) {
-    return renderVideoCard(box, settled.get(href) ?? null, settled.get(thumb) ?? null, href);
+    return renderVideoCard(box, (settled.get(href) as Card | null) ?? null, (settled.get(thumb) as Card | null) ?? null, href);
   }
   skeleton(box);
   const [page, pic] = await Promise.all([fetchCard(href), fetchCard(thumb)]);
   if (box.isConnected) renderVideoCard(box, page, pic, href);
+}
+
+function highlighted(file: GistFile): string {
+  const lang = file.language?.toLowerCase();
+  // highlight.js escapes the code; this is the only generated markup.
+  return lang && hljs.getLanguage(lang)
+    ? hljs.highlight(file.content, { language: lang, ignoreIllegals: true }).value
+    : hljs.highlightAuto(file.content).value;
+}
+
+function renderGist(box: HTMLElement, files: GistFile[] | null, id: string, href: string) {
+  if (!files?.length) return renderLinkCard(box, null, href);
+  const owner = new URL(href).pathname.split("/").filter(Boolean)[0];
+  const base = `https://gist.github.com/${owner && owner !== id ? `${owner}/` : ""}${id}`;
+  box.replaceChildren(
+    ...files.map((file) => {
+      const wrap = el("div", "gist-file");
+      const head = el("div", "gist-head");
+      head.append(
+        el("span", "gist-name", file.name),
+        browserLink("gist-raw", "view raw", `${base}/raw/${encodeURIComponent(file.name)}`)
+      );
+      const pre = document.createElement("pre");
+      const code = el("code", "hljs");
+      code.innerHTML = highlighted(file);
+      pre.append(code);
+      wrap.append(head, pre);
+      if (file.truncated) wrap.append(browserLink("gist-truncated", "File troncato — apri su GitHub", href));
+      return wrap;
+    })
+  );
+}
+
+/** The files of a gist as highlighted code; the link card when GitHub cannot be reached. */
+export async function loadGist(box: HTMLElement, id: string, href: string): Promise<void> {
+  const key = `gist:${id}`;
+  if (settled.has(key)) return renderGist(box, settled.get(key) as GistFile[] | null, id, href);
+  skeleton(box);
+  const files = await fetchOnce(key, () => embedGist(id));
+  if (box.isConnected) renderGist(box, files, id, href);
 }

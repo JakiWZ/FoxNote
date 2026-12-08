@@ -7,6 +7,7 @@ export type EmbedKind =
   | "iframe" // framed remote content
   | "pdf" // PDF viewer (local file or remote URL)
   | "html" // user-authored HTML, rendered sandboxed
+  | "gist" // GitHub Gist rebuilt from the API; `src` is the gist id
   | "link-card" // Open Graph card; unknown domains can still be framed on request
   | "video-card"; // video thumbnail card, played in the system browser
 
@@ -60,13 +61,9 @@ export const PROVIDERS: Provider[] = [
     name: "GitHub Gist",
     hosts: ["gist.github.com"],
     aspect: "tall",
-    // `.pibb` renders a bare HTML page, unlike the script-tag embed.
-    toEmbedUrl: (u) => {
-      const path = u.pathname.replace(/\.(pibb|js)$/, "").replace(/\/$/, "");
-      return path.split("/").filter(Boolean).length >= 1
-        ? `https://gist.github.com${path}.pibb`
-        : null;
-    },
+    // Never framed: resolveEmbed rebuilds the gist from the API (kind "gist").
+    toEmbedUrl: () => null,
+    frameable: false,
   },
   {
     id: "gdrive",
@@ -348,6 +345,12 @@ function youtubeId(u: URL): string | null {
   return vid && /^[\w-]+$/.test(vid) ? vid : null;
 }
 
+/** The id of `gist.github.com/<user>/<id>[.js|.pibb]` (hex, as the Rust side also requires). */
+function gistId(u: URL): string | null {
+  const last = u.pathname.split("/").filter(Boolean).pop()?.replace(/\.(js|pibb|json)$/, "");
+  return last && /^[0-9a-f]{1,64}$/i.test(last) ? last : null;
+}
+
 export function findProvider(url: string): Provider | null {
   const u = parse(url);
   if (!u) return null;
@@ -409,6 +412,10 @@ export function resolveEmbed(
         aspect: provider.aspect,
         href: value,
       };
+    }
+    const gist = provider.id === "gist" ? gistId(u) : null;
+    if (gist) {
+      return { kind: "gist", src: gist, provider: provider.name, aspect: provider.aspect, href: value };
     }
     if (provider.frameable === false) {
       return {

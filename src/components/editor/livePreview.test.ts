@@ -6,6 +6,7 @@ import { cellOffset, livePreview } from "./livePreview";
 import { PROVIDER_SANDBOX } from "../../lib/embeds";
 
 const api = vi.hoisted(() => ({
+  embedGist: vi.fn(async (_id: string) => [{ name: "hello_world.rb", language: "Ruby", content: "puts 1", truncated: false }]),
   embedCard: vi.fn(async (url: string) => ({
     title: `Titolo di ${url}`,
     description: "",
@@ -28,7 +29,7 @@ const NOTE = [
   "# Nota",
   "",
   "```embed",
-  "https://gist.github.com/octocat/aa5a315d61ae9438b18d",
+  "https://www.figma.com/design/abc123/Design",
   "```",
   "",
   "Testo dopo.",
@@ -67,12 +68,21 @@ describe("livePreview con blocchi embed", () => {
     const { view, parent } = mount(NOTE, true);
     expect(parent.querySelector("iframe")).toBeNull();
     const btn = parent.querySelector<HTMLButtonElement>("button.embed-load");
-    expect(btn?.textContent).toBe("Carica GitHub Gist");
+    expect(btn?.textContent).toBe("Carica Figma");
     btn!.click();
     expect(parent.querySelectorAll("iframe")).toHaveLength(1);
     view.dispatch({ selection: { anchor: NOTE.indexOf("https://") } });
     view.dispatch({ selection: { anchor: 0 } });
     expect(parent.querySelectorAll("iframe")).toHaveLength(1);
+    view.destroy();
+  });
+
+  it("renders a gist as code, not as an iframe", async () => {
+    const gist = NOTE.replace("https://www.figma.com/design/abc123/Design", "https://gist.github.com/octocat/6cad326836d38bd3a7ae");
+    const { view, parent } = mount(gist, true);
+    await vi.waitFor(() => expect(parent.querySelector("pre > code.hljs")).toBeTruthy());
+    expect(parent.querySelector("iframe")).toBeNull();
+    expect(parent.querySelector(".gist-name")?.textContent).toBe("hello_world.rb");
     view.destroy();
   });
 

@@ -375,3 +375,13 @@ export interface Card {
 }
 /** Rejects with the generic «Anteprima non disponibile». */
 export const embedCard = (url: string) => invoke<Card>("embed_card", { url });
+
+// ---- GitHub Gists (the files come from api.github.com, fetched by Rust) ----
+export interface GistFile {
+  name: string;
+  language: string | null;
+  content: string;
+  truncated: boolean;
+}
+/** Rejects with the generic «Anteprima non disponibile». */
+export const embedGist = (id: string) => invoke<GistFile[]>("embed_gist", { id });
