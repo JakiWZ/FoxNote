@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { history, insertNewline, undo } from "@codemirror/commands";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { pasteAs } from "./pasteAs";
 
 const views: EditorView[] = [];
@@ -12,7 +13,8 @@ function setup(doc = "", anchor = doc.length, head = anchor) {
     state: EditorState.create({
       doc,
       selection: { anchor, head },
-      extensions: [history(), pasteAs()],
+      // The real editor parses Markdown: code detection reads its syntax tree.
+      extensions: [history(), markdown({ base: markdownLanguage }), pasteAs()],
     }),
     parent: document.body,
   });
@@ -70,6 +72,47 @@ describe("pasteAs", () => {
     const v = setup(doc);
     paste(v, "https://example.com");
     expect(labels(v)).toEqual([]);
+  });
+
+  it.each([
+    ["at the end of the opening fence line", "```embed", 8],
+    ["inside a ~~~ block that contains a ``` line", "~~~\n```\n", 8],
+    ["inside inline code", "use `ab` here", 6],
+  ])("opens no menu %s", (_name, doc, at) => {
+    const v = setup(doc, at);
+    paste(v, "https://example.com");
+    expect(labels(v)).toEqual([]);
+  });
+
+  it("opens the menu after a closed fence", () => {
+    const v = setup("```\ncode\n```\n");
+    paste(v, "https://example.com");
+    expect(labels(v)).toEqual(["URL", "Link", "Scheda"]);
+  });
+
+  it("opens no menu for a URL with a backtick, which would break the embed block", () => {
+    const v = setup();
+    paste(v, "https://example.com/a```b");
+    expect(labels(v)).toEqual([]);
+  });
+
+  it("Link keeps the Markdown valid for IPv6 hosts and parentheses", () => {
+    const v = setup();
+    paste(v, "http://[::1]:8080/a");
+    pick(v, "Link");
+    expect(v.state.doc.toString()).toBe("[::1](http://[::1]:8080/a)");
+    const w = setup();
+    paste(w, "https://en.wikipedia.org/wiki/Foo_(bar");
+    pick(w, "Link");
+    expect(w.state.doc.toString()).toBe("[en.wikipedia.org](https://en.wikipedia.org/wiki/Foo_%28bar)");
+  });
+
+  it("a second paste while the menu is open points assistive tech at the new list", () => {
+    const v = setup();
+    paste(v, "https://example.com/a");
+    paste(v, "https://example.com/b");
+    const list = v.dom.querySelector(".cm-paste-menu")!;
+    expect(v.contentDOM.getAttribute("aria-controls")).toBe(list.id);
   });
 
   it("Link wraps the host", () => {
@@ -161,12 +204,11 @@ describe("pasteAs", () => {
     expect(labels(v)).toEqual([]);
   });
 
-  it("pasting over a selection replaces it", () => {
+  it("pasting over a selection leaves it to lang-markdown, which links the selected text", () => {
     const v = setup("old text", 0, 3);
     paste(v, "https://example.com");
-    expect(v.state.doc.toString()).toBe("https://example.com text");
-    pick(v, "Link");
-    expect(v.state.doc.toString()).toBe("[example.com](https://example.com) text");
+    expect(v.state.doc.toString()).toBe("[old](https://example.com) text");
+    expect(labels(v)).toEqual([]);
   });
 
   it("Enter right after the paste closes the menu and lets the newline through", () => {

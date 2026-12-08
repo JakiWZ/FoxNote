@@ -3,6 +3,7 @@
 import { Annotation, EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, ViewPlugin, keymap, showTooltip, type Tooltip } from "@codemirror/view";
 import { isolateHistory } from "@codemirror/commands";
+import { syntaxTree } from "@codemirror/language";
 import { resolveEmbed } from "../../lib/embeds";
 
 interface Item {
@@ -34,7 +35,8 @@ const EMBED_KINDS = new Set(["iframe", "video-card", "gist", "post", "pdf"]);
 /** The text if it is exactly one http(s) URL once trimmed, else null. */
 function lonelyUrl(text: string): string | null {
   const t = text.trim();
-  if (!/^https?:\/\/\S+$/i.test(t)) return null;
+  // No backticks: one would close the embed block early.
+  if (!/^https?:\/\/[^\s`]+$/i.test(t)) return null;
   try {
     new URL(t);
     return t;
@@ -43,19 +45,22 @@ function lonelyUrl(text: string): string | null {
   }
 }
 
-/** True when `pos` sits inside an unclosed ``` fence (code or embed block). */
-function inFence(state: EditorState, pos: number): boolean {
-  const upto = state.doc.lineAt(pos).number - 1;
-  let open = false;
-  for (let n = 1; n <= upto; n++) if (/^\s*(```|~~~)/.test(state.doc.line(n).text)) open = !open;
-  return open;
+const CODE_NODES = new Set(["FencedCode", "CodeBlock", "InlineCode"]);
+
+/** True when `pos` sits in code (a fence, also unclosed, or inline code), per the Markdown parser. */
+function inCode(state: EditorState, pos: number): boolean {
+  for (let n = syntaxTree(state).resolveInner(pos, -1); ; n = n.parent) {
+    if (CODE_NODES.has(n.name)) return true;
+    if (!n.parent) return false;
+  }
 }
 
 function menuItems(url: string): Item[] {
   const block = (v: string) => `\`\`\`embed\n${v}\n\`\`\``;
   const items: Item[] = [
     { label: "URL", text: url },
-    { label: "Link", text: `[${new URL(url).hostname}](${url})` },
+    // No brackets in the label (IPv6) and no bare parentheses in the destination.
+    { label: "Link", text: `[${new URL(url).hostname.replace(/^\[|\]$/g, "")}](${url.replace(/\(/g, "%28").replace(/\)/g, "%29")})` },
   ];
   const r = resolveEmbed(url);
   if (r && EMBED_KINDS.has(r.kind)) items.push({ label: `Embed ${r.provider}`, text: block(url) });
@@ -153,7 +158,10 @@ function menuView(view: EditorView) {
     dom,
     update(u: { state: EditorState }) {
       const m = u.state.field(menuField);
-      if (m) render(m);
+      if (!m) return;
+      // A second paste reuses this view with a new menu id.
+      dom.id = `${m.id}-list`;
+      render(m);
     },
   };
 }
@@ -210,7 +218,9 @@ export function pasteAs() {
         if (!data || Array.from(data.items ?? []).some((it) => it.type.startsWith("image/"))) return false;
         const url = lonelyUrl(data.getData("text/plain"));
         const { state } = view;
-        if (!url || state.selection.ranges.length !== 1 || inFence(state, state.selection.main.from)) {
+        // Over a selection, lang-markdown's pasteURLAsLink already makes `[selection](url)`.
+        const sel = state.selection;
+        if (!url || sel.ranges.length !== 1 || !sel.main.empty || inCode(state, sel.main.from)) {
           return false;
         }
         event.preventDefault();
