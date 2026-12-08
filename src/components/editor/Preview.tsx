@@ -285,7 +285,8 @@ function fillEmbed(box: HTMLElement, nonce: string) {
     // Defence in depth: even with a valid nonce, never load a URL the provider
     // allowlist would not have produced.
     if (!/^https?:\/\//i.test(src) && !src.startsWith("asset:")) return;
-    frame.setAttribute("sandbox", PROVIDER_SANDBOX);
+    // Vault files are untrusted: an asset frame gets no scripts and no origin.
+    frame.setAttribute("sandbox", src.startsWith("asset:") ? "" : PROVIDER_SANDBOX);
     frame.setAttribute("allow", "fullscreen; clipboard-write");
     frame.setAttribute("allowfullscreen", "");
     frame.src = src;

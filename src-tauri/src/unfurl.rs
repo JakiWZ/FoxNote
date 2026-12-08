@@ -681,6 +681,14 @@ fn fetch_pdf(url: &str, path: &Path) -> Result<(), FetchError> {
     fs::rename(&tmp, path).map_err(io)
 }
 
+/// Runs `fetch`; if it fails but an older copy is on disk, that copy is still good.
+fn refresh_pdf(
+    path: &Path,
+    fetch: impl FnOnce() -> Result<(), FetchError>,
+) -> Result<(), FetchError> {
+    fetch().or_else(|e| if path.is_file() { Ok(()) } else { Err(e) })
+}
+
 /// A remote PDF downloaded into the embeds cache (reused for 7 days); returns its
 /// absolute path, which is the only file this call opens to the asset protocol.
 #[tauri::command]
@@ -690,10 +698,12 @@ pub async fn embed_pdf(app: AppHandle, url: String) -> Result<String, String> {
             .ok_or_else(|| UNAVAILABLE.to_string())?
             .with_extension("pdf");
         if !is_fresh(&path, PDF_MAX_AGE) {
-            fetch_pdf(&url, &path).map_err(|e| {
-                eprintln!("embed pdf failed for {}: {e}", loggable(&url));
-                UNAVAILABLE.to_string()
-            })?;
+            let fetch = || {
+                fetch_pdf(&url, &path).inspect_err(|e| {
+                    eprintln!("embed pdf failed for {}: {e}", loggable(&url));
+                })
+            };
+            refresh_pdf(&path, fetch).map_err(|_| UNAVAILABLE.to_string())?;
         }
         // The asset protocol compares canonical paths.
         let path = path.canonicalize().map_err(|e| {
@@ -1090,6 +1100,22 @@ mod tests {
         assert!(is_fresh(&path, PDF_MAX_AGE));
         assert!(!is_fresh(&path, Duration::ZERO));
         assert!(!is_fresh(&dir.join("missing.pdf"), PDF_MAX_AGE));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn stale_pdf_copy_survives_a_failed_refresh() {
+        let dir = std::env::temp_dir().join(format!("foxnote-stale-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("old.pdf");
+        fs::write(&old, b"%PDF-1.4").unwrap();
+        let fail = || Err(FetchError::Net("offline".into()));
+        // Failed refresh with an older copy on disk: keep using the copy.
+        assert!(refresh_pdf(&old, fail).is_ok());
+        // Failed refresh and nothing on disk: the error surfaces.
+        assert!(refresh_pdf(&dir.join("none.pdf"), fail).is_err());
+        // A successful refresh is not touched by the fallback.
+        assert!(refresh_pdf(&old, || Ok(())).is_ok());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

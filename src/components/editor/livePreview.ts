@@ -106,7 +106,8 @@ class EmbedWidget extends WidgetType {
       const frame = document.createElement("iframe");
       frame.src = r.src;
       frame.loading = "lazy";
-      frame.setAttribute("sandbox", PROVIDER_SANDBOX);
+      // Vault files are untrusted: an asset frame gets no scripts and no origin.
+      frame.setAttribute("sandbox", r.src.startsWith("asset:") ? "" : PROVIDER_SANDBOX);
       frame.setAttribute("allow", "fullscreen; clipboard-write");
       wrap.replaceChildren(frame);
     };

@@ -253,6 +253,16 @@ describe("Preview — PDF remoto", () => {
   });
 });
 
+describe("Preview — PDF nel vault", () => {
+  it("frames a vault PDF with an empty sandbox: no scripts, no same-origin", async () => {
+    const { container } = show(block("foo.pdf"));
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    const frame = container.querySelector("iframe")!;
+    expect(frame.getAttribute("src")).toMatch(/^asset:/);
+    expect(frame.getAttribute("sandbox")).toBe("");
+  });
+});
+
 describe("Preview — X post", () => {
   it("shows the post as a card, with no iframe, even with memory saver on", async () => {
     const { container } = show(block("https://x.com/jack/status/20"), true);

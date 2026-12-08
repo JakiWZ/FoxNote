@@ -107,6 +107,14 @@ describe("livePreview con blocchi embed", () => {
     view.destroy();
   });
 
+  it("frames a vault PDF with an empty sandbox: no scripts, no same-origin", () => {
+    const { view, parent } = mount(NOTE.replace("https://www.figma.com/design/abc123/Design", "foo.pdf"));
+    const frame = parent.querySelector("iframe")!;
+    expect(frame.getAttribute("src")).toMatch(/^asset:/);
+    expect(frame.getAttribute("sandbox")).toBe("");
+    view.destroy();
+  });
+
   it("survives an edit inside the document", () => {
     const { view } = mount(NOTE);
     expect(() =>
