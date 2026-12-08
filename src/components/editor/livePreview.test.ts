@@ -188,6 +188,33 @@ describe("livePreview con blocchi embed", () => {
     view.destroy();
   });
 
+  it("a card that answers after a note switch writes into neither note", async () => {
+    let resolve!: (c: Awaited<ReturnType<typeof api.embedCard>>) => void;
+    api.embedCard.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    const first = mount("Prima\n\n```embed\nhttps://github.com/a/lenta\n```\n");
+    await vi.waitFor(() => expect(first.parent.querySelector(".embed-card-skeleton")).toBeTruthy());
+    // The app destroys the view on a note switch and builds a new one.
+    first.view.destroy();
+    const second = mount("Altra nota\n");
+    resolve({ title: "Vecchia scheda", description: "", site: "", image: null, url: "https://github.com/a/lenta" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.body.textContent).not.toContain("Vecchia scheda");
+    second.view.destroy();
+  });
+
+  it("a card that answers after the note was replaced (external reload) is not drawn", async () => {
+    let resolve!: (c: Awaited<ReturnType<typeof api.embedCard>>) => void;
+    api.embedCard.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    const { view, parent } = mount("Prima\n\n```embed\nhttps://github.com/a/ricarica\n```\n");
+    await vi.waitFor(() => expect(parent.querySelector(".embed-card-skeleton")).toBeTruthy());
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "Testo nuovo\n" } });
+    resolve({ title: "Scheda vecchia", description: "", site: "", image: null, url: "https://github.com/a/ricarica" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(parent.textContent).not.toContain("Scheda vecchia");
+    expect(parent.textContent).toContain("Testo nuovo");
+    view.destroy();
+  });
+
   it("shows YouTube as a video card, never as an iframe", async () => {
     const { view, parent } = mount("Testo\n\n```embed\nhttps://youtu.be/aqz-KE-bpKQ\n```\n\nx");
     await vi.waitFor(() => expect(parent.textContent).toContain("Guarda su YouTube"));

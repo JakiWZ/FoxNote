@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
-import { history, insertNewline, undo } from "@codemirror/commands";
+import { EditorView, keymap } from "@codemirror/view";
+import { history, historyKeymap, insertNewline, undo } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { pasteAs } from "./pasteAs";
 
@@ -14,7 +14,7 @@ function setup(doc = "", anchor = doc.length, head = anchor) {
       doc,
       selection: { anchor, head },
       // The real editor parses Markdown: code detection reads its syntax tree.
-      extensions: [history(), markdown({ base: markdownLanguage }), pasteAs()],
+      extensions: [history(), keymap.of(historyKeymap), markdown({ base: markdownLanguage }), pasteAs()],
     }),
     parent: document.body,
   });
@@ -22,11 +22,11 @@ function setup(doc = "", anchor = doc.length, head = anchor) {
   return view;
 }
 
-function paste(view: EditorView, text: string) {
+function paste(view: EditorView, text: string, items: { type: string }[] = []) {
   const ev = new Event("paste", { bubbles: true, cancelable: true }) as Event & {
     clipboardData: unknown;
   };
-  ev.clipboardData = { getData: () => text, items: [] };
+  ev.clipboardData = { getData: () => text, items };
   view.contentDOM.dispatchEvent(ev);
   return ev;
 }
@@ -187,6 +187,29 @@ describe("pasteAs", () => {
     key("ArrowDown");
     key("Enter");
     expect(v.state.doc.toString()).toBe("[example.com](https://example.com)");
+  });
+
+  it("ArrowUp from the first entry wraps to the last", () => {
+    const v = setup();
+    paste(v, "https://example.com");
+    v.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    v.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(v.state.doc.toString()).toBe("```embed\ncard:https://example.com\n```\n");
+  });
+
+  it("pasting an image with a URL beside it is left to the editor: no menu", () => {
+    const v = setup();
+    paste(v, "https://example.com/a.png", [{ type: "image/png" }]);
+    expect(labels(v)).toEqual([]);
+  });
+
+  // jsdom is not a Mac: Mod-z is Ctrl+Z here, ⌘Z in the app.
+  it("Mod-z with the menu open closes it and removes the paste", () => {
+    const v = setup("a ");
+    paste(v, "https://example.com");
+    v.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+    expect(v.state.doc.toString()).toBe("a ");
+    expect(labels(v)).toEqual([]);
   });
 
   it("a click outside closes the menu keeping the URL", () => {
