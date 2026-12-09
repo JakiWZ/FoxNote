@@ -290,7 +290,7 @@ describe("casella spuntata subito dopo aver scritto", () => {
     vi.mocked(readFile).mockResolvedValue("- [ ] compito");
   });
 
-  it.fails("a checkbox clicked in the same update as typing is still written to disk", async () => {
+  it("a checkbox clicked in the same update as typing is still written to disk", async () => {
     const save = vi.fn(async () => {});
     const { result } = renderHook(() => {
       const t = useTabs("/v", opts);

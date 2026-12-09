@@ -2,6 +2,7 @@
 // resolution, task toggling, drag-and-drop moves. Estratto da App.tsx per
 // ridurre la responsabilità del componente radice.
 import { useCallback, useRef } from "react";
+import { flushSync } from "react-dom";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
   movePath,
@@ -198,17 +199,22 @@ export function useFileOps(deps: FileOpsDeps) {
     // on the latest state, not a `tabs` closure that can go stale when two
     // toggles (or a toggle and an autosave) race each other. (Bug fix.)
     let next: string | null = null;
-    setTabs((ts) =>
-      ts.map((t) => {
-        if (t.path !== path) return t;
-        const content = toggleTaskAt(t.content, index);
-        if (content === null) return t;
-        next = content;
-        // We persist immediately, so clear dirty. The CodeMirror editor is
-        // reconciled by its external-content effect (Editor.tsx) on the new
-        // `content` prop.
-        return { ...t, content, saved: content, dirty: false };
-      })
+    // flushSync: React may defer an updater to the next render (it does when
+    // other updates are pending, e.g. a keystroke in the same batch). Then
+    // `next` was still null here and the tab showed "saved" with nothing on disk.
+    flushSync(() =>
+      setTabs((ts) =>
+        ts.map((t) => {
+          if (t.path !== path) return t;
+          const content = toggleTaskAt(t.content, index);
+          if (content === null) return t;
+          next = content;
+          // We persist immediately, so clear dirty. The CodeMirror editor is
+          // reconciled by its external-content effect (Editor.tsx) on the new
+          // `content` prop.
+          return { ...t, content, saved: content, dirty: false };
+        })
+      )
     );
     if (next === null) return;
     try {
