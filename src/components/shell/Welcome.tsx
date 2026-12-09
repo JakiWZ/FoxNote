@@ -8,7 +8,7 @@ import { APP_VERSION, fetchAppVersion } from "../../lib/version";
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
 /** Render a stored hotkey ("mod+shift+d") the way the platform shows it. */
-export function formatHotkey(hk: string): string {
+function formatHotkey(hk: string): string {
   return hk
     .split("+")
     .map((part) => {

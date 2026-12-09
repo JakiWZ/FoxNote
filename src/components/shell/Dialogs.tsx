@@ -80,9 +80,11 @@ export function EmbedDialog({
     : !resolved
       ? "Link non riconosciuto. Usa un URL http(s) o un PDF del vault."
       : resolved.kind === "link-card"
-        ? `${resolved.provider} non permette l'incorporamento: sarà mostrato come link.`
-        : resolved.kind === "confirm"
-          ? `Dominio non in elenco (${resolved.provider}): chiederà conferma prima di caricare.`
+        ? resolved.src
+          ? `Dominio non in elenco (${resolved.provider}): sarà mostrato come scheda, con «Apri nel browser».`
+          : `${resolved.provider} non permette l'incorporamento: sarà mostrato come scheda.`
+        : resolved.kind === "video-card"
+          ? `${resolved.provider}: scheda con anteprima, il video si apre nel browser.`
           : `Riconosciuto: ${resolved.provider}`;
 
   const submit = () => {

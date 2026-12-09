@@ -8,13 +8,15 @@ name: Analisi statica
 # strumenti di terze parti si installano invece dai loro canali ufficiali con
 # la versione fissata: preferibile a bloccare per hash un digest che non è
 # stato verificato davvero.
+# Manual only (Actions → Run workflow): the same checks run locally in the
+# git hooks (.githooks), and the private repo's Actions minutes are kept for
+# releases.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
 
 jobs:
   clippy:
@@ -77,18 +79,14 @@ jobs:
       # `-o` li lascia passare.
       - run: npm run lint
 
-  # Build check su tutte le piattaforme supportate, su ogni push/PR. Senza
-  # questo, rotture di compilazione su Windows o Linux si vedono solo al tag,
-  # quando ormai la release è già in corso.
+  # Build check on every supported platform: run it before tagging a release,
+  # so a Windows or Linux compile break shows up before the release starts.
   build-matrix:
     name: Build check (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: ubuntu-latest
-          - platform: windows-latest
-          - platform: macos-latest
+        platform: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

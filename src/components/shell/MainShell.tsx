@@ -118,13 +118,26 @@ export interface MainShellProps {
   showTerminal: boolean;
   termH: number;
   setTermH: (n: number) => void;
-  // Drag resize helper
-  startDrag: (
-    e: React.MouseEvent,
-    axis: "x" | "y",
-    set: (v: number) => void,
-    invert?: boolean
-  ) => void;
+}
+
+// Generic horizontal/vertical drag-resize helper.
+function startDrag(
+  e: React.MouseEvent,
+  axis: "x" | "y",
+  set: (v: number) => void,
+  invert = false
+) {
+  e.preventDefault();
+  const move = (ev: MouseEvent) => {
+    const v = axis === "x" ? ev.clientX : ev.clientY;
+    set(invert ? window.innerHeight - v : v);
+  };
+  const up = () => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", up);
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", up);
 }
 
 export default function MainShell(props: MainShellProps) {
@@ -143,7 +156,7 @@ export default function MainShell(props: MainShellProps) {
     openInRightPane, exportNote, saveTab, settings, updateContent, notify,
     knownNotes, resolveNote, openWiki, openPanel, setSearch, toggleTask,
     backlinks, unlinked, rightTab, setRightTab, saveRight, updateRight,
-    showTerminal, termH, setTermH, startDrag,
+    showTerminal, termH, setTermH,
   } = props;
   const [terminalAt, setTerminalAt] = useState<TerminalRequest | null>(null);
   const openTerminalAt = (dir: string) => {

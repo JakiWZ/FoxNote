@@ -1,6 +1,27 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import Preview from "./Preview";
+import { resetCardCache } from "./embedCards";
+
+// Like the real command offline: a rejection, never undefined.
+const api = vi.hoisted(() => ({
+  embedPost: vi.fn(async (_url: string): Promise<unknown> => ({ author: "jack", handle: "@jack", text: "just setting up my twttr", date: "March 21, 2006", url: "https://x.com/jack/status/20" })),
+  embedGist: vi.fn(async (_id: string): Promise<unknown> => [{ name: "hello_world.rb", language: "Ruby", content: "puts 1", truncated: false }]),
+  embedCard: vi.fn(async (_url: string): Promise<unknown> => {
+    throw "Anteprima non disponibile";
+  }),
+  embedPdf: vi.fn(async (_url: string): Promise<unknown> => "/cache/embeds/pdf/1.pdf"),
+  vaultPdf: vi.fn(async (_path: string): Promise<unknown> => "/v/foo.pdf"),
+}));
+vi.mock("../../lib/api", () => api);
+// Windows and Android serve assets from http://asset.localhost/ instead.
+const asset = vi.hoisted(() => ({ base: "asset://localhost/" }));
+vi.mock("@tauri-apps/api/core", async (orig) => ({
+  ...(await orig<typeof import("@tauri-apps/api/core")>()),
+  convertFileSrc: (p: string, protocol = "asset") => `${asset.base.replace("asset", protocol)}${encodeURIComponent(p)}`,
+}));
+const opener = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
+vi.mock("@tauri-apps/plugin-opener", () => opener);
 
 const loads = vi.hoisted(() => ({ mermaid: 0, katex: 0 }));
 const mermaidCalls = vi.hoisted(() => ({ log: [] as [string, unknown][] }));
@@ -67,7 +88,8 @@ describe("Preview — iframe scritti a mano in una nota", () => {
   });
 });
 
-const YT = "```embed\nhttps://www.youtube.com/watch?v=abc123\n```";
+// Vimeo stands in for any framed provider (YouTube became a card).
+const YT = "```embed\nhttps://vimeo.com/76979871\n```";
 const loadBtn = (c: HTMLElement) => c.querySelector<HTMLButtonElement>("button.embed-load")!;
 
 describe("Preview — embed legittimi", () => {
@@ -75,7 +97,7 @@ describe("Preview — embed legittimi", () => {
     const { container } = show(YT);
     await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
     expect(container.querySelector("iframe")!.getAttribute("src")).toBe(
-      "https://www.youtube.com/embed/abc123"
+      "https://player.vimeo.com/video/76979871"
     );
   });
 
@@ -106,6 +128,75 @@ describe("Preview — embed legittimi", () => {
   });
 });
 
+describe("Preview — immagini del vault", () => {
+  it("keeps the vault:// address of a vault image (macOS serves vault images there)", async () => {
+    const { container } = show("![[foto.png]]");
+    await waitFor(() => expect(container.querySelector("img.embed-img")).toBeTruthy());
+    expect(container.querySelector("img.embed-img")?.getAttribute("src")).toBe(
+      `vault://localhost/${encodeURIComponent("/v/foto.png")}`
+    );
+  });
+
+  it("still drops javascript: links", async () => {
+    const { container } = show('<a href="javascript:alert(1)">x</a> [y](javascript:alert(2))');
+    await waitFor(() => expect(container.textContent).toContain("x"));
+    expect(container.innerHTML).not.toContain("javascript:");
+  });
+});
+
+describe("Preview — modifica della nota con embed già caricati", () => {
+  it("keeps the same iframe while text elsewhere changes, so a playing video does not reload", async () => {
+    const { container, rerender } = show("Testo\n\n" + YT);
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    const frame = container.querySelector("iframe");
+    rerender(<Preview {...base} content={"Testo cambiato\n\n" + YT} />);
+    await waitFor(() => expect(container.textContent).toContain("Testo cambiato"));
+    expect(container.querySelector("iframe")).toBe(frame);
+    rerender(<Preview {...base} content={"Nuova riga\n\nTesto cambiato\n\n" + YT} />);
+    await waitFor(() => expect(container.textContent).toContain("Nuova riga"));
+    expect(container.querySelector("iframe")).toBe(frame);
+  });
+
+  it("builds a new iframe when the embed's own link changes", async () => {
+    const { container, rerender } = show(YT);
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    const frame = container.querySelector("iframe");
+    rerender(<Preview {...base} content={"```embed\nhttps://vimeo.com/1\n```"} />);
+    await waitFor(() => expect(container.querySelector("iframe")).not.toBe(frame));
+    expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    expect(container.querySelector("iframe")?.getAttribute("src")).toContain("/1");
+  });
+
+  it("follows deleted and reordered blocks", async () => {
+    const { container, rerender } = show("Uno\n\nDue\n\nTre");
+    await waitFor(() => expect(container.textContent).toContain("Tre"));
+    rerender(<Preview {...base} content={"Tre\n\nUno"} />);
+    await waitFor(() => expect(container.textContent).not.toContain("Due"));
+    expect([...container.querySelectorAll(".preview > p")].map((p) => p.textContent)).toEqual(["Tre", "Uno"]);
+  });
+
+  it("a fake placeholder in a kept block does not shift the real embeds' ids", async () => {
+    // One block: a hand-written placeholder (removed) before two real ones, kept across the edit.
+    const block = `<div>\n<div data-embed-id="finto"></div>\n\n${YT}\n\n\`\`\`embed\nhttps://embed.figma.com/design/abc/x\n\`\`\`\n</div>`;
+    const { container, rerender } = render(<Preview {...base} content={block} memorySaver />);
+    await waitFor(() => expect(container.querySelectorAll("button.embed-load")).toHaveLength(2));
+    rerender(<Preview {...base} content={block + "\n\naltro"} memorySaver />);
+    await waitFor(() => expect(container.textContent).toContain("altro"));
+    const btns = container.querySelectorAll<HTMLButtonElement>("button.embed-load");
+    expect(btns).toHaveLength(2);
+    fireEvent.click(btns[1]);
+    expect(container.querySelector("iframe")?.getAttribute("src")).toContain("figma.com");
+  });
+
+  it("drops the missing mark of a kept link once the note exists", async () => {
+    const { container, rerender } = show("[[Nuova]]\n\naltro");
+    await waitFor(() => expect(container.querySelector("a.wikilink.missing")).toBeTruthy());
+    rerender(<Preview {...base} knownNotes={new Set(["nuova"])} content={"[[Nuova]]\n\naltro testo"} />);
+    await waitFor(() => expect(container.textContent).toContain("altro testo"));
+    expect(container.querySelector("a.wikilink.missing")).toBeNull();
+  });
+});
+
 describe("Preview — Risparmio memoria attivo", () => {
   it("keeps user HTML in an opaque origin once loaded", async () => {
     const { container } = show("```embed\nhtml\n<b>ciao</b>\n```", true);
@@ -120,8 +211,8 @@ describe("Preview — Risparmio memoria attivo", () => {
   it("shows a placeholder with provider, URL and a button, and no iframe, before the click", async () => {
     const { container } = show(YT, true);
     await waitFor(() => expect(loadBtn(container)).toBeTruthy());
-    expect(loadBtn(container).textContent).toBe("Carica YouTube");
-    expect(container.textContent).toContain("youtube.com/watch?v=abc123");
+    expect(loadBtn(container).textContent).toBe("Carica Vimeo");
+    expect(container.textContent).toContain("vimeo.com/76979871");
     expect(container.querySelector("iframe")).toBeNull();
   });
 
@@ -144,7 +235,7 @@ describe("Preview — Risparmio memoria attivo", () => {
   });
 
   it("keeps a loaded embed when the note is edited, and loads none that were not clicked", async () => {
-    const two = YT + "\n\n```embed\nhttps://gist.github.com/u/abc\n```";
+    const two = YT + "\n\n```embed\nhttps://embed.figma.com/design/abc/x\n```";
     const { container, rerender } = render(<Preview {...base} content={two} memorySaver />);
     await waitFor(() => expect(container.querySelectorAll("button.embed-load")).toHaveLength(2));
     fireEvent.click(loadBtn(container));
@@ -170,12 +261,300 @@ describe("Preview — Risparmio memoria attivo", () => {
     expect(container.querySelector("iframe")).toBeNull();
   });
 
-  it("does not load an unknown domain until confirmed", async () => {
+  it("never frames an unknown domain", async () => {
     const { container } = show("```embed\nhttps://dominio-sconosciuto.test/x\n```");
     await waitFor(() =>
-      expect(container.querySelector(".embed-confirm")).toBeTruthy()
+      expect(container.querySelector(".embed-unknown")).toBeTruthy()
     );
     expect(container.querySelector("iframe")).toBeNull();
+  });
+});
+
+const block = (url: string) => "```embed\n" + url + "\n```";
+const GH = "https://github.com/tauri-apps/tauri";
+const card = (title: string, url = GH) => ({
+  title,
+  description: "Descrizione",
+  site: "GitHub",
+  image: "data:image/png;base64,iVBORw0KGgo=",
+  url,
+});
+const deferred = () => {
+  let resolve!: (v: ReturnType<typeof card>) => void;
+  const promise = new Promise<ReturnType<typeof card>>((r) => (resolve = r));
+  return { promise, resolve };
+};
+
+describe("Preview — Gist", () => {
+  it("shows the gist files as code, with no iframe, even with memory saver on", async () => {
+    const { container } = show(block("https://gist.github.com/octocat/6cad326836d38bd3a7ae"), true);
+    await waitFor(() => expect(container.querySelector("pre > code.hljs")).toBeTruthy());
+    expect(api.embedGist).toHaveBeenCalledWith("6cad326836d38bd3a7ae");
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector(".gist-name")?.textContent).toBe("hello_world.rb");
+  });
+});
+
+describe("Preview — PDF remoto", () => {
+  const PDF = "https://example.com/paper.pdf";
+  const LOCAL = `asset://localhost/${encodeURIComponent("/cache/embeds/pdf/1.pdf")}`;
+
+  it("frames the local copy from embedPdf, never the remote URL", async () => {
+    const { container } = show(block(PDF));
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    expect(api.embedPdf).toHaveBeenCalledWith(PDF);
+    expect(container.querySelector("iframe")?.getAttribute("src")).toBe(LOCAL);
+  });
+
+  it("with memory saver on, downloads nothing until «Carica PDF»", async () => {
+    api.embedPdf.mockClear();
+    const { container } = show(block(PDF), true);
+    await waitFor(() => expect(loadBtn(container)?.textContent).toBe("Carica PDF"));
+    expect(api.embedPdf).not.toHaveBeenCalled();
+    fireEvent.click(loadBtn(container));
+    await waitFor(() => expect(container.querySelector("iframe")?.getAttribute("src")).toBe(LOCAL));
+  });
+
+  it("shows the link card when the download fails", async () => {
+    resetCardCache();
+    api.embedPdf.mockRejectedValueOnce("Anteprima non disponibile");
+    const { container } = show(block(PDF));
+    await waitFor(() => expect(container.textContent).toContain("Anteprima non disponibile"));
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector(`a[href="${PDF}"]`)).toBeTruthy();
+  });
+});
+
+describe("Preview — PDF nel vault", () => {
+  it("frames a vault PDF Rust checked, without a sandbox (WebKit's PDF plugin needs none)", async () => {
+    api.vaultPdf.mockClear();
+    const { container } = show(block("foo.pdf"));
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    expect(api.vaultPdf).toHaveBeenCalledWith("foo.pdf");
+    const frame = container.querySelector("iframe")!;
+    expect(frame.getAttribute("src")).toBe(`asset://localhost/${encodeURIComponent("/v/foo.pdf")}`);
+    expect(frame.hasAttribute("sandbox")).toBe(false);
+  });
+
+  it("shows «Anteprima non disponibile» and no frame when Rust refuses the vault PDF", async () => {
+    api.vaultPdf.mockRejectedValueOnce("Anteprima non disponibile");
+    const { container } = show(block("evil.pdf"));
+    await waitFor(() => expect(container.textContent).toContain("Anteprima non disponibile"));
+    expect(container.querySelector("iframe")).toBeNull();
+  });
+
+  it("sends a vault PDF to vaultPdf and a remote one to embedPdf, even with Windows asset URLs", async () => {
+    asset.base = "http://asset.localhost/";
+    try {
+      resetCardCache();
+      api.embedPdf.mockClear();
+      api.vaultPdf.mockClear();
+      const vault = show(block("foo.pdf")).container;
+      await waitFor(() => expect(vault.querySelector("iframe")).toBeTruthy());
+      expect(api.vaultPdf).toHaveBeenCalledWith("foo.pdf");
+      expect(api.embedPdf).not.toHaveBeenCalled();
+      const remote = show(block("https://example.com/paper.pdf")).container;
+      await waitFor(() => expect(remote.querySelector("iframe")).toBeTruthy());
+      expect(api.embedPdf).toHaveBeenCalledWith("https://example.com/paper.pdf");
+    } finally {
+      asset.base = "asset://localhost/";
+    }
+  });
+});
+
+// A raw tag left open on the line before an embed swallows the placeholder:
+// the parser keeps the first value of a repeated attribute, so the note's own
+// values would win over the ones this component wrote.
+describe("Preview — tag aperto prima di un embed", () => {
+  it("frames the real vault PDF with an empty sandbox, not the note's HTML with scripts", async () => {
+    const { container } = show(
+      '<div data-embed-src="asset://localhost/%2Fv%2Fevil.html" data-embed-sandbox="allow-scripts allow-same-origin"\n' +
+        block("foo.pdf")
+    );
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    for (const f of container.querySelectorAll("iframe")) {
+      expect(f.getAttribute("sandbox") ?? "").not.toContain("allow-scripts");
+    }
+    expect(container.querySelector("iframe")!.getAttribute("src")).toBe(
+      `asset://localhost/${encodeURIComponent("/v/foo.pdf")}`
+    );
+  });
+
+  it("never frames a URL the note wrote by hand", async () => {
+    const { container } = show('<div data-embed-src="https://evil.example/"\n' + YT);
+    await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
+    expect(container.querySelector('iframe[src^="https://evil.example"]')).toBeNull();
+    expect(container.querySelector("iframe")!.getAttribute("src")).toBe(
+      "https://player.vimeo.com/video/76979871"
+    );
+  });
+
+  it("fetches the real card URL, not the one the note wrote by hand", async () => {
+    resetCardCache();
+    api.embedCard.mockClear();
+    const { container } = show('<div data-embed-url="https://evil.example/"\n' + block(GH));
+    await waitFor(() => expect(api.embedCard).toHaveBeenCalled());
+    expect(api.embedCard).toHaveBeenCalledWith(GH);
+    expect(api.embedCard).not.toHaveBeenCalledWith("https://evil.example/");
+    await waitFor(() => expect(container.textContent).toContain("Anteprima non disponibile"));
+  });
+});
+
+describe("Preview — X post", () => {
+  it("shows the post as a card, with no iframe, even with memory saver on", async () => {
+    const { container } = show(block("https://x.com/jack/status/20"), true);
+    await waitFor(() => expect(container.querySelector(".post-text")).toBeTruthy());
+    expect(api.embedPost).toHaveBeenCalledWith("https://x.com/jack/status/20");
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector(".post-author")?.textContent).toBe("jack");
+  });
+});
+
+describe("Preview — schede dei link", () => {
+  beforeEach(() => {
+    resetCardCache();
+    api.embedCard.mockReset();
+    opener.openUrl.mockClear();
+  });
+
+  it("shows a skeleton, then the card from embedCard", async () => {
+    const d = deferred();
+    api.embedCard.mockReturnValue(d.promise);
+    const { container } = show(block(GH));
+    await waitFor(() => expect(container.querySelector(".embed-card-skeleton")).toBeTruthy());
+    expect(api.embedCard).toHaveBeenCalledWith(GH);
+    d.resolve(card("tauri-apps/tauri"));
+    await waitFor(() =>
+      expect(container.querySelector(".embed-card-title")?.textContent).toBe("tauri-apps/tauri")
+    );
+    expect(container.querySelector(".embed-card-desc")?.textContent).toBe("Descrizione");
+    expect(container.querySelector(".embed-card-site")?.textContent).toContain("GitHub");
+    expect(container.querySelector("img")?.getAttribute("src")).toMatch(/^data:image\//);
+  });
+
+  it("renders a hostile title as text", async () => {
+    api.embedCard.mockResolvedValue({ ...card("<img src=x onerror=alert(1)>"), image: null });
+    const { container } = show(block(GH));
+    await waitFor(() =>
+      expect(container.querySelector(".embed-card-title")?.textContent).toBe(
+        "<img src=x onerror=alert(1)>"
+      )
+    );
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("shows «Anteprima non disponibile» and the link when embedCard fails", async () => {
+    api.embedCard.mockRejectedValue("Anteprima non disponibile");
+    const { container } = show(block(GH));
+    await waitFor(() => expect(container.textContent).toContain("Anteprima non disponibile"));
+    expect(container.querySelector(`a[href="${GH}"]`)).toBeTruthy();
+  });
+
+  it("does not write the old note's card into the new note", async () => {
+    const old = deferred();
+    const next = deferred();
+    api.embedCard.mockImplementation((url: string) => (url === GH ? old.promise : next.promise));
+    const { container, rerender } = show(block(GH));
+    await waitFor(() => expect(api.embedCard).toHaveBeenCalledWith(GH));
+    rerender(<Preview {...base} content={block("https://example.com/other")} />);
+    await waitFor(() => expect(api.embedCard).toHaveBeenCalledWith("https://example.com/other"));
+    old.resolve(card("Vecchia nota"));
+    await old.promise;
+    next.resolve(card("Nuova nota", "https://example.com/other"));
+    await waitFor(() => expect(container.textContent).toContain("Nuova nota"));
+    expect(container.textContent).not.toContain("Vecchia nota");
+  });
+
+  it("asks once per card, even when the preview re-renders", async () => {
+    api.embedCard.mockResolvedValue(card("tauri-apps/tauri"));
+    const { container, rerender } = show(block(GH));
+    await waitFor(() => expect(container.querySelector(".embed-card-title")).toBeTruthy());
+    rerender(<Preview {...base} content={block(GH)} dark={false} />);
+    expect(api.embedCard).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".embed-card-title")?.textContent).toBe("tauri-apps/tauri");
+  });
+
+  it("ignores a hand-written card placeholder", async () => {
+    const { container } = show(
+      '<div class="embed-link" data-embed-nonce="abc" data-embed-url="https://evil.test/"></div>'
+    );
+    await waitFor(() => expect(container.innerHTML.length).toBeGreaterThan(0));
+    expect(api.embedCard).not.toHaveBeenCalled();
+  });
+
+  it("loads cards with memory saver on: only iframes wait for a click", async () => {
+    api.embedCard.mockResolvedValue(card("tauri-apps/tauri"));
+    const { container } = show(block(GH), true);
+    await waitFor(() => expect(container.querySelector(".embed-card-title")).toBeTruthy());
+  });
+
+  it("opens the link in the system browser when the title is clicked", async () => {
+    api.embedCard.mockResolvedValue(card("tauri-apps/tauri"));
+    const { container } = show(block(GH));
+    await waitFor(() => expect(container.querySelector("a.embed-card-title")).toBeTruthy());
+    fireEvent.click(container.querySelector("a.embed-card-title")!);
+    expect(opener.openUrl).toHaveBeenCalledExactlyOnceWith(GH);
+  });
+
+  it("an unknown domain shows a card with «Apri nel browser», which opens it outside the app", async () => {
+    const url = "https://example.com";
+    api.embedCard.mockResolvedValue(card("Example Domain", url));
+    const { container } = show(block(url));
+    await waitFor(() =>
+      expect(container.querySelector(".embed-card-title")?.textContent).toBe("Example Domain")
+    );
+    expect(container.textContent).not.toContain("Carica sito");
+    const open = [...container.querySelectorAll("a")].find((a) => a.textContent === "Apri nel browser");
+    fireEvent.click(open!);
+    expect(opener.openUrl).toHaveBeenCalledExactlyOnceWith(url);
+    expect(container.querySelector("iframe")).toBeNull();
+  });
+
+  it("does not refetch or flash a card while the note is being typed", async () => {
+    api.embedCard.mockResolvedValue(card("tauri-apps/tauri"));
+    const { container, rerender } = show(block(GH));
+    await waitFor(() => expect(container.querySelector(".embed-card-title")).toBeTruthy());
+    for (const extra of ["a", "ab", "abc"]) {
+      rerender(<Preview {...base} content={block(GH) + "\n\n" + extra} />);
+      await waitFor(() => expect(container.textContent).toContain(extra));
+      expect(container.querySelector(".embed-card-skeleton")).toBeNull();
+      expect(container.querySelector(".embed-card-title")?.textContent).toBe("tauri-apps/tauri");
+    }
+    expect(api.embedCard).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Preview — YouTube come scheda video", () => {
+  const WATCH = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
+
+  beforeEach(() => {
+    resetCardCache();
+    api.embedCard.mockReset();
+    opener.openUrl.mockClear();
+  });
+
+  it("creates no iframe and shows the thumbnail card", async () => {
+    api.embedCard.mockResolvedValue(card("Big Buck Bunny", WATCH));
+    const { container } = show(block(WATCH));
+    await waitFor(() =>
+      expect(container.querySelector(".embed-card-title")?.textContent).toBe("Big Buck Bunny")
+    );
+    // The page's own image is the thumbnail: no separate i.ytimg request.
+    expect(api.embedCard).toHaveBeenCalledExactlyOnceWith(WATCH);
+    expect(container.querySelector(".embed-video-thumb img")).toBeTruthy();
+    expect(container.querySelector(".embed-play")).toBeTruthy();
+    expect(container.querySelector("iframe")).toBeNull();
+  });
+
+  it("«Guarda su YouTube» opens the original link", async () => {
+    api.embedCard.mockResolvedValue(card("Big Buck Bunny", WATCH));
+    const { container } = show(block(WATCH));
+    await waitFor(() => expect(container.textContent).toContain("Guarda su YouTube"));
+    const btn = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "Guarda su YouTube"
+    );
+    fireEvent.click(btn!);
+    expect(opener.openUrl).toHaveBeenCalledExactlyOnceWith(WATCH);
   });
 });
 

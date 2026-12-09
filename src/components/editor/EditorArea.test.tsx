@@ -6,7 +6,8 @@ import EditorArea from "./EditorArea";
 vi.mock("./EditorToolbar", () => ({ default: () => null }));
 
 const noop = () => {};
-const YT = "```embed\nhttps://www.youtube.com/watch?v=abc123\n```";
+// Vimeo stands in for any framed provider (YouTube became a card).
+const YT = "```embed\nhttps://vimeo.com/76979871\n```";
 const props: Omit<ComponentProps<typeof EditorArea>, "activeTab"> = {
   mode: "preview",
   setMode: noop,
@@ -47,10 +48,10 @@ const area = (path: string) => (
 describe("EditorArea — embed nelle anteprime", () => {
   it("does not carry a loaded embed over to another note", async () => {
     const { container, rerender } = render(area("a.md"));
-    fireEvent.click(await screen.findByRole("button", { name: "Carica YouTube" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Carica Vimeo" }));
     expect(container.querySelectorAll("iframe")).toHaveLength(1);
     rerender(area("b.md"));
-    expect(await screen.findByRole("button", { name: "Carica YouTube" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Carica Vimeo" })).toBeTruthy();
     expect(container.querySelector("iframe")).toBeNull();
   });
 });

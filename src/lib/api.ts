@@ -16,7 +16,7 @@ export interface SearchHit {
 }
 
 export const dirExists = (path: string) => invoke<boolean>("dir_exists", { path });
-/** Widen the asset protocol to exactly this vault, so images and PDFs load. */
+/** Make this the vault whose images vault:// serves and whose PDFs can be shown. */
 export const allowVaultAssets = (root: string) =>
   invoke<void>("allow_vault_assets", { root });
 
@@ -203,7 +203,7 @@ export interface BaseRow {
   folder: string;
   values: Record<string, unknown>;
 }
-export interface BaseViewInfo {
+interface BaseViewInfo {
   name: string;
   /** `table`, `board`; altri tipi (cards, list, map) si leggono come tabella. */
   type: string;
@@ -363,3 +363,44 @@ export const repoPull = (path: string) => invoke<RepoState>("repo_pull", { path 
 /** Clones into `base/name` and returns the new folder. */
 export const gitClone = (url: string, base: string, name: string) =>
   invoke<string>("git_clone", { url, base, name });
+
+// ---- Link cards (Open Graph, fetched by Rust from the linked site only) ----
+export interface Card {
+  title: string;
+  description: string;
+  site: string;
+  /** A `data:` URL, or null when the page has no usable image. */
+  image: string | null;
+  url: string;
+}
+/** Rejects with the generic «Anteprima non disponibile». */
+export const embedCard = (url: string) => invoke<Card>("embed_card", { url });
+
+// ---- GitHub Gists (the files come from api.github.com, fetched by Rust) ----
+export interface GistFile {
+  name: string;
+  language: string | null;
+  content: string;
+  truncated: boolean;
+  /** No content from GitHub: shown as a link, not as empty code. */
+  binary: boolean;
+}
+/** Rejects with the generic «Anteprima non disponibile». */
+export const embedGist = (id: string) => invoke<GistFile[]>("embed_gist", { id });
+
+// ---- X posts (from X's oEmbed endpoint, read and reduced to plain text by Rust) ----
+export interface Post {
+  author: string;
+  handle: string;
+  text: string;
+  date: string;
+  url: string;
+}
+/** Rejects with the generic «Anteprima non disponibile». */
+export const embedPost = (url: string) => invoke<Post>("embed_post", { url });
+
+// ---- Remote PDFs (downloaded by Rust into the app cache, framed from there) ----
+/** Absolute path of the cached copy; rejects with the generic «Anteprima non disponibile». */
+export const embedPdf = (url: string) => invoke<string>("embed_pdf", { url });
+/** Path of a checked copy of a vault PDF (inside the open vault, < 20 MB, starts with %PDF-). */
+export const vaultPdf = (path: string) => invoke<string>("vault_pdf", { path });

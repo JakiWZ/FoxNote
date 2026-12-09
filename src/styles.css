@@ -352,9 +352,8 @@ body {
 .editor-toolbar {
   display: flex; align-items: center; gap: 4px; padding: 5px 8px;
   border-bottom: 1px solid var(--border); background: var(--bg-sidebar);
-  white-space: nowrap; overflow-x: auto; scrollbar-width: none;
+  white-space: nowrap;
 }
-.editor-toolbar::-webkit-scrollbar { display: none; }
 
 /* Segmented control for the editor modes */
 .mode-switch {
@@ -554,6 +553,7 @@ body {
 .embed-square { aspect-ratio: 1 / 1; }
 .embed-wide { height: 160px; }
 .embed-tall { height: 520px; }
+.embed-box.embed-failed { height: auto; aspect-ratio: auto; padding: 16px 18px; }
 
 .embed-card {
   margin: 14px 0; padding: 16px 18px;
@@ -576,12 +576,71 @@ body {
 }
 .embed-load:hover { filter: brightness(1.08); }
 
+/* Link and video cards (embedCards.ts): image left, or on top when narrow. */
+.embed-link, .embed-video-card {
+  flex-direction: row; flex-wrap: wrap; gap: 14px; padding: 12px; overflow: hidden;
+}
+.embed-card-img {
+  flex: 0 0 160px; max-height: 120px; object-fit: cover; border-radius: 6px;
+}
+.embed-card-body {
+  flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px;
+  align-items: flex-start;
+}
+a.embed-card-title {
+  font-weight: 600; text-decoration: none; cursor: pointer; overflow-wrap: anywhere;
+}
+a.embed-card-title:hover { text-decoration: underline; }
+.embed-card-desc {
+  font-size: 12.5px; color: var(--text-muted);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.embed-card-site { font-size: 11.5px; color: var(--text-muted); }
+/* Gist (embedCards.ts): one box per file, the code scrolls sideways. */
+.embed-gist { padding: 0; gap: 0; overflow: hidden; align-items: stretch; }
+.gist-file + .gist-file { border-top: 1px solid var(--border); }
+.gist-head {
+  display: flex; justify-content: space-between; gap: 12px; padding: 8px 14px;
+  font-size: 12px; color: var(--text-muted);
+}
+.gist-name { font-family: var(--font-mono); overflow-wrap: anywhere; }
+a.gist-raw, a.gist-truncated { color: var(--link); cursor: pointer; text-decoration: none; }
+a.gist-truncated { display: block; padding: 6px 14px; font-size: 12px; }
+.embed-gist pre { margin: 0; border-radius: 0; font-size: 12.5px; }
+/* X post (embedCards.ts): text keeps its line breaks. */
+.embed-post .embed-card-body { flex: 0 0 auto; }
+.post-head { display: flex; gap: 8px; align-items: baseline; }
+.post-author { font-weight: 600; }
+.post-handle, .post-date { font-size: 12px; color: var(--text-muted); }
+.post-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.embed-card-skeleton {
+  width: 100%; height: 64px; border-radius: 6px; background: var(--border);
+  animation: embed-pulse 1.2s ease-in-out infinite alternate;
+}
+@keyframes embed-pulse { to { opacity: .45; } }
+.embed-video-thumb {
+  position: relative; flex: 0 0 240px; aspect-ratio: 16 / 9; cursor: pointer;
+  border-radius: 6px; overflow: hidden; background: #000;
+}
+.embed-video-thumb .embed-card-img { width: 100%; height: 100%; max-height: none; }
+.embed-play {
+  position: absolute; inset: 0; margin: auto; width: 52px; height: 52px;
+  display: grid; place-items: center; border-radius: 50%;
+  background: rgba(0, 0, 0, .65); color: #fff; font-size: 20px;
+}
+.embed-unknown { margin: 14px 0; }
+.embed-unknown > .embed-card { margin: 0 0 8px; }
+/* Also beats `.preview a`, which would turn the button's label into link blue. */
+a.embed-load, .preview a.embed-load { display: inline-block; color: #fff; text-decoration: none; }
+
 /* Formatting group: icon-only, never wraps to a second row */
-/* Keeps its natural width: the toolbar scrolls instead of hiding buttons. */
+/* Scrolls when the pane is narrow, instead of hiding buttons. The scrolling
+   lives here, not on the toolbar: a scrolling toolbar clips the "⋯" menu. */
 .format-group {
   display: flex; align-items: center; gap: 1px; margin-left: 6px;
-  flex-shrink: 0;
+  min-width: 0; overflow-x: auto; scrollbar-width: none;
 }
+.format-group::-webkit-scrollbar { display: none; }
 .format-group button {
   background: none; border: none; color: var(--text-muted); cursor: pointer;
   border-radius: 5px; padding: 0; font-size: 12px; flex-shrink: 0;
@@ -1254,6 +1313,9 @@ body {
   cursor: grab;
 }
 .kanban-card.dragging { opacity: 0.4; }
+.kanban-grip { display: flex; padding: 0 3px; margin: 0 -5px 0 -7px; color: var(--text-muted); opacity: 0.75; cursor: grab; }
+.kanban-card:hover .kanban-grip { opacity: 1; }
+.kanban-grip svg { stroke-width: 3.2; }
 .kanban-card.done .kanban-card-text { text-decoration: line-through; color: var(--text-muted); }
 .kanban-card-text {
   flex: 1;
@@ -1686,3 +1748,16 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
 .git-history-diff { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .git-history-diff-head { display: flex; gap: 8px; align-items: center; padding: 6px 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .git-history-diff .git-diff { flex: 1; max-height: none; margin: 0; }
+
+/* ---- «Incolla come…» menu ---- */
+.cm-tooltip.cm-paste-menu {
+  min-width: 150px; padding: 4px;
+  background: var(--bg-alt); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.35); font-family: var(--font-ui);
+}
+.cm-paste-menu [role=option] {
+  padding: 6px 10px; cursor: pointer; border-radius: 5px;
+  color: var(--text); font-size: 13px; line-height: 1.4;
+}
+.cm-paste-menu [role=option]:hover,
+.cm-paste-menu [role=option][aria-selected=true] { background: var(--accent-soft); }

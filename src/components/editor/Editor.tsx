@@ -3,13 +3,13 @@ import { EditorState, EditorSelection, type SelectionRange } from "@codemirror/s
 import { EditorView, keymap, highlightActiveLine, lineNumbers } from "@codemirror/view";
 import { autocompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from "@codemirror/commands";
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { languages } from "@codemirror/language-data";
+import { noteLanguage } from "./noteLanguage";
 import { syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { livePreview } from "./livePreview";
 import { wikilinkField } from "./wikilinkDecorations";
 import { wikilinkComplete } from "./wikilinkComplete";
+import { pasteAs } from "./pasteAs";
 import { slashComplete, slashAddToOptions } from "./slashComplete";
 import { savePastedImage } from "../../lib/api";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -198,7 +198,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       history(),
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
       saveKeymap,
-      markdown({ base: markdownLanguage, codeLanguages: languages }),
+      noteLanguage(),
       autocompletion({
         override: [wikilinkComplete(() => getNamesRef.current()), slashComplete()],
         addToOptions: slashAddToOptions,
@@ -213,6 +213,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       // Inline `[[wikilink]]` styling + a data-wiki attribute the click handler
       // below reads to navigate on ⌘/Ctrl+click. Active in every mode.
       wikilinkField(() => getKnownNotesRef.current?.() ?? new Set<string>()),
+      pasteAs(),
       EditorView.domEventHandlers({
         // Obsidian live-preview behaviour:
         //  - Click on a wikilink that is on the SAME line as the editor cursor:
@@ -270,7 +271,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       }),
       ...(dark ? [oneDark] : []),
       ...(live
-        ? livePreview((p) => convertFileSrc(`${vaultRef.current ?? ""}/${p}`), memorySaver)
+        ? livePreview((p) => convertFileSrc(`${vaultRef.current ?? ""}/${p}`, "vault"), memorySaver)
         : []),
     ];
 

@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react";
 import Icon from "../shell/Icon";
 import {
-  PANELS,
   panelDef,
   type PanelId,
   type PanelLayout,
@@ -97,5 +96,3 @@ export default function ActivityBar({ side, layout, onToggle, onMove, extras }: 
     </div>
   );
 }
-
-export { PANELS };

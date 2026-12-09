@@ -15,8 +15,8 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 use serde::Serialize;
+use serde_json::Value as Yaml;
 use serde_json::{Map, Value};
-use serde_yaml_ng::Value as Yaml;
 use tauri::State;
 use walkdir::WalkDir;
 
@@ -97,9 +97,9 @@ fn parse_stmt(s: &str) -> Result<Stmt, String> {
 fn parse_filter(y: &Yaml) -> Result<Filter, String> {
     match y {
         Yaml::String(s) => parse_stmt(s).map(Filter::Stmt),
-        Yaml::Mapping(m) if m.len() == 1 => {
+        Yaml::Object(m) if m.len() == 1 => {
             let (k, v) = m.iter().next().unwrap();
-            let Yaml::Sequence(items) = v else {
+            let Yaml::Array(items) = v else {
                 return Err("Filtro non valido: and/or/not vogliono una lista".into());
             };
             let items = items
@@ -107,9 +107,9 @@ fn parse_filter(y: &Yaml) -> Result<Filter, String> {
                 .map(parse_filter)
                 .collect::<Result<Vec<_>, _>>()?;
             match k.as_str() {
-                Some("and") => Ok(Filter::All(items)),
-                Some("or") => Ok(Filter::Any(items)),
-                Some("not") => Ok(Filter::NoneOf(items)),
+                "and" => Ok(Filter::All(items)),
+                "or" => Ok(Filter::Any(items)),
+                "not" => Ok(Filter::NoneOf(items)),
                 _ => Err("Filtro non valido: atteso and, or o not".into()),
             }
         }
@@ -235,14 +235,14 @@ fn scalar_text(y: &Yaml) -> Option<String> {
 }
 
 fn parse_options(y: Option<&Yaml>) -> Vec<BaseOption> {
-    let Some(Yaml::Sequence(items)) = y else {
+    let Some(Yaml::Array(items)) = y else {
         return vec![];
     };
     let mut seen = HashSet::new();
     items
         .iter()
         .filter_map(|o| match o {
-            Yaml::Mapping(_) => Some(BaseOption {
+            Yaml::Object(_) => Some(BaseOption {
                 name: o.get("name").and_then(scalar_text)?,
                 color: o.get("color").and_then(Yaml::as_str).map(String::from),
                 group: o.get("group").and_then(Yaml::as_str).and_then(norm_group),
@@ -278,12 +278,12 @@ fn parse_view(v: &Yaml, fallback: &str) -> Result<ViewDef, String> {
             .to_string(),
         filter: v.get("filters").map(parse_filter).transpose()?,
         order: match v.get("order") {
-            Some(Yaml::Sequence(s)) => s.iter().filter_map(Yaml::as_str).map(norm).collect(),
+            Some(Yaml::Array(s)) => s.iter().filter_map(Yaml::as_str).map(norm).collect(),
             _ => vec![],
         },
         sort: v
             .get("sort")
-            .and_then(Yaml::as_sequence)
+            .and_then(Yaml::as_array)
             .and_then(|s| s.first())
             .and_then(|s| {
                 let key = norm(s.get("property")?.as_str()?);
@@ -300,19 +300,18 @@ fn parse_view(v: &Yaml, fallback: &str) -> Result<ViewDef, String> {
 
 fn parse_def(text: &str, name: &str) -> Result<Def, String> {
     let y: Yaml =
-        serde_yaml_ng::from_str(text).map_err(|e| format!("File .base non valido: {e}"))?;
-    let empty = serde_yaml_ng::Mapping::new();
+        super::frontmatter::from_yaml(text).map_err(|e| format!("File .base non valido: {e}"))?;
+    let empty = serde_json::Map::new();
     let top = match &y {
-        Yaml::Mapping(m) => m,
+        Yaml::Object(m) => m,
         Yaml::Null => &empty,
         _ => return Err("File .base non valido: ci si aspetta una mappa".into()),
     };
     let filter = top.get("filters").map(parse_filter).transpose()?;
 
     let mut props = Vec::new();
-    if let Some(Yaml::Mapping(m)) = top.get("properties") {
+    if let Some(Yaml::Object(m)) = top.get("properties") {
         for (k, v) in m {
-            let Some(k) = k.as_str() else { continue };
             let key = norm(k);
             if key.starts_with("file.") || key.starts_with("formula.") {
                 continue;
@@ -330,7 +329,7 @@ fn parse_def(text: &str, name: &str) -> Result<Def, String> {
     }
 
     let views = match top.get("views") {
-        Some(Yaml::Sequence(s)) => s
+        Some(Yaml::Array(s)) => s
             .iter()
             .map(|v| parse_view(v, name))
             .collect::<Result<Vec<_>, _>>()?,
@@ -731,45 +730,41 @@ pub fn set_property_keyed(
 // riscrive il file comunque quando lo si cambia dalla sua interfaccia.
 
 fn ymap(pairs: Vec<(&str, Yaml)>) -> Yaml {
-    let mut m = serde_yaml_ng::Mapping::new();
+    let mut m = serde_json::Map::new();
     for (k, v) in pairs {
         m.insert(k.into(), v);
     }
-    Yaml::Mapping(m)
+    Yaml::Object(m)
 }
 
 fn load_base_yaml(base_path: &str, keys: &KeySet) -> Result<Yaml, String> {
     let text = read_file_keyed(base_path, keys)?;
     let y: Yaml =
-        serde_yaml_ng::from_str(&text).map_err(|e| format!("File .base non valido: {e}"))?;
+        super::frontmatter::from_yaml(&text).map_err(|e| format!("File .base non valido: {e}"))?;
     Ok(if y.is_null() {
-        Yaml::Mapping(Default::default())
+        Yaml::Object(Default::default())
     } else {
         y
     })
 }
 
 fn save_base_yaml(base_path: &str, y: &Yaml, keys: &KeySet) -> Result<(), String> {
-    write_file_keyed(
-        base_path,
-        &serde_yaml_ng::to_string(y).map_err(|e| e.to_string())?,
-        keys,
-    )
+    write_file_keyed(base_path, &super::frontmatter::to_yaml(y)?, keys)
 }
 
 fn views_of(y: &mut Yaml) -> Result<&mut Vec<Yaml>, String> {
-    y.as_mapping_mut()
+    y.as_object_mut()
         .ok_or("File .base non valido: ci si aspetta una mappa")?
-        .entry("views".into())
-        .or_insert_with(|| Yaml::Sequence(vec![]))
-        .as_sequence_mut()
+        .entry("views")
+        .or_insert_with(|| Yaml::Array(vec![]))
+        .as_array_mut()
         .ok_or_else(|| "Il campo views del .base non è una lista".to_string())
 }
 
-fn view_mut(y: &mut Yaml, view: usize) -> Result<&mut serde_yaml_ng::Mapping, String> {
+fn view_mut(y: &mut Yaml, view: usize) -> Result<&mut serde_json::Map<String, Yaml>, String> {
     views_of(y)?
         .get_mut(view)
-        .and_then(Yaml::as_mapping_mut)
+        .and_then(Yaml::as_object_mut)
         .ok_or_else(|| "Il .base non ha questa vista".to_string())
 }
 
@@ -805,7 +800,7 @@ pub fn save_base_sort_keyed(
                 ("property", prop_ref(k).into()),
                 ("direction", if desc { "DESC" } else { "ASC" }.into()),
             ]);
-            v.insert("sort".into(), Yaml::Sequence(vec![entry]));
+            v.insert("sort".into(), Yaml::Array(vec![entry]));
         }
     }
     save_base_yaml(base_path, &y, keys)
@@ -861,7 +856,7 @@ pub fn add_base_view_keyed(
             ]),
         ));
     }
-    fields.push(("order", Yaml::Sequence(order)));
+    fields.push(("order", Yaml::Array(order)));
     let views = views_of(&mut y)?;
     views.push(ymap(fields));
     let index = views.len() - 1;
@@ -943,11 +938,8 @@ pub fn add_base_option_keyed(
     let mut y = load_base_yaml(base_path, keys)?;
     let def = y
         .get_mut("properties")
-        .and_then(Yaml::as_mapping_mut)
-        .and_then(|m| {
-            m.iter_mut()
-                .find(|(k, _)| k.as_str().map(norm).as_deref() == Some(key))
-        })
+        .and_then(Yaml::as_object_mut)
+        .and_then(|m| m.iter_mut().find(|(k, _)| norm(k) == key))
         .map(|(_, v)| v)
         .ok_or_else(|| format!("La proprietà «{key}» non è dichiarata nel .base"))?;
     let ty = norm_type(def.get("type").and_then(Yaml::as_str).unwrap_or(""));
@@ -957,14 +949,14 @@ pub fn add_base_option_keyed(
         ));
     }
     let options = def
-        .as_mapping_mut()
+        .as_object_mut()
         .ok_or("Dichiarazione della proprietà non valida")?
-        .entry("options".into())
-        .or_insert_with(|| Yaml::Sequence(vec![]))
-        .as_sequence_mut()
+        .entry("options")
+        .or_insert_with(|| Yaml::Array(vec![]))
+        .as_array_mut()
         .ok_or("Il campo options non è una lista")?;
     if options.iter().any(|o| match o {
-        Yaml::Mapping(_) => o.get("name").and_then(scalar_text).as_deref() == Some(name),
+        Yaml::Object(_) => o.get("name").and_then(scalar_text).as_deref() == Some(name),
         _ => scalar_text(o).as_deref() == Some(name),
     }) {
         return Ok(());

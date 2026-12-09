@@ -1,14 +1,12 @@
-name: Fuzzing notturno
+name: Fuzzing
 
-# proptest gira a ogni push dentro `cargo test` e copre le proprietà a cui
+# proptest gira a ogni push dentro `cargo test` (test.yml) e copre le proprietà a cui
 # abbiamo pensato. Questo è la ricerca guidata dalla copertura, che costa troppo
-# per stare su ogni commit: gira di notte, a tempo limitato, e **non blocca**.
+# per stare su ogni commit: si lancia a mano (Actions → Run workflow), a tempo limitato, e **non blocca**.
 #
 # Se trova qualcosa, il caso va riportato come test unitario nel crate: il
 # corpus non è la prova, il test lo è.
 on:
-  schedule:
-    - cron: "0 3 * * *"
   workflow_dispatch:
 
 permissions:
