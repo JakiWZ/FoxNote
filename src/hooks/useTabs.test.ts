@@ -447,10 +447,7 @@ describe("saveAll, prima di uscire dall'app", () => {
     vi.mocked(readFile).mockResolvedValue("uno");
   });
 
-  // Called through a cast until it exists.
-  const saveAll = (r: unknown) => (r as { saveAll: () => Promise<void> }).saveAll();
-
-  it.fails("writes every edited tab and the right pane, even if one write fails", async () => {
+  it("writes every edited tab and the right pane, even if one write fails", async () => {
     const { result } = renderHook(() => useTabs("/v", opts));
     await act(async () => {
       await result.current.openFile(NOTE);
@@ -462,7 +459,7 @@ describe("saveAll, prima di uscire dall'app", () => {
     act(() => result.current.openInRightPane(result.current.tabs[2]));
     act(() => result.current.updateRight("uno C"));
     vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
-    await act(async () => saveAll(result.current));
+    await act(async () => result.current.saveAll());
     expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno A");
     expect(writeFile).toHaveBeenCalledWith("/v", "/v/Altra.md", "uno B");
     expect(writeFile).toHaveBeenCalledWith("/v", "/v/Pulita.md", "uno C");

@@ -291,6 +291,21 @@ export function useTabs(
   const rightRef = useRef(rightTab);
   rightRef.current = rightTab;
 
+  /** Writes every edited tab and the right pane now, before the app quits. */
+  const saveAll = useCallback(async () => {
+    const root = vaultRef.current ?? "";
+    const r = rightRef.current;
+    const edited = [...tabsRef.current, ...(r ? [r] : [])].filter((t) => t.dirty && !t.recovered);
+    // One at a time, left pane first: the right one holds the later typing of a shared note.
+    for (const t of edited) {
+      try {
+        await apiWriteFile(root, t.path, t.content);
+      } catch {
+        /* the draft is still there; quitting must not wait on a failed write */
+      }
+    }
+  }, []);
+
   /**
    * Before the vault locks: save the open notes among `encrypted` (the key is
    * still there), then close them, so no decrypted text stays on screen or in
@@ -504,6 +519,7 @@ export function useTabs(
     setRightTab,
     openFile,
     closeTab,
+    saveAll,
     followPath,
     updateContent,
     saveTab,

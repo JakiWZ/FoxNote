@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   createFile as apiCreateFile,
   createFolder as apiCreateFolder,
   writeFile as apiWriteFile,
+  quitApp,
 } from "./lib/api";
 import type { EditorHandle } from "./components/editor/Editor";
 import Welcome from "./components/shell/Welcome";
@@ -156,6 +158,7 @@ export default function App() {
     setRightTab,
     openFile: openTab,
     closeTab,
+    saveAll,
     followPath,
     updateContent,
     saveTab,
@@ -288,6 +291,21 @@ export default function App() {
     const p = navForward();
     if (p) openFile(p, true);
   };
+
+  // Quitting (Cmd+Q, closing the window) waits for this: the autosave may not
+  // have written the last typing yet, and encrypted notes keep no draft.
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let gone = false;
+    listen("quit-requested", async () => {
+      await saveAll();
+      await quitApp();
+    }).then((u) => (gone ? u() : (off = u)));
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, [saveAll]);
 
   // ---- Per-vault tab persistence (save on leave, restore on enter) ----
   const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openNote, setActivePath);

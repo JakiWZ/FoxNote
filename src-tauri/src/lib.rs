@@ -16,6 +16,7 @@ pub use crypto::KeySet;
 pub use vault::{collect_tags_keyed, list_markdown_files, search_vault_keyed};
 
 use crypto::CryptoState;
+use tauri::Manager;
 use terminal::TerminalManager;
 use watcher::WatcherState;
 
@@ -140,7 +141,53 @@ pub fn run() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_close,
+            crate::quit,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if start_quit(window.app_handle()) {
+                    api.prevent_close();
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            // `code` is None for Cmd+Q and the like, Some for `quit` below.
+            if let tauri::RunEvent::ExitRequested {
+                api, code: None, ..
+            } = event
+            {
+                if start_quit(app) {
+                    api.prevent_exit();
+                }
+            }
+        });
+}
+
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The first quit request asks the frontend to save the edits the autosave has
+/// not written yet (encrypted notes keep no draft); it then calls `quit`. If it
+/// never does, the app quits anyway after a few seconds. False when the quit is
+/// already under way, or there is no window left to save from.
+fn start_quit(app: &tauri::AppHandle) -> bool {
+    use std::sync::atomic::Ordering;
+    use tauri::Emitter;
+    if app.webview_windows().is_empty() || QUITTING.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let _ = app.emit("quit-requested", ());
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        app.exit(0);
+    });
+    true
+}
+
+/// Called by the frontend once the open notes are saved.
+#[tauri::command]
+fn quit(app: tauri::AppHandle) {
+    app.exit(0);
 }

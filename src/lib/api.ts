@@ -165,6 +165,8 @@ export const unlinkedMentions = (root: string, name: string, exclude: string) =>
 export const deletePath = (root: string, path: string) =>
   invoke<void>("delete_path", { root, path });
 export const watchVault = (path: string) => invoke<void>("watch_vault", { path });
+/** Ends the app, once the open notes are saved (see `quit-requested`). */
+export const quitApp = () => invoke<void>("quit");
 export const searchVault = (root: string, query: string) =>
   invoke<SearchHit[]>("search_vault", { root, query });
 export const listMarkdownFiles = (root: string) =>
