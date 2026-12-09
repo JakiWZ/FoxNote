@@ -109,15 +109,16 @@ export function useVaultTabs(
       // risulta attivo è quello la cui lettura da disco finisce per ultima,
       // non necessariamente quello che l'utente aveva a fuoco quando ha
       // lasciato il vault (bug fix).
-      const failed = new Set<string>();
+      const opened = new Set<string>();
       for (const p of paths) {
         if (cancelled) return;
         const res = await openFile(p);
-        if (res === "error" || res === "needs-unlock") failed.add(p);
+        if (res !== "error" && res !== "needs-unlock") opened.add(p);
       }
       if (cancelled) return;
-      // A note gone while the app was closed: the last opened tab stays active.
-      if (active && !failed.has(active)) setActivePath(active);
+      // Only a tab that is back: a note gone while the app was closed, or an
+      // active path that was no tab at all, would leave the editor blank.
+      if (active && opened.has(active)) setActivePath(active);
       liveRef.current = vault;
     })();
     return () => {

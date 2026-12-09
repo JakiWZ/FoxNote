@@ -178,7 +178,7 @@ describe("useVaultTabs — nota sparita al ripristino", () => {
     expect(setActivePath).not.toHaveBeenCalledWith("/a/gone.md");
   });
 
-  it.fails("does not activate a stored active path that is not among the saved tabs", async () => {
+  it("does not activate a stored active path that is not among the saved tabs", async () => {
     saveVaultTabs(VAULT_A, ["/a/x.md"], "/a/stale.md");
     const openFile = vi.fn(async () => "note");
     const setActivePath = vi.fn();
