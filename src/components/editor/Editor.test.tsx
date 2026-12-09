@@ -38,7 +38,7 @@ describe("Editor — testo esterno e digitazione", () => {
     expect(view.state.doc.toString()).toBe("ciao 🦊");
   });
 
-  it.fails("its own edit coming back is not read again in full", () => {
+  it("its own edit coming back is not read again in full", () => {
     function Host() {
       const [text, setText] = useState("ciao");
       return <Editor {...base} content={text} onChange={setText} />;

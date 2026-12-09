@@ -139,6 +139,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
+  const emittedRef = useRef<string | null>(null);
   const onSaveRef = useRef(onSave);
   const getNamesRef = useRef(getNoteNames);
   const onWikiClickRef = useRef(onWikiClick);
@@ -208,7 +209,9 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       ...(showLineNumbers ? [lineNumbers()] : []),
       ...(wrap ? [EditorView.lineWrapping] : []),
       EditorView.updateListener.of((u) => {
-        if (u.docChanged) onChangeRef.current(u.state.doc.toString());
+        if (!u.docChanged) return;
+        emittedRef.current = u.state.doc.toString();
+        onChangeRef.current(emittedRef.current);
       }),
       // Inline `[[wikilink]]` styling + a data-wiki attribute the click handler
       // below reads to navigate on ⌘/Ctrl+click. Active in every mode.
@@ -293,7 +296,8 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
   // If the file content changes externally (e.g. reloaded), sync it in.
   useEffect(() => {
     const view = viewRef.current;
-    if (!view) return;
+    // Our own edit coming back: the doc already holds it, skip a full read.
+    if (!view || content === emittedRef.current) return;
     const current = view.state.doc.toString();
     if (current !== content) {
       view.dispatch({

@@ -171,7 +171,7 @@ describe("wikilinkDecorations — after edits and cursor moves", () => {
     expect(list(state, field).some(([, , c]) => c.includes("missing"))).toBe(false);
   });
 
-  it.fails("a link does not span lines", () => {
+  it("a link does not span lines", () => {
     const { marks } = decosOf("x\n[[Fo\no]]", ["foo"], 0);
     expect(marks).toHaveLength(0);
   });
