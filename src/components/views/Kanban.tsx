@@ -146,6 +146,10 @@ export default function Kanban({ content, onChange }: Props) {
                     startDrag(ci, di, e);
                   }}
                 >
+                  {/* Drag handle: the card text is editable, so a press there edits instead. */}
+                  <span className="kanban-grip" title="Trascina per spostare">
+                    <Icon name="grip" size={18} />
+                  </span>
                   <input
                     type="checkbox"
                     checked={card.done}

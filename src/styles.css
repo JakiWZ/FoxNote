@@ -1313,6 +1313,9 @@ a.embed-load, .preview a.embed-load { display: inline-block; color: #fff; text-d
   cursor: grab;
 }
 .kanban-card.dragging { opacity: 0.4; }
+.kanban-grip { display: flex; padding: 0 3px; margin: 0 -5px 0 -7px; color: var(--text-muted); opacity: 0.75; cursor: grab; }
+.kanban-card:hover .kanban-grip { opacity: 1; }
+.kanban-grip svg { stroke-width: 3.2; }
 .kanban-card.done .kanban-card-text { text-decoration: line-through; color: var(--text-muted); }
 .kanban-card-text {
   flex: 1;
