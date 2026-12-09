@@ -370,16 +370,37 @@ function buildTableDecos(state: EditorState): DecorationSet {
   return builder.finish();
 }
 
+/**
+ * Can this edit make, change or swallow a table? Tables are rows with pipes;
+ * a fence, an HTML block or front matter ("---" on line 1) can swallow one.
+ * The line before and after count too: a row next to the edit may join it.
+ */
+function touchesTables(tr: Transaction): boolean {
+  let hit = false;
+  const near = (doc: Text, from: number, to: number) => {
+    const first = Math.max(1, doc.lineAt(from).number - 1);
+    const last = Math.min(doc.lines, doc.lineAt(to).number + 1);
+    return first === 1 || /[|`~<]/.test(doc.sliceString(doc.line(first).from, doc.line(last).to));
+  };
+  tr.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    hit ||= near(tr.startState.doc, fromA, toA) || near(tr.state.doc, fromB, toB);
+  });
+  return hit;
+}
+
 // A state field for the same reason as embedField: block decorations.
 const tableField = StateField.define<DecorationSet>({
   create: buildTableDecos,
   update: (deco, tr) => {
+    // An edit away from tables only shifts them: walking the whole tree for
+    // them was a large part of every keystroke on a big note.
+    if (tr.docChanged && !touchesTables(tr)) deco = deco.map(tr.changes);
     // The tree also grows without edits, as the background parser advances.
-    if (tr.docChanged || syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
+    else if (tr.docChanged || syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
       return buildTableDecos(tr.state);
     }
     // A cursor move changes something only when it enters or leaves a table.
-    const was = tr.startState.selection.main;
+    const was = tr.startState.selection.main.map(tr.changes); // in the new document
     const is = tr.state.selection.main;
     return tr.selection &&
       (touchesTable(tr.state, was.from, was.to) || touchesTable(tr.state, is.from, is.to))

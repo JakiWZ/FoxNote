@@ -446,7 +446,7 @@ describe("livePreview: tabelle dopo modifiche e spostamenti del cursore", () => 
     view.destroy();
   });
 
-  it.fails("typing away from tables does not walk the whole note", () => {
+  it("typing away from tables does not walk the whole note", () => {
     const filler = Array.from({ length: 40 }, (_, k) => `riga ${k}`).join("\n");
     const view = mountMd(`| a |\n| - |\n| 1 |\n\n${filler}`, 30);
     // Tree.prototype, without importing @lezer/common, which is not a direct dependency.
