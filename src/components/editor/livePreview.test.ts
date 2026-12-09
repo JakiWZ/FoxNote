@@ -554,3 +554,47 @@ describe("livePreview: task checkboxes", () => {
     view.destroy();
   });
 });
+
+describe("livePreview: embed dopo modifiche e spostamenti del cursore", () => {
+  const embeds = (view: EditorView) =>
+    [...view.contentDOM.querySelectorAll<HTMLElement>(":scope > [class*='embed']")].map(
+      (e) => `${e.className}|${e.querySelector("iframe")?.getAttribute("src") ?? e.textContent}`
+    );
+
+  it("draw the same embeds as a freshly opened note", () => {
+    let seed = 11;
+    const rnd = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    const pieces = ["```embed\n", "https://www.figma.com/design/abc/X\n", "```\n", "```", "\n", "x", "html\n", "embed"];
+    const start = "Testo\n\n```embed\nhttps://www.figma.com/design/abc/Uno\n```\n\nmezzo\n\n```embed\nnon un url\n```\nfine";
+    const { view } = mount(start);
+    for (let i = 0; i < 300; i++) {
+      const len = view.state.doc.length;
+      const a = rnd(len + 1);
+      const kind = rnd(3);
+      if (kind === 0) view.dispatch({ changes: { from: a, insert: pieces[rnd(pieces.length)] } });
+      else if (kind === 1 && len > 0) view.dispatch({ changes: { from: a, to: Math.min(len, a + rnd(6)) } });
+      else view.dispatch({ selection: { anchor: a } });
+      const fresh = mount(view.state.doc.toString()).view;
+      fresh.dispatch({ selection: { anchor: view.state.selection.main.head } });
+      expect(embeds(view), `step ${i}: ${JSON.stringify(view.state.doc.toString())}`).toEqual(embeds(fresh));
+      fresh.destroy();
+    }
+    view.destroy();
+  });
+
+  it.fails("a cursor move does not read the whole note again", () => {
+    const { view } = mount(NOTE + "\n\naltro\n\npiù sotto");
+    const read = vi.spyOn(view.state.doc, "toString");
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    view.dispatch({ selection: { anchor: view.state.doc.length - 3 } });
+    view.dispatch({ selection: { anchor: NOTE.indexOf("https://") } }); // into the block: source shows
+    expect(embeds(view)).toEqual([]);
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(embeds(view)).toHaveLength(1);
+    expect(read).not.toHaveBeenCalled();
+    view.destroy();
+  });
+});
