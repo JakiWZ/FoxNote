@@ -517,3 +517,40 @@ describe("livePreview: clic su una cella", () => {
     view.destroy();
   });
 });
+
+describe("livePreview: task checkboxes", () => {
+  const DOC = "- [ ] uno\n- [x] due\n- [X] tre\n\nfine";
+  const boxes = (view: EditorView) =>
+    Array.from(view.contentDOM.querySelectorAll<HTMLInputElement>("input.cm-task"));
+
+  it.fails("draws a checkbox for each task off the cursor line, ticked as in the text", () => {
+    const view = mountMd(DOC);
+    expect(boxes(view).map((b) => b.checked)).toEqual([false, true, true]);
+    view.destroy();
+  });
+
+  it.fails("a click ticks the task in the text, and a second click unticks it", () => {
+    const view = mountMd(DOC);
+    boxes(view)[0].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    expect(view.state.doc.line(1).text).toBe("- [x] uno");
+    boxes(view)[0].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    expect(view.state.doc.line(1).text).toBe("- [ ] uno");
+    // The capital X counts as ticked too, and unticking writes a space.
+    boxes(view)[2].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    expect(view.state.doc.line(3).text).toBe("- [ ] tre");
+    view.destroy();
+  });
+
+  it.fails("the cursor's line keeps the brackets so they can be edited", () => {
+    const view = mountMd(DOC, 3);
+    expect(boxes(view)).toHaveLength(2);
+    expect(lines(view)[0].textContent).toBe("- [ ] uno");
+    view.destroy();
+  });
+
+  it("brackets that are not a task stay text", () => {
+    const view = mountMd("testo [ ] qui\n\n`- [ ] codice`\n\nfine");
+    expect(boxes(view)).toHaveLength(0);
+    view.destroy();
+  });
+});
