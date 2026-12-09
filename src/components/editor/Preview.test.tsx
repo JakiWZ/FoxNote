@@ -618,3 +618,23 @@ describe("Preview — librerie pesanti caricate solo se servono", () => {
     expect(mermaidCalls.log[0][1]).toMatchObject({ securityLevel: "strict" });
   });
 });
+
+describe("Preview — caselle dei task", () => {
+  it.fails("a task of an embedded note is not clickable and takes no index", async () => {
+    const toggled: number[] = [];
+    const { container } = render(
+      <Preview
+        {...base}
+        resolveNote={async () => "- [ ] altrove"}
+        onToggleTask={(i) => toggled.push(i)}
+        content={"![[Altra]]\n\n- [ ] qui\n"}
+      />
+    );
+    await waitFor(() => expect(container.querySelectorAll("input[type=checkbox]")).toHaveLength(2));
+    const [embedded, own] = container.querySelectorAll<HTMLInputElement>("input[type=checkbox]");
+    fireEvent.click(embedded);
+    fireEvent.click(own);
+    expect(embedded.disabled).toBe(true);
+    expect(toggled).toEqual([0]);
+  });
+});

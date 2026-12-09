@@ -35,3 +35,48 @@ describe("openDay", () => {
     expect(deps.openFile).toHaveBeenCalledWith("/v/2026-12-01.md");
   });
 });
+
+describe("toggleTask", () => {
+  // `index` is the n-th checkbox Preview shows: marked's GFM task list items.
+  async function toggle(content: string, index: number) {
+    let tabs = [{ path: "/v/n.md", content, dirty: true }];
+    const deps = {
+      vault: "/v",
+      settings: { dailyFolder: "", templateFolder: "" },
+      writeFile: vi.fn(async () => {}),
+      notify: vi.fn(),
+      setTabs: (f: (t: typeof tabs) => typeof tabs) => (tabs = f(tabs)),
+    } as unknown as FileOpsDeps;
+    const { result } = renderHook(() => useFileOps(deps));
+    await result.current.toggleTask("/v/n.md", index);
+    return { content: tabs[0].content, deps };
+  }
+
+  it("flips the n-th task and saves the note", async () => {
+    const { content, deps } = await toggle("- [ ] uno\n- [x] due\n", 1);
+    expect(content).toBe("- [ ] uno\n- [ ] due\n");
+    expect(deps.writeFile).toHaveBeenCalledWith("/v/n.md", "- [ ] uno\n- [ ] due\n");
+  });
+
+  it.fails("skips `- [ ]` inside a code block, which Preview shows as code", async () => {
+    const note = "```md\n- [ ] in codice\n```\n\n- [ ] vero\n";
+    expect((await toggle(note, 0)).content).toBe("```md\n- [ ] in codice\n```\n\n- [x] vero\n");
+  });
+
+  it.fails("counts tasks written with *, + and numbers, and inside quotes", async () => {
+    const note = "* [ ] stella\n+ [ ] più\n1. [ ] uno\n> - [ ] citato\n- [ ] trattino\n";
+    expect((await toggle(note, 4)).content).toBe(note.replace("- [ ] trattino", "- [x] trattino"));
+    expect((await toggle(note, 3)).content).toBe(note.replace("> - [ ] citato", "> - [x] citato"));
+  });
+
+  it.fails("skips the front matter, which Preview shows as a table", async () => {
+    const note = "---\nlist:\n- [ ] yaml\n---\n- [ ] vero\n";
+    expect((await toggle(note, 0)).content).toBe("---\nlist:\n- [ ] yaml\n---\n- [x] vero\n");
+  });
+
+  it.fails("an index past the last task changes nothing", async () => {
+    const { content, deps } = await toggle("- [ ] uno\n", 3);
+    expect(content).toBe("- [ ] uno\n");
+    expect(deps.writeFile).not.toHaveBeenCalled();
+  });
+});
