@@ -8,15 +8,18 @@ use serde_json::{Map, Value};
 
 /// Dove sta il corpo YAML: tra la riga `---` iniziale e quella di chiusura.
 /// Restituisce (inizio, fine) in byte; il corpo è `text[inizio..fine]`.
+/// A UTF-8 byte order mark (some Windows editors write one) comes before it.
 pub(crate) fn span(text: &str) -> Option<(usize, usize)> {
-    let rest = text.strip_prefix("---")?;
-    let start = if rest.starts_with("\r\n") {
-        5
-    } else if rest.starts_with('\n') {
-        4
-    } else {
-        return None;
-    };
+    let bom = bom_len(text);
+    let rest = text[bom..].strip_prefix("---")?;
+    let start = bom
+        + if rest.starts_with("\r\n") {
+            5
+        } else if rest.starts_with('\n') {
+            4
+        } else {
+            return None;
+        };
     let mut pos = start;
     for line in text[start..].split_inclusive('\n') {
         if line.trim_end_matches(['\r', '\n']) == "---" {
@@ -25,6 +28,14 @@ pub(crate) fn span(text: &str) -> Option<(usize, usize)> {
         pos += line.len();
     }
     None
+}
+
+fn bom_len(text: &str) -> usize {
+    if text.starts_with('\u{feff}') {
+        '\u{feff}'.len_utf8()
+    } else {
+        0
+    }
 }
 
 /// Parses a note's frontmatter or a `.base` file. Both are small and may come
@@ -128,8 +139,9 @@ pub(crate) fn set(text: &str, key: &str, value: &Value) -> Result<String, String
     check_key(key)?;
     let new = render(key, value)?;
     let Some((start, end)) = span(text) else {
+        let (bom, body) = text.split_at(bom_len(text));
         return Ok(match new {
-            Some(lines) => format!("---\n{lines}---\n{text}"),
+            Some(lines) => format!("{bom}---\n{lines}---\n{body}"),
             None => text.to_string(),
         });
     };
