@@ -207,7 +207,7 @@ export function useFileOps(deps: FileOpsDeps) {
         // We persist immediately, so clear dirty. The CodeMirror editor is
         // reconciled by its external-content effect (Editor.tsx) on the new
         // `content` prop.
-        return { ...t, content, dirty: false };
+        return { ...t, content, saved: content, dirty: false };
       })
     );
     if (next === null) return;

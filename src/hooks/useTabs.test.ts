@@ -219,7 +219,7 @@ describe("reloadFromDisk: cosa conta come modifica esterna", () => {
     vi.mocked(readFile).mockReset();
   });
 
-  it.fails("unsaved typing alone is not an external change", async () => {
+  it("unsaved typing alone is not an external change", async () => {
     vi.mocked(readFile).mockResolvedValue("uno");
     const { result } = await openNote();
     act(() => result.current.updateContent(NOTE, "uno due"));

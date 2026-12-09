@@ -24,6 +24,11 @@ export interface Tab {
    * backup. Il salvataggio resta possibile, ma solo se lo chiede l'utente.
    */
   recovered?: boolean;
+  /**
+   * The note's text on disk as this tab last read or wrote it. Disk text other
+   * than this is an external change; `content` may also hold unsaved typing.
+   */
+  saved?: string;
 }
 
 export const draftKey = (path: string) => `foxnote.draft.${path}`;
@@ -168,7 +173,7 @@ export function useTabs(
         // completed while we were awaiting.
         setTabs((ts) => {
           if (ts.some((t) => t.path === path)) return ts;
-          return [...ts, { path, name, content: finalContent, dirty, recovered: recuperata }];
+          return [...ts, { path, name, content: finalContent, dirty, recovered: recuperata, saved: content }];
         });
         setActivePath(path);
         return { kind: "note" as const };
@@ -260,7 +265,7 @@ export function useTabs(
         // Text typed while the write was in flight is still unsaved.
         setTabs((ts) =>
           ts.map((t) =>
-            t.path === p && t.content === tab.content ? { ...t, dirty: false } : t
+            t.path !== p ? t : { ...t, saved: tab.content, dirty: t.content !== tab.content }
           )
         );
         if (localStorage.getItem(draftKey(p)) === tab.content) localStorage.removeItem(draftKey(p));
@@ -318,9 +323,11 @@ export function useTabs(
       // unless it has unsaved edits of its own: those stay, still unsaved.
       setTabs((ts) =>
         ts.map((t) =>
-          t.path === rightTab.path && !t.dirty
-            ? { ...t, content: rightTab.content, dirty: false }
-            : t
+          t.path !== rightTab.path
+            ? t
+            : t.dirty
+              ? { ...t, saved: rightTab.content }
+              : { ...t, content: rightTab.content, saved: rightTab.content, dirty: false }
         )
       );
     } catch (e) {
@@ -395,10 +402,11 @@ export function useTabs(
       } catch {
         return "gone";
       }
-      if (disk === tab.content) return "no-change";
+      // Unsaved typing alone is no external change: the disk still holds what the tab saw.
+      if (disk === tab.content || disk === tab.saved) return "no-change";
       if (tab.dirty) return "dirty";
       setTabs((ts) =>
-        ts.map((t) => (t.path === path ? { ...t, content: disk } : t))
+        ts.map((t) => (t.path === path ? { ...t, content: disk, saved: disk } : t))
       );
       return "clean-reloaded";
     },
@@ -415,7 +423,7 @@ export function useTabs(
       return;
     }
     setTabs((ts) =>
-      ts.map((t) => (t.path === path ? { ...t, content: disk, dirty: false } : t))
+      ts.map((t) => (t.path === path ? { ...t, content: disk, saved: disk, dirty: false } : t))
     );
     try {
       localStorage.removeItem(draftKey(path));
