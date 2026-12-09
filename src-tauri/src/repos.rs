@@ -295,11 +295,9 @@ pub(crate) fn clone_target(
 pub fn git_clone(url: String, base: String, name: String) -> Result<String, String> {
     let target = clone_target(&url, &base, &name)?;
     let bin = tool_binary("git").ok_or("git non trovato: installalo con `brew install git`")?;
-    let out = Command::new(bin)
+    let out = crate::git::command(bin)
         .args(["clone", "--", &url])
         .arg(&target)
-        // A login prompt would hang with no terminal to answer it: fail instead.
-        .env("GIT_TERMINAL_PROMPT", "0")
         .output()
         .map_err(|e| format!("Impossibile eseguire git: {e}"))?;
     if out.status.success() {
