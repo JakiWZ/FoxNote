@@ -27,6 +27,7 @@ export interface Tab {
 }
 
 export const draftKey = (path: string) => `foxnote.draft.${path}`;
+const noteName = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
 
 interface OpenOptions {
   /** Show the recovery prompt for a corrupted note instead of failing silently. */
@@ -144,7 +145,7 @@ export function useTabs(
             return { kind: "error" as const };
           }
         }
-        const name = path.split("/").pop()!.replace(/\.md$/, "");
+        const name = noteName(path);
         let finalContent = content;
         let dirty = false;
         try {
@@ -181,6 +182,41 @@ export function useTabs(
     },
     [pushHistory, opts]
   );
+
+  /**
+   * `from`, a note or a folder, was renamed or moved to `to`: its open tabs move
+   * with it, unsaved text and draft included. With `to` null (deleted) they close.
+   * Left on the old path, the next save recreated it beside the renamed copy.
+   */
+  const followPath = useCallback((from: string, to: string | null) => {
+    const moved = (p: string) =>
+      p === from || p.startsWith(`${from}/`) ? (to === null ? null : to + p.slice(from.length)) : p;
+    const next: Tab[] = [];
+    for (const t of tabsRef.current) {
+      const path = moved(t.path);
+      if (path === t.path) {
+        next.push(t);
+        continue;
+      }
+      try {
+        const draft = localStorage.getItem(draftKey(t.path));
+        localStorage.removeItem(draftKey(t.path));
+        if (path !== null && draft !== null) localStorage.setItem(draftKey(path), draft);
+      } catch {
+        /* best-effort */
+      }
+      if (path !== null) next.push({ ...t, path, name: noteName(path) });
+    }
+    tabsRef.current = next;
+    setTabs(next);
+    setActivePath((cur) => (cur === null ? null : moved(cur) ?? next.at(-1)?.path ?? null));
+    setRightTab((r) => {
+      const path = r && moved(r.path);
+      return r && path ? (path === r.path ? r : { ...r, path, name: noteName(path) }) : null;
+    });
+    setPinned((ps) => new Set([...ps].flatMap((p) => moved(p) ?? [])));
+    historyRef.current = historyRef.current.map((p) => moved(p) ?? p);
+  }, []);
 
   const closeTab = useCallback((path: string) => {
     // Bug fix: setActivePath was previously queued from inside the setTabs
@@ -400,6 +436,7 @@ export function useTabs(
     setRightTab,
     openFile,
     closeTab,
+    followPath,
     updateContent,
     saveTab,
     saveRight,

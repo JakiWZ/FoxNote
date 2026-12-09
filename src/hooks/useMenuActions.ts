@@ -34,6 +34,8 @@ export interface MenuOpsDeps {
   askInput: (title: string, initial?: string) => Promise<string | null>;
   askConfirm: (title: string) => Promise<boolean>;
   closeTab: (path: string) => void;
+  /** Move or close the open tabs of a renamed or deleted note or folder (see useTabs). */
+  followPath: (from: string, to: string | null) => void;
   openFile: (path: string) => void | Promise<void>;
   createFile: (path: string) => Promise<void>;
   createFolder: (path: string) => Promise<void>;
@@ -44,7 +46,7 @@ export interface MenuOpsDeps {
 export function useMenuActions(deps: MenuOpsDeps) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const {
-    vault, refreshTree, notify, askInput, askConfirm, closeTab, openFile,
+    vault, refreshTree, notify, askInput, askConfirm, closeTab, followPath, openFile,
     createFile, createFolder, toggleStar, renamePath,
   } = deps;
 
@@ -99,7 +101,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
           if (name && name !== cur) {
             const result = await renamePath(vault, node.path, `${dir}/${name.trim()}`);
             warnIfLinksUnresolved(result);
-            closeTab(node.path);
+            followPath(node.path, result.path);
             await refreshTree(vault);
           }
         } else if (cur.endsWith(".md")) {
@@ -110,7 +112,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
           );
           if (name && name !== curStem) {
             const result = await renameNote(vault, node.path, name.trim());
-            closeTab(node.path);
+            followPath(node.path, result.path);
             await refreshTree(vault);
             openFile(result.path);
             warnIfLinksUnresolved(result);
@@ -172,14 +174,14 @@ export function useMenuActions(deps: MenuOpsDeps) {
       } else if (action === "delete") {
         if (await askConfirm(`Spostare "${node.name}" nel cestino (.trash)?`)) {
           await deletePath(vault, node.path);
-          closeTab(node.path);
+          followPath(node.path, null);
           await refreshTree(vault);
         }
       }
     } catch (e) {
       notify(String(e));
     }
-  }, [menu, vault, refreshTree, notify, askInput, askConfirm, closeTab, openFile, createFile, createFolder, toggleStar, renamePath]);
+  }, [menu, vault, refreshTree, notify, askInput, askConfirm, closeTab, followPath, openFile, createFile, createFolder, toggleStar, renamePath]);
 
   return { menu, setMenu, runMenuAction };
 }

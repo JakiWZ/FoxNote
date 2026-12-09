@@ -152,7 +152,7 @@ describe("cartella spostata con note aperte", () => {
     });
   }
 
-  it.fails("the open notes follow the folder, unsaved text included", async () => {
+  it("the open notes follow the folder, unsaved text included", async () => {
     const { result } = app();
     await act(async () => {
       await result.current.t.openFile("/v/Progetti/Idea.md");
@@ -164,5 +164,50 @@ describe("cartella spostata con note aperte", () => {
     expect(result.current.t.activePath).toBe("/v/Archivio/Progetti/Idea.md");
     // Saving writes the new place, never the old folder (it would come back to life).
     expect(vi.mocked(writeFile).mock.calls.map((c) => c[1])).toEqual(["/v/Archivio/Progetti/Idea.md"]);
+  });
+});
+
+describe("followPath", () => {
+  beforeEach(() => localStorage.clear());
+
+  async function open(...paths: string[]) {
+    const hook = renderHook(() => useTabs("/v", opts));
+    for (const p of paths) {
+      await act(async () => {
+        await hook.result.current.openFile(p);
+      });
+    }
+    return hook.result;
+  }
+
+  it("a renamed note keeps its text, its draft and stays active, under the new name", async () => {
+    const result = await open("/v/a/Idea.md");
+    act(() => result.current.updateContent("/v/a/Idea.md", "non salvato"));
+    act(() => result.current.followPath("/v/a/Idea.md", "/v/a/Piano.md"));
+    expect(result.current.tabs).toMatchObject([{ path: "/v/a/Piano.md", name: "Piano", content: "non salvato", dirty: true }]);
+    expect(result.current.activePath).toBe("/v/a/Piano.md");
+    expect(localStorage.getItem(draftKey("/v/a/Piano.md"))).toBe("non salvato");
+    expect(localStorage.getItem(draftKey("/v/a/Idea.md"))).toBeNull();
+  });
+
+  it("a deleted folder closes only its own notes, not a folder with a longer name", async () => {
+    const result = await open("/v/Progetti2/B.md", "/v/Progetti/sub/A.md");
+    act(() => result.current.followPath("/v/Progetti", null));
+    expect(result.current.tabs.map((t) => t.path)).toEqual(["/v/Progetti2/B.md"]);
+    expect(result.current.activePath).toBe("/v/Progetti2/B.md");
+  });
+
+  it("deleting the last open note leaves no active note", async () => {
+    const result = await open("/v/A.md");
+    act(() => result.current.followPath("/v/A.md", null));
+    expect(result.current.tabs).toEqual([]);
+    expect(result.current.activePath).toBeNull();
+  });
+
+  it("the right pane follows too", async () => {
+    const result = await open("/v/x/A.md");
+    act(() => result.current.openInRightPane(result.current.tabs[0]));
+    act(() => result.current.followPath("/v/x", "/v/y"));
+    expect(result.current.rightTab?.path).toBe("/v/y/A.md");
   });
 });

@@ -19,7 +19,8 @@ export interface FileOpsDeps {
   activePath: string | null;
   tabs: Tab[];
   setTabs: (updater: (ts: Tab[]) => Tab[]) => void;
-  setActivePath: (updater: (p: string | null) => string | null) => void;
+  /** Move the open tabs of a renamed/moved note or folder (see useTabs). */
+  followPath: (from: string, to: string | null) => void;
   setMode: (m: "live" | "source" | "preview" | "split") => void;
   refreshTree: (root: string) => Promise<void>;
   notify: (msg: string) => void;
@@ -32,7 +33,7 @@ export interface FileOpsDeps {
 
 export function useFileOps(deps: FileOpsDeps) {
   const {
-    vault, settings, resolveNotePath, activePath, setTabs, setActivePath,
+    vault, settings, resolveNotePath, activePath, setTabs, followPath,
     setMode, refreshTree, notify,
     askInput, readFile, writeFile, createFile, openFile,
   } = deps;
@@ -222,14 +223,12 @@ export function useFileOps(deps: FileOpsDeps) {
   const moveNode = useCallback(async (from: string, toDir: string) => {
     if (!vault) return;
     try {
-      const newPath = await movePath(vault, from, toDir);
-      setTabs((ts) => ts.map((t) => (t.path === from ? { ...t, path: newPath } : t)));
-      setActivePath((p) => (p === from ? newPath : p));
+      followPath(from, await movePath(vault, from, toDir));
       await refreshTree(vault);
     } catch (e) {
       notify(`Errore: ${String(e)}`);
     }
-  }, [vault, setTabs, setActivePath, refreshTree, notify]);
+  }, [vault, followPath, refreshTree, notify]);
 
   return {
     openDay, openDailyNote, saveCanvas, createCanvas, createNoteRoot,
