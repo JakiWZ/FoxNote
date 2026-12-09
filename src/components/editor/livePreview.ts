@@ -1,7 +1,7 @@
 // Obsidian-style "live preview": render Markdown formatting inline while
 // editing, and hide the syntax markers (#, **, `, >) on every line except the
 // one the cursor is on.
-import { RangeSetBuilder, StateField, type EditorState } from "@codemirror/state";
+import { RangeSetBuilder, StateField, type EditorState, type Text, type Transaction } from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -190,31 +190,45 @@ function embedPlaceholder(provider: string, url: string, onLoad: () => void) {
 /** Match a whole ```embed fence and capture its first non-empty line. */
 const EMBED_FENCE = /^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm;
 
-function buildEmbedDecos(
-  state: EditorState,
-  toLocalSrc: (p: string) => string,
-  loaded: Set<string>,
-  memorySaver: boolean
-): DecorationSet {
-  const builder = new RangeSetBuilder<Decoration>();
+interface EmbedBlock {
+  from: number;
+  to: number;
+  /** null for a block with nothing to show; kept so edits inside it rescan. */
+  url: string | null;
+}
+
+function scanEmbeds(state: EditorState): EmbedBlock[] {
+  const blocks: EmbedBlock[] = [];
   const text = state.doc.toString();
-  const cursor = state.selection.main.head;
   EMBED_FENCE.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = EMBED_FENCE.exec(text))) {
-    const from = m.index;
-    const to = from + m[0].length;
-    // Show the source again when the cursor is inside the block.
-    if (cursor >= from && cursor <= to) continue;
     const url = m[1].split("\n").map((l) => l.trim()).find(Boolean);
-    if (!url || url.toLowerCase() === "html") continue;
-    builder.add(
-      from,
-      to,
-      Decoration.replace({ widget: new EmbedWidget(url, toLocalSrc, loaded, memorySaver), block: true })
-    );
+    const shown = url && url.toLowerCase() !== "html" ? url : null;
+    blocks.push({ from: m.index, to: m.index + m[0].length, url: shown });
   }
-  return builder.finish();
+  return blocks;
+}
+
+/** Can this edit create, end or change an embed block? Otherwise blocks only shift. */
+function touchesEmbeds(tr: Transaction, blocks: EmbedBlock[]): boolean {
+  let hit = false;
+  tr.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    if (hit) return;
+    const lines = (doc: Text, from: number, to: number) => doc.sliceString(doc.lineAt(from).from, doc.lineAt(to).to);
+    hit =
+      blocks.some((b) => fromA <= b.to && toA >= b.from) ||
+      lines(tr.startState.doc, fromA, toA).includes("```") ||
+      lines(tr.state.doc, fromB, toB).includes("```");
+  });
+  return hit;
+}
+
+interface EmbedState {
+  blocks: EmbedBlock[];
+  /** The block holding the cursor, which shows its source; -1 for none. */
+  inside: number;
+  deco: DecorationSet;
 }
 
 /**
@@ -223,14 +237,33 @@ function buildEmbedDecos(
  */
 function embedField(toLocalSrc: (p: string) => string, memorySaver: boolean) {
   const loaded = new Set<string>();
-  const field = StateField.define<DecorationSet>({
-    create: (state) => buildEmbedDecos(state, toLocalSrc, loaded, memorySaver),
-    update: (deco, tr) =>
-      tr.docChanged || tr.selection
-        ? buildEmbedDecos(tr.state, toLocalSrc, loaded, memorySaver)
-        : deco.map(tr.changes),
+  const make = (blocks: EmbedBlock[], cursor: number): EmbedState => {
+    const inside = blocks.findIndex((b) => cursor >= b.from && cursor <= b.to);
+    const builder = new RangeSetBuilder<Decoration>();
+    blocks.forEach((b, i) => {
+      if (i === inside || !b.url) return;
+      const widget = new EmbedWidget(b.url, toLocalSrc, loaded, memorySaver);
+      builder.add(b.from, b.to, Decoration.replace({ widget, block: true }));
+    });
+    return { blocks, inside, deco: builder.finish() };
+  };
+  const field = StateField.define<EmbedState>({
+    create: (state) => make(scanEmbeds(state), state.selection.main.head),
+    update: (value, tr) => {
+      const cursor = tr.state.selection.main.head;
+      if (!tr.docChanged) {
+        const inside = value.blocks.findIndex((b) => cursor >= b.from && cursor <= b.to);
+        return inside === value.inside ? value : make(value.blocks, cursor);
+      }
+      // Rescanning reads the whole note: on a big one that is most of a keystroke.
+      const blocks = touchesEmbeds(tr, value.blocks)
+        ? scanEmbeds(tr.state)
+        : value.blocks.map((b) => ({ ...b, from: tr.changes.mapPos(b.from), to: tr.changes.mapPos(b.to) }));
+      return make(blocks, cursor);
+    },
+    provide: (f) => EditorView.decorations.from(f, (v) => v.deco),
   });
-  return [field, EditorView.decorations.from(field)];
+  return field;
 }
 
 // ---- Tables rendered while editing ----

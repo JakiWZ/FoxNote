@@ -573,7 +573,8 @@ describe("livePreview: embed dopo modifiche e spostamenti del cursore", () => {
     for (let i = 0; i < 300; i++) {
       const len = view.state.doc.length;
       const a = rnd(len + 1);
-      const kind = rnd(3);
+      // Past ~300 characters jsdom draws only part of the note: shrink it instead.
+      const kind = len > 300 ? 1 : rnd(3);
       if (kind === 0) view.dispatch({ changes: { from: a, insert: pieces[rnd(pieces.length)] } });
       else if (kind === 1 && len > 0) view.dispatch({ changes: { from: a, to: Math.min(len, a + rnd(6)) } });
       else view.dispatch({ selection: { anchor: a } });
@@ -585,7 +586,7 @@ describe("livePreview: embed dopo modifiche e spostamenti del cursore", () => {
     view.destroy();
   });
 
-  it.fails("a cursor move does not read the whole note again", () => {
+  it("a cursor move does not read the whole note again", () => {
     const { view } = mount(NOTE + "\n\naltro\n\npiù sotto");
     const read = vi.spyOn(view.state.doc, "toString");
     view.dispatch({ selection: { anchor: view.state.doc.length } });
