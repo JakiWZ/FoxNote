@@ -237,6 +237,35 @@ fn a_vault_inside_a_hidden_folder_still_has_its_notes() {
     );
 }
 
+#[test]
+#[should_panic(expected = "hidden parent")]
+fn every_vault_walk_sees_the_notes_of_a_vault_inside_a_hidden_folder() {
+    let base = tempdir("hidden_parent_walks");
+    let root = base.join(".nascosta").join("Vault");
+    fs::create_dir_all(root.join(".trash")).unwrap();
+    fs::write(root.join("a.md"), "ciao").unwrap();
+    fs::write(root.join("t.base"), "").unwrap();
+    fs::write(root.join(".trash").join("x.md"), "no").unwrap();
+    let r = root.to_string_lossy().to_string();
+    let a = root.join("a.md");
+    assert_eq!(
+        notes_under(&r),
+        vec![a.clone()],
+        "hidden parent: notes_under"
+    );
+    let listed: Vec<String> = list_markdown_files(r.clone())
+        .unwrap()
+        .into_iter()
+        .map(|f| f.1)
+        .collect();
+    assert_eq!(
+        listed,
+        vec![a.to_string_lossy().to_string()],
+        "hidden parent: quick open"
+    );
+    assert_eq!(list_bases(r).unwrap().len(), 1, "hidden parent: bases");
+}
+
 // ---- Data integrity: the user's notes must survive every operation ----
 
 /// Content that would break naive handling: accents, emoji, CRLF, trailing
