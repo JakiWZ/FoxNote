@@ -17,7 +17,7 @@ describe("Canvas — salvataggio", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it.fails("saves the first edit after opening the board", () => {
+  it("saves the first edit after opening the board", () => {
     const onSave = vi.fn();
     show(onSave);
     fireEvent.click(screen.getByTitle("Aggiungi scheda di testo"));
@@ -26,7 +26,7 @@ describe("Canvas — salvataggio", () => {
     expect(onSave.mock.calls[0][0].nodes).toHaveLength(2);
   });
 
-  it.fails("does not write the board again when only the parent re-renders", () => {
+  it("does not write the board again when only the parent re-renders", () => {
     const onSave = vi.fn();
     const data = board();
     const { rerender } = show(onSave, data);
