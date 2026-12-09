@@ -114,7 +114,7 @@ export interface MainShellProps {
   backlinks: Backlink[];
   unlinked: SearchHit[];
   rightTab: Tab | null;
-  setRightTab: (t: Tab | null) => void;
+  closeRight: () => void | Promise<void>;
   saveRight: () => Promise<void>;
   updateRight: (content: string) => void;
   // Terminal
@@ -169,7 +169,7 @@ export default function MainShell(props: MainShellProps) {
     mode, setMode, editorRef, toolbarMenu, setToolbarMenu, setCenter,
     openInRightPane, exportNote, saveTab, settings, updateContent, notify,
     knownNotes, resolveNote, openWiki, openPanel, setSearch, toggleTask,
-    backlinks, unlinked, rightTab, setRightTab, saveRight, updateRight,
+    backlinks, unlinked, rightTab, closeRight, saveRight, updateRight,
     showTerminal, termH, setTermH,
   } = props;
   const [terminalAt, setTerminalAt] = useState<TerminalRequest | null>(null);
@@ -311,7 +311,7 @@ export default function MainShell(props: MainShellProps) {
                     unlinked={unlinked}
                     openFile={openFile}
                     rightTab={rightTab}
-                    setRightTab={setRightTab}
+                    closeRight={closeRight}
                     saveRight={saveRight}
                     updateRight={updateRight}
                   />

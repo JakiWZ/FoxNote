@@ -485,27 +485,25 @@ describe("riquadro destro chiuso o sostituito prima dell'autosalvataggio", () =>
     act(() => hook.result.current.updateRight("uno destra"));
     return hook;
   }
-  // `closeRight` comes with the fix; reached through a cast until then.
-  const closeRight = (r: unknown) => (r as { closeRight: () => Promise<void> }).closeRight();
 
-  it.fails("writes the edit when the pane is closed", async () => {
+  it("writes the edit when the pane is closed", async () => {
     const { result } = await split();
-    await act(async () => closeRight(result.current));
+    await act(async () => result.current.closeRight());
     expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno destra");
     expect(result.current.rightTab).toBeNull();
   });
 
-  it.fails("writes the edit when another note replaces it", async () => {
+  it("writes the edit when another note replaces it", async () => {
     const { result } = await split();
     await act(async () => result.current.openInRightPane(result.current.tabs[1]));
     expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno destra");
     expect(result.current.rightTab?.path).toBe("/v/Altra.md");
   });
 
-  it.fails("keeps the pane open when that write fails", async () => {
+  it("keeps the pane open when that write fails", async () => {
     const { result } = await split();
     vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
-    await act(async () => closeRight(result.current));
+    await act(async () => result.current.closeRight());
     expect(result.current.rightTab?.content).toBe("uno destra");
   });
 });

@@ -44,7 +44,7 @@ interface Props {
   unlinked: SearchHit[];
   openFile: (path: string) => void | Promise<void>;
   rightTab: Tab | null;
-  setRightTab: (t: Tab | null) => void;
+  closeRight: () => void | Promise<void>;
   saveRight: () => Promise<void>;
   updateRight: (content: string) => void;
 }
@@ -55,7 +55,7 @@ export default function EditorArea(props: Props) {
     setCenter, openInRightPane, exportNote, saveTab, vault, dark, settings,
     mdFiles, updateContent, notify, knownNotes, resolveNote, openWiki,
     openPanel, setSearch, toggleTask, backlinks, unlinked, openFile,
-    rightTab, setRightTab, saveRight, updateRight,
+    rightTab, closeRight, saveRight, updateRight,
   } = props;
 
   if (!activeTab) {
@@ -172,7 +172,7 @@ export default function EditorArea(props: Props) {
               <button onClick={() => void saveRight()} title="Salva (⌘S)">
                 <Icon name="save" size={14} /> Salva
               </button>
-              <button onClick={() => setRightTab(null)} title="Chiudi riquadro">
+              <button onClick={() => void closeRight()} title="Chiudi riquadro">
                 <Icon name="x" size={14} />
               </button>
             </div>

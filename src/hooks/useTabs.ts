@@ -377,13 +377,9 @@ export function useTabs(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rightTab?.content, rightTab?.dirty, rightTab?.path]);
 
-  const openInRightPane = useCallback(
-    (source: Tab) => setRightTab({ ...source }),
-    []
-  );
-
-  const saveRight = useCallback(async () => {
-    if (!rightTab) return;
+  /** True when the pane's text is on disk (or there is no pane). */
+  const writeRight = useCallback(async () => {
+    if (!rightTab) return true;
     try {
       await writeFile(rightTab.path, rightTab.content);
       setRightTab((r) =>
@@ -405,10 +401,34 @@ export function useTabs(
               : { ...t, content: rightTab.content, saved: rightTab.content, dirty: false }
         )
       );
+      return true;
     } catch (e) {
       opts.notify(`Errore nel salvataggio: ${String(e)}`);
+      return false;
     }
   }, [rightTab, opts]);
+
+  const saveRight = useCallback(async () => {
+    await writeRight();
+  }, [writeRight]);
+
+  // Closing or replacing the pane first writes what the autosave has not;
+  // if that fails, the pane stays as it is.
+  const writeRightRef = useRef(writeRight);
+  writeRightRef.current = writeRight;
+  // Synchronous when there is nothing to write.
+  const leaveRight = useCallback((then: () => void) => {
+    const r = rightRef.current;
+    if (!r?.dirty || r.recovered) return then();
+    return writeRightRef.current().then((ok) => {
+      if (ok) then();
+    });
+  }, []);
+  const openInRightPane = useCallback(
+    (source: Tab) => leaveRight(() => setRightTab({ ...source })),
+    [leaveRight]
+  );
+  const closeRight = useCallback(() => leaveRight(() => setRightTab(null)), [leaveRight]);
 
   const updateRight = useCallback((content: string) => {
     setRightTab((r) => (r ? { ...r, content, dirty: true } : r));
@@ -524,6 +544,7 @@ export function useTabs(
     updateContent,
     saveTab,
     saveRight,
+    closeRight,
     updateRight,
     openInRightPane,
     canGoBack,

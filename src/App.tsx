@@ -155,7 +155,7 @@ export default function App() {
     pinned,
     setPinned,
     rightTab,
-    setRightTab,
+    closeRight,
     openFile: openTab,
     closeTab,
     saveAll,
@@ -603,7 +603,7 @@ export default function App() {
         backlinks={backlinks}
         unlinked={unlinked}
         rightTab={rightTab}
-        setRightTab={setRightTab}
+        closeRight={closeRight}
         saveRight={saveRight}
         updateRight={updateRight}
         showTerminal={showTerminal}
