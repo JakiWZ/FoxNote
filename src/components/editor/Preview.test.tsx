@@ -678,7 +678,7 @@ describe("Preview e toggleTaskAt vedono gli stessi task", () => {
 });
 
 describe("Preview — digitazione veloce", () => {
-  it.fails("rebuilds once the typing pauses, not on every key", async () => {
+  it("rebuilds once the typing pauses, not on every key", async () => {
     const resolveNote = vi.fn(async () => "testo incluso");
     const props = { ...base, resolveNote };
     const { container, rerender } = render(<Preview {...props} content={"![[A]]\n\nx"} />);

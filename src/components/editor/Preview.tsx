@@ -24,6 +24,9 @@ interface Props {
   memorySaver?: boolean;
 }
 
+// Edits closer than this to the last rebuild count as typing.
+const TYPING_GAP_MS = 300;
+
 const CALLOUT_ICON: Record<string, string> = {
   note: "✎", info: "i", tip: "★", warning: "!", danger: "‼",
   success: "✓", question: "?", quote: "❝",
@@ -388,10 +391,12 @@ export default function Preview({
   // DOM, and these come back loaded while every other embed stays a placeholder.
   const loadedEmbeds = useRef(new Set<string>());
   const hoverTimer = useRef<number | undefined>(undefined);
+  const lastBuild = useRef(-Infinity);
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    const build = async () => {
+      lastBuild.current = performance.now();
       const [props, body0] = extractFrontMatter(content);
       let src = body0;
 
@@ -493,9 +498,15 @@ export default function Preview({
         embedsRef.current = embeds;
         setHtml(clean);
       }
-    })();
+    };
+    // A rebuild parses the whole note and rereads its transclusions: while the
+    // user types, wait for a pause; a first render or a new note goes at once.
+    const typing = performance.now() - lastBuild.current < TYPING_GAP_MS;
+    const timer = typing ? window.setTimeout(build, TYPING_GAP_MS / 2) : undefined;
+    if (!typing) void build();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [content, vault, resolveNote]);
 
