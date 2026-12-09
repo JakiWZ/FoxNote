@@ -49,7 +49,7 @@ describe("Canvas — salvataggio", () => {
 
   // A reload from disk after any vault change brings back what we saved: it
   // must not wipe an edit made since, still waiting for its save.
-  it.fails("a reload of the board as last saved keeps the newer edit", () => {
+  it("a reload of the board as last saved keeps the newer edit", () => {
     const onSave = vi.fn();
     const { rerender } = show(onSave);
     fireEvent.click(screen.getByTitle("Aggiungi scheda di testo"));

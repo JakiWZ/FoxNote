@@ -78,6 +78,8 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote }: Props) {
   // not feed back into `data`, so this cannot loop. The serialised signature
   // avoids redundant updates on identity-only re-renders.
   useEffect(() => {
+    // What we saved, read back after a vault change: an edit made since must stay.
+    if (dataSig === savedSig.current) return;
     savedSig.current = dataSig;
     setNodes(data.nodes);
     setEdges(data.edges);

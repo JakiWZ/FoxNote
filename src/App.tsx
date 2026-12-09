@@ -232,7 +232,10 @@ export default function App() {
     (path: string) => apiCreateFolder(inVault(), path),
     [inVault]
   );
-  const { canvasPath, canvasData, canvasKey, openCanvas, followCanvas } = useCanvas(readFile, setCenter, notify);
+  const { canvasPath, canvasData, canvasKey, openCanvas, followCanvas, reloadCanvas } = useCanvas(readFile, setCenter, notify);
+  useEffect(() => {
+    void reloadCanvas();
+  }, [refreshKey, reloadCanvas]);
   // The open board follows its file too: its autosave would write the old path back.
   const followAll = useCallback(
     (from: string, to: string | null) => {

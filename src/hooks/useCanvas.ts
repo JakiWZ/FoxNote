@@ -71,5 +71,17 @@ export function useCanvas(
     [showView]
   );
 
-  return { canvasPath, canvasData, canvasKey, openCanvas, followCanvas };
+  /** Read the open board again after a vault change: an edit made elsewhere must show, not be saved over. */
+  const reloadCanvas = useCallback(async () => {
+    const path = pathRef.current;
+    if (!path) return;
+    try {
+      const data = parseCanvas(await readFile(path));
+      if (pathRef.current === path) setCanvasData(data);
+    } catch {
+      // Gone or half-written: keep the board on screen, as a note keeps its tab.
+    }
+  }, [readFile]);
+
+  return { canvasPath, canvasData, canvasKey, openCanvas, followCanvas, reloadCanvas };
 }

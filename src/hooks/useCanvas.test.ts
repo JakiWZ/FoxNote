@@ -110,7 +110,7 @@ describe("una lavagna aperta cambiata fuori da FoxNote", () => {
   const reload = (r: { current: unknown }) => (r.current as Reload).reloadCanvas();
   const OTHER = { nodes: [{ ...BOARD.nodes[0], text: "da git" }], edges: [] };
 
-  it.fails("is read again, so the change shows and is not overwritten", async () => {
+  it("is read again, so the change shows and is not overwritten", async () => {
     let disk = JSON.stringify(BOARD);
     const { result } = setup(async () => disk);
     await act(() => result.current.openCanvas("/v/a.canvas"));
@@ -120,7 +120,7 @@ describe("una lavagna aperta cambiata fuori da FoxNote", () => {
     expect(result.current.canvasPath).toBe("/v/a.canvas");
   });
 
-  it.fails("keeps the board on screen when the file cannot be read", async () => {
+  it("keeps the board on screen when the file cannot be read", async () => {
     let fail = false;
     const { result, notify } = setup(async () => {
       if (fail) throw new Error("gone");
