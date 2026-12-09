@@ -38,7 +38,7 @@ describe("useOutline", () => {
 });
 
 describe("useOutline — stessa struttura dopo una modifica", () => {
-  it.fails("typing outside the headings keeps the same list", () => {
+  it("typing outside the headings keeps the same list", () => {
     const hook = renderHook(({ c }: { c: string }) => useOutline(c), { initialProps: { c: "# Uno\n\ntesto" } });
     const before = hook.result.current;
     hook.rerender({ c: "# Uno\n\ntesto in più" });

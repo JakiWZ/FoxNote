@@ -1,5 +1,5 @@
 // Outline: the list of headings in the active note, with a slug for anchor IDs.
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 
 export interface OutlineItem {
   level: number;
@@ -7,8 +7,11 @@ export interface OutlineItem {
   slug: string;
 }
 
+const same = (a: OutlineItem[], b: OutlineItem[]) =>
+  a.length === b.length && a.every((h, i) => h.level === b[i].level && h.text === b[i].text);
+
 export function useOutline(content: string | undefined): OutlineItem[] {
-  return useMemo(() => {
+  const items = useMemo(() => {
     if (!content) return [];
     const items: OutlineItem[] = [];
     // One multiline scan instead of splitting into lines: this runs on every
@@ -23,4 +26,9 @@ export function useOutline(content: string | undefined): OutlineItem[] {
     }
     return items;
   }, [content]);
+  // Typing between headings leaves them as they were: hand back the same list,
+  // so the outline panel (thousands of rows in a big note) is not redrawn.
+  const last = useRef(items);
+  if (!same(last.current, items)) last.current = items;
+  return last.current;
 }
