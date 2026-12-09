@@ -2,8 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useMenuActions, type MenuNode, type MenuOpsDeps } from "./useMenuActions";
 
+const order: string[] = [];
+
 vi.mock("../lib/api", () => ({
   deletePath: vi.fn(async () => {}),
+  cryptoNoteEncrypted: vi.fn(async () => false),
+  cryptoEncryptNote: vi.fn(async () => {
+    order.push("encrypt");
+  }),
   renameNote: vi.fn(async (_root: string, from: string, name: string) => ({
     path: `${from.slice(0, from.lastIndexOf("/"))}/${name}.md`,
     unresolved_links: [],
@@ -11,13 +17,16 @@ vi.mock("../lib/api", () => ({
   })),
 }));
 
-function setup(node: MenuNode, answer: string) {
+function setup(node: MenuNode, answer: string, confirm = true) {
   const deps = {
     vault: "/v",
     refreshTree: vi.fn(async () => {}),
     notify: vi.fn(),
     askInput: vi.fn(async () => answer),
-    askConfirm: vi.fn(async () => true),
+    askConfirm: vi.fn(async () => confirm),
+    saveTab: vi.fn(async () => {
+      order.push("save");
+    }),
     closeTab: vi.fn(),
     followPath: vi.fn(),
     openFile: vi.fn(),
@@ -52,5 +61,19 @@ describe("menu del file tree", () => {
     const { deps, run } = setup({ name: "Progetti", path: "/v/Progetti", is_dir: true }, "");
     await run("delete");
     expect(deps.followPath).toHaveBeenCalledWith("/v/Progetti", null);
+  });
+
+  it.fails("cancelling encryption leaves the note open", async () => {
+    const { deps, run } = setup({ name: "Idea.md", path: "/v/Idea.md", is_dir: false }, "", false);
+    await run("crypt");
+    expect(deps.closeTab).not.toHaveBeenCalled();
+  });
+
+  it.fails("unsaved edits are saved before the note is encrypted", async () => {
+    order.length = 0;
+    const { deps, run } = setup({ name: "Idea.md", path: "/v/Idea.md", is_dir: false }, "");
+    await run("crypt");
+    expect(order).toEqual(["save", "encrypt"]);
+    expect(deps.closeTab).toHaveBeenCalledWith("/v/Idea.md");
   });
 });
