@@ -21,8 +21,7 @@ const B = "/Users/me/Personale 🦊";
 function setup(over: Partial<VaultSessionDeps> = {}) {
   const deps: VaultSessionDeps = {
     autoOpenLastVault: true,
-    dirtyCount: () => 0,
-    saveAll: vi.fn(async () => {}),
+    saveAll: vi.fn(async () => 0),
     askConfirm: vi.fn(async () => true),
     onLeave: vi.fn(),
     onNeedsUnlock: vi.fn(),
@@ -92,7 +91,7 @@ describe("useVaultSession: aprire e cambiare vault", () => {
   it("with unsaved notes it asks first, and cancelling keeps the current vault", async () => {
     rememberVault(A);
     const askConfirm = vi.fn(async () => false);
-    const { result, deps } = setup({ dirtyCount: () => 2, askConfirm });
+    const { result, deps } = setup({ saveAll: async () => 2, askConfirm });
     await waitFor(() => expect(result.current.vault).toBe(A));
     vi.mocked(deps.onLeave).mockClear();
     await act(() => result.current.switchVault(B));
@@ -103,7 +102,7 @@ describe("useVaultSession: aprire e cambiare vault", () => {
 
   it("switching to the vault already open does nothing", async () => {
     rememberVault(A);
-    const { result, deps } = setup({ dirtyCount: () => 1 });
+    const { result, deps } = setup({ saveAll: async () => 1 });
     await waitFor(() => expect(result.current.vault).toBe(A));
     vi.mocked(deps.onLeave).mockClear();
     await act(() => result.current.switchVault(A));
@@ -123,7 +122,7 @@ describe("useVaultSession: aprire e cambiare vault", () => {
   it("uses the latest callbacks, not the ones from the first render", async () => {
     const { result, rerender, deps } = setup({ autoOpenLastVault: false });
     const askConfirm = vi.fn(async () => false);
-    rerender({ ...deps, dirtyCount: () => 3, askConfirm });
+    rerender({ ...deps, saveAll: async () => 3, askConfirm });
     await act(() => result.current.switchVault(B));
     expect(askConfirm).toHaveBeenCalledWith(expect.stringContaining("3 note non salvate"));
     expect(result.current.vault).toBeNull();
@@ -133,18 +132,13 @@ describe("useVaultSession: aprire e cambiare vault", () => {
 describe("useVaultSession: modifiche non ancora salvate", () => {
   // The autosave waits 1.8 s: leaving right after typing must write first, not
   // ask, since encrypted notes keep no draft to bring the text back.
-  function typedJustNow() {
-    let dirty = 1;
-    const saveAll = vi.fn(async () => {
-      dirty = 0;
-    });
-    return { saveAll, dirtyCount: () => dirty };
-  }
+  // saveAll writes the note typed a moment ago: nothing is left unsaved.
+  const typedJustNow = () => vi.fn(async () => 0);
 
   it("switching vault writes the edits first and then switches without asking", async () => {
     rememberVault(A);
-    const { saveAll, dirtyCount } = typedJustNow();
-    const { result, deps } = setup({ dirtyCount, saveAll });
+    const saveAll = typedJustNow();
+    const { result, deps } = setup({ saveAll });
     await waitFor(() => expect(result.current.vault).toBe(A));
     await act(() => result.current.switchVault(B));
     expect(saveAll).toHaveBeenCalledTimes(1);
@@ -154,8 +148,8 @@ describe("useVaultSession: modifiche non ancora salvate", () => {
 
   it("going home writes the edits first and then leaves without asking", async () => {
     rememberVault(A);
-    const { saveAll, dirtyCount } = typedJustNow();
-    const { result, deps } = setup({ dirtyCount, saveAll });
+    const saveAll = typedJustNow();
+    const { result, deps } = setup({ saveAll });
     await waitFor(() => expect(result.current.vault).toBe(A));
     await act(() => result.current.goHome());
     expect(saveAll).toHaveBeenCalledTimes(1);
@@ -168,13 +162,13 @@ describe("useVaultSession: Home e creazione", () => {
   it("going home with unsaved notes asks, and only leaves on yes", async () => {
     rememberVault(A);
     const askConfirm = vi.fn(async () => false);
-    const { result, rerender, deps } = setup({ dirtyCount: () => 1, askConfirm });
+    const { result, rerender, deps } = setup({ saveAll: async () => 1, askConfirm });
     await waitFor(() => expect(result.current.vault).toBe(A));
     await act(() => result.current.goHome());
     expect(askConfirm).toHaveBeenCalledWith(expect.stringContaining("1 nota non salvata"));
     expect(result.current.vault).toBe(A);
 
-    rerender({ ...deps, dirtyCount: () => 1, askConfirm: vi.fn(async () => true) });
+    rerender({ ...deps, saveAll: async () => 1, askConfirm: vi.fn(async () => true) });
     await act(() => result.current.goHome());
     expect(result.current.vault).toBeNull();
   });

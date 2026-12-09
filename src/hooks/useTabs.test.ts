@@ -468,7 +468,7 @@ describe("saveAll, prima di uscire dall'app", () => {
 
   // Leaving a vault counts what is still unsaved after this: a written tab must
   // not be counted, the one whose write failed must.
-  it.fails("marks the written tabs saved and returns how many are still unsaved", async () => {
+  it("marks the written tabs saved and returns how many are still unsaved", async () => {
     const { result } = renderHook(() => useTabs("/v", opts));
     await act(async () => {
       await result.current.openFile(NOTE);

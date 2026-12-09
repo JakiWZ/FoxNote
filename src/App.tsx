@@ -63,7 +63,6 @@ export default function App() {
   } = useVaultSession({
     autoOpenLastVault: settings.autoOpenLastVault,
     // These come from hooks below that need `vault`; the session calls them later, through a ref.
-    dirtyCount: () => tabs.filter((t) => t.dirty).length,
     saveAll: () => flushAll(),
     askConfirm,
     onLeave: () => saveBeforeLeave(),
@@ -297,7 +296,7 @@ export default function App() {
   /** Writes the open board and every edited note now, before leaving the vault or quitting. */
   const flushAll = useCallback(async () => {
     await canvasFlush.current?.();
-    await saveAll();
+    return saveAll();
   }, [saveAll]);
   // Quitting (Cmd+Q, closing the window) waits for this: the autosave may not
   // have written the last typing yet, and encrypted notes keep no draft.

@@ -291,19 +291,33 @@ export function useTabs(
   const rightRef = useRef(rightTab);
   rightRef.current = rightTab;
 
-  /** Writes every edited tab and the right pane now, before the app quits. */
+  /**
+   * Writes every edited tab and the right pane now, before leaving the vault or
+   * quitting. Returns how many notes are still unsaved (failed or recovered).
+   */
   const saveAll = useCallback(async () => {
     const root = vaultRef.current ?? "";
     const r = rightRef.current;
-    const edited = [...tabsRef.current, ...(r ? [r] : [])].filter((t) => t.dirty && !t.recovered);
+    const tabs = tabsRef.current;
+    const edited = [...tabs, ...(r ? [r] : [])].filter((t) => t.dirty && !t.recovered);
+    const written: Tab[] = [];
     // One at a time, left pane first: the right one holds the later typing of a shared note.
     for (const t of edited) {
       try {
         await apiWriteFile(root, t.path, t.content);
+        written.push(t);
       } catch {
         /* the draft is still there; quitting must not wait on a failed write */
       }
     }
+    // Text typed while a write was in flight is still unsaved.
+    const clean = (t: Tab) =>
+      written.some((w) => w.path === t.path && w.content === t.content)
+        ? { ...t, saved: t.content, dirty: false }
+        : t;
+    setTabs((ts) => ts.map(clean));
+    setRightTab((p) => p && clean(p));
+    return tabs.filter((t) => t.dirty && !written.includes(t)).length;
   }, []);
 
   /**
