@@ -88,8 +88,10 @@ export const gitSetRemote = (root: string, url: string) =>
 export const scanVault = (root: string) =>
   invoke<{ tree: FileNode[]; notes: [string, string][]; encrypted: string[] }>("scan_vault", { root });
 /** `root` serve al backend per rifiutare percorsi fuori dal vault. */
+// A leading BOM (some Windows editors write one) would hide the frontmatter,
+// which every parser looks for on line 1. Saving then drops it: UTF-8 needs none.
 export const readFile = (root: string, path: string) =>
-  invoke<string>("read_file", { root, path });
+  invoke<string>("read_file", { root, path }).then((t) => t.replace(/^\uFEFF/, ""));
 export const writeFile = (root: string, path: string, content: string) =>
   invoke<void>("write_file", { root, path, content });
 export const createFile = (root: string, path: string) =>
