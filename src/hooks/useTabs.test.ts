@@ -465,6 +465,28 @@ describe("saveAll, prima di uscire dall'app", () => {
     expect(writeFile).toHaveBeenCalledWith("/v", "/v/Pulita.md", "uno C");
     expect(writeFile).toHaveBeenCalledTimes(3);
   });
+
+  // Leaving a vault counts what is still unsaved after this: a written tab must
+  // not be counted, the one whose write failed must.
+  it.fails("marks the written tabs saved and returns how many are still unsaved", async () => {
+    const { result } = renderHook(() => useTabs("/v", opts));
+    await act(async () => {
+      await result.current.openFile(NOTE);
+      await result.current.openFile("/v/Altra.md");
+    });
+    act(() => result.current.updateContent(NOTE, "uno A"));
+    act(() => result.current.updateContent("/v/Altra.md", "uno B"));
+    vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
+    let left: unknown;
+    await act(async () => {
+      left = await result.current.saveAll();
+    });
+    expect(left).toBe(1);
+    expect(result.current.tabs.map((t) => [t.path, t.dirty])).toEqual([
+      [NOTE, true],
+      ["/v/Altra.md", false],
+    ]);
+  });
 });
 
 describe("riquadro destro chiuso o sostituito prima dell'autosalvataggio", () => {
