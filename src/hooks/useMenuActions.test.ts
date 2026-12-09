@@ -35,6 +35,8 @@ function setup(node: MenuNode, answer: string, confirm = true) {
     closeTab: vi.fn(),
     followPath: vi.fn(),
     openFile: vi.fn(),
+    createFile: vi.fn(async () => {}),
+    createFolder: vi.fn(async () => {}),
     renamePath: vi.fn(async (_root: string, _from: string, to: string) => ({
       path: to,
       unresolved_links: [],
@@ -67,6 +69,19 @@ describe("menu del file tree", () => {
     const { deps, run } = setup({ name: "Mappa.canvas", path: "/v/Mappa.canvas", is_dir: false }, "Piano.canvas");
     await run("rename");
     expect(deps.followPath).toHaveBeenCalledWith("/v/Mappa.canvas", "/v/Piano.canvas");
+  });
+
+  // Only ".md" is an extension here: "3.5" or "Dr. Rossi" are part of the name.
+  it.fails("a new note keeps a dot in its name", async () => {
+    const { deps, run } = setup({ name: "v", path: "/v", is_dir: true }, "Verbale 3.5");
+    await run("new-note");
+    expect(deps.openFile).toHaveBeenCalledWith("/v/Verbale 3.5.md");
+  });
+
+  it("a new note typed with .md, in any case, gets it once", async () => {
+    const { deps, run } = setup({ name: "v", path: "/v", is_dir: true }, " Idea.MD ");
+    await run("new-note");
+    expect(deps.openFile).toHaveBeenCalledWith("/v/Idea.md");
   });
 
   it("a deleted folder closes its open notes", async () => {

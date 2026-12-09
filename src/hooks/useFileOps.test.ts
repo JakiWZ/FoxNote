@@ -75,6 +75,15 @@ describe("newFromTemplate", () => {
   });
 });
 
+describe("createNoteRoot", () => {
+  it.fails("keeps a dot in the name", async () => {
+    const { ops, deps } = setup();
+    vi.mocked(deps.askInput).mockResolvedValueOnce("Dr. Rossi");
+    await ops.createNoteRoot();
+    expect(deps.openFile).toHaveBeenCalledWith("/v/Dr. Rossi.md");
+  });
+});
+
 describe("toggleTask", () => {
   // `index` is the n-th checkbox Preview shows: marked's GFM task list items.
   async function toggle(content: string, index: number) {
