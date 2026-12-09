@@ -25,6 +25,8 @@ export interface VaultSessionDeps {
   autoOpenLastVault: boolean;
   /** Notes with unsaved changes, counted when the user tries to leave the vault. */
   dirtyCount: () => number;
+  /** Writes pending edits (board and notes): the autosave may not have run yet. */
+  saveAll: () => Promise<void>;
   askConfirm: (message: string) => Promise<boolean>;
   /** Persists the tabs of the vault being left. */
   onLeave: () => void;
@@ -141,6 +143,7 @@ export function useVaultSession(deps: VaultSessionDeps) {
     `Hai ${dirty} ${dirty === 1 ? "nota non salvata" : "note non salvate"}`;
 
   const goHome = useCallback(async () => {
+    await depsRef.current.saveAll();
     const dirty = depsRef.current.dirtyCount();
     if (dirty > 0) {
       const ok = await depsRef.current.askConfirm(
@@ -157,6 +160,7 @@ export function useVaultSession(deps: VaultSessionDeps) {
   const switchVault = useCallback(
     async (path: string) => {
       if (path === vault) return;
+      await depsRef.current.saveAll();
       const dirty = depsRef.current.dirtyCount();
       if (dirty > 0) {
         const ok = await depsRef.current.askConfirm(

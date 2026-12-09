@@ -64,6 +64,7 @@ export default function App() {
     autoOpenLastVault: settings.autoOpenLastVault,
     // These come from hooks below that need `vault`; the session calls them later, through a ref.
     dirtyCount: () => tabs.filter((t) => t.dirty).length,
+    saveAll: () => flushAll(),
     askConfirm,
     onLeave: () => saveBeforeLeave(),
     onNeedsUnlock: (needed) => setNeedsUnlock(needed),
@@ -293,21 +294,25 @@ export default function App() {
   };
 
   const canvasFlush = useRef<(() => void | Promise<void>) | null>(null);
+  /** Writes the open board and every edited note now, before leaving the vault or quitting. */
+  const flushAll = useCallback(async () => {
+    await canvasFlush.current?.();
+    await saveAll();
+  }, [saveAll]);
   // Quitting (Cmd+Q, closing the window) waits for this: the autosave may not
   // have written the last typing yet, and encrypted notes keep no draft.
   useEffect(() => {
     let off: (() => void) | undefined;
     let gone = false;
     listen("quit-requested", async () => {
-      await canvasFlush.current?.();
-      await saveAll();
+      await flushAll();
       await quitApp();
     }).then((u) => (gone ? u() : (off = u)));
     return () => {
       gone = true;
       off?.();
     };
-  }, [saveAll]);
+  }, [flushAll]);
 
   // ---- Per-vault tab persistence (save on leave, restore on enter) ----
   const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openNote, setActivePath);

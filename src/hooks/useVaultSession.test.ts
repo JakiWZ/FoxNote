@@ -22,6 +22,7 @@ function setup(over: Partial<VaultSessionDeps> = {}) {
   const deps: VaultSessionDeps = {
     autoOpenLastVault: true,
     dirtyCount: () => 0,
+    saveAll: vi.fn(async () => {}),
     askConfirm: vi.fn(async () => true),
     onLeave: vi.fn(),
     onNeedsUnlock: vi.fn(),
@@ -140,10 +141,10 @@ describe("useVaultSession: modifiche non ancora salvate", () => {
     return { saveAll, dirtyCount: () => dirty };
   }
 
-  it.fails("switching vault writes the edits first and then switches without asking", async () => {
+  it("switching vault writes the edits first and then switches without asking", async () => {
     rememberVault(A);
     const { saveAll, dirtyCount } = typedJustNow();
-    const { result, deps } = setup({ dirtyCount, ...({ saveAll } as unknown as Partial<VaultSessionDeps>) });
+    const { result, deps } = setup({ dirtyCount, saveAll });
     await waitFor(() => expect(result.current.vault).toBe(A));
     await act(() => result.current.switchVault(B));
     expect(saveAll).toHaveBeenCalledTimes(1);
@@ -151,10 +152,10 @@ describe("useVaultSession: modifiche non ancora salvate", () => {
     expect(result.current.vault).toBe(B);
   });
 
-  it.fails("going home writes the edits first and then leaves without asking", async () => {
+  it("going home writes the edits first and then leaves without asking", async () => {
     rememberVault(A);
     const { saveAll, dirtyCount } = typedJustNow();
-    const { result, deps } = setup({ dirtyCount, ...({ saveAll } as unknown as Partial<VaultSessionDeps>) });
+    const { result, deps } = setup({ dirtyCount, saveAll });
     await waitFor(() => expect(result.current.vault).toBe(A));
     await act(() => result.current.goHome());
     expect(saveAll).toHaveBeenCalledTimes(1);
