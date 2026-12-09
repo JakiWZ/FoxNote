@@ -40,6 +40,7 @@ import { useVaultSession } from "./hooks/useVaultSession";
 import { useNoteIndex } from "./hooks/useNoteIndex";
 import { useSearch } from "./hooks/useSearch";
 import { useGlobalHotkeys } from "./hooks/useGlobalHotkeys";
+import { useDiskReconcile } from "./hooks/useDiskReconcile";
 import "./styles.css";
 
 type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
@@ -186,29 +187,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vault]);
 
-  // Reconcile the active note with disk whenever the watcher reports a vault
-  // change (external editor, git pull, sync tool, another FoxNote window).
-  // Without this, the in-memory tab would survive until the next autosave and
-  // then silently overwrite the external change — a real data-loss path.
-  useEffect(() => {
-    if (!vault || !activePath) return;
-    let cancelled = false;
-    (async () => {
-      const status = await reloadFromDisk(activePath);
-      if (cancelled) return;
-      if (status === "dirty") {
-        const ok = await askConfirm(
-          "La nota attiva è stata modificata esternamente (git pull, un altro editor, " +
-            "sincronizzazione…). Ricaricarla? Le modifiche locali non salvate andranno perse."
-        );
-        if (!cancelled && ok) await forceReload(activePath);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshKey]);
+  useDiskReconcile({ vault, activePath, refreshKey, reloadFromDisk, forceReload, askConfirm });
 
   // ---- Git automation (auto-commit, idle commit, pull on startup) ----
   const { autoCommit: gitAutoCommit } = useGitAutomation(vault, settings, tabs, notify, () =>
