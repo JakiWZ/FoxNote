@@ -36,3 +36,27 @@ describe("useOutline", () => {
     ]);
   });
 });
+
+describe("useOutline — stessa struttura dopo una modifica", () => {
+  it.fails("typing outside the headings keeps the same list", () => {
+    const hook = renderHook(({ c }: { c: string }) => useOutline(c), { initialProps: { c: "# Uno\n\ntesto" } });
+    const before = hook.result.current;
+    hook.rerender({ c: "# Uno\n\ntesto in più" });
+    expect(hook.result.current).toBe(before);
+  });
+
+  it("editing a heading gives a new list", () => {
+    const hook = renderHook(({ c }: { c: string }) => useOutline(c), { initialProps: { c: "# Uno\n\ntesto" } });
+    const before = hook.result.current;
+    hook.rerender({ c: "# Uno e due\n\ntesto" });
+    expect(hook.result.current).not.toBe(before);
+    expect(hook.result.current[0].text).toBe("Uno e due");
+  });
+
+  it("changing a heading's level gives a new list", () => {
+    const hook = renderHook(({ c }: { c: string }) => useOutline(c), { initialProps: { c: "# Uno" } });
+    const before = hook.result.current;
+    hook.rerender({ c: "## Uno" });
+    expect(hook.result.current).not.toBe(before);
+  });
+});
