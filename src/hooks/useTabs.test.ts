@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useTabs, draftKey } from "./useTabs";
+import { useFileOps, type FileOpsDeps } from "./useFileOps";
 import { readFile, writeFile } from "../lib/api";
 
 vi.mock("../lib/api", () => ({
@@ -9,7 +10,9 @@ vi.mock("../lib/api", () => ({
   cryptoNoteEncrypted: vi.fn(async () => false),
   cryptoRecoverNote: vi.fn(),
   cryptoStatus: vi.fn(),
+  movePath: vi.fn(async (_root: string, from: string, toDir: string) => `${toDir}/${from.split("/").pop()}`),
 }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 
 const NOTE = "/v/Nota.md";
 const opts = { notify: () => {} };
@@ -131,5 +134,35 @@ describe("reset seguito subito da un'apertura", () => {
     });
     expect(result.current.tabs.map((t) => t.path)).toEqual([NOTE]);
     expect(result.current.activePath).toBe(NOTE);
+  });
+});
+
+describe("cartella spostata con note aperte", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+  });
+
+  // The tabs and the file operations wired as App does.
+  function app() {
+    return renderHook(() => {
+      const t = useTabs("/v", opts);
+      const ops = useFileOps({ ...t, vault: "/v", settings: { dailyFolder: "", templateFolder: "" }, refreshTree: async () => {}, notify: () => {} } as unknown as FileOpsDeps);
+      return { t, ops };
+    });
+  }
+
+  it.fails("the open notes follow the folder, unsaved text included", async () => {
+    const { result } = app();
+    await act(async () => {
+      await result.current.t.openFile("/v/Progetti/Idea.md");
+    });
+    act(() => result.current.t.updateContent("/v/Progetti/Idea.md", "testo nuovo"));
+    await act(() => result.current.ops.moveNode("/v/Progetti", "/v/Archivio"));
+    await act(() => result.current.t.saveTab("/v/Archivio/Progetti/Idea.md"));
+    expect(result.current.t.tabs.map((t) => [t.path, t.content])).toEqual([["/v/Archivio/Progetti/Idea.md", "testo nuovo"]]);
+    expect(result.current.t.activePath).toBe("/v/Archivio/Progetti/Idea.md");
+    // Saving writes the new place, never the old folder (it would come back to life).
+    expect(vi.mocked(writeFile).mock.calls.map((c) => c[1])).toEqual(["/v/Archivio/Progetti/Idea.md"]);
   });
 });
