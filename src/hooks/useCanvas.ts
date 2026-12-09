@@ -14,11 +14,15 @@ function parseCanvas(raw: string): CanvasData {
 /** The canvas board on screen and how to open one from disk. */
 export function useCanvas(
   readFile: (path: string) => Promise<string>,
-  showCanvas: (v: "canvas") => void,
+  showView: (v: "canvas" | "editor") => void,
   notify: (msg: string) => void
 ) {
   const [canvasPath, setCanvasPath] = useState<string | null>(null);
   const [canvasData, setCanvasData] = useState<CanvasData>({ nodes: [], edges: [] });
+  // Remounts the board only when one is opened: a rename keeps it mounted, so
+  // its pending autosave goes to the new path instead of being dropped.
+  const [canvasKey, setCanvasKey] = useState(0);
+  const pathRef = useRef<string | null>(null);
   // In-flight opens keyed by path: two rapid opens of different canvases used
   // to race, pairing path A with the data of B.
   const inflight = useRef<Map<string, Promise<void>>>(new Map());
@@ -38,9 +42,11 @@ export function useCanvas(
           notify("Impossibile aprire la lavagna: il file non si legge o non è una lavagna valida.");
           return;
         }
+        pathRef.current = path;
         setCanvasPath(path);
         setCanvasData(data);
-        showCanvas("canvas");
+        setCanvasKey((k) => k + 1);
+        showView("canvas");
       })();
       inflight.current.set(path, promise);
       try {
@@ -49,8 +55,21 @@ export function useCanvas(
         inflight.current.delete(path);
       }
     },
-    [readFile, showCanvas, notify]
+    [readFile, showView, notify]
   );
 
-  return { canvasPath, canvasData, openCanvas };
+  /** The board's file (or a folder above it) was renamed, moved or, with `to` null, deleted. */
+  const followCanvas = useCallback(
+    (from: string, to: string | null) => {
+      const cur = pathRef.current;
+      if (!cur || (cur !== from && !cur.startsWith(`${from}/`))) return;
+      const next = to === null ? null : to + cur.slice(from.length);
+      pathRef.current = next;
+      setCanvasPath(next);
+      if (next === null) showView("editor");
+    },
+    [showView]
+  );
+
+  return { canvasPath, canvasData, canvasKey, openCanvas, followCanvas };
 }

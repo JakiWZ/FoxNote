@@ -232,7 +232,15 @@ export default function App() {
     (path: string) => apiCreateFolder(inVault(), path),
     [inVault]
   );
-  const { canvasPath, canvasData, openCanvas } = useCanvas(readFile, setCenter, notify);
+  const { canvasPath, canvasData, canvasKey, openCanvas, followCanvas } = useCanvas(readFile, setCenter, notify);
+  // The open board follows its file too: its autosave would write the old path back.
+  const followAll = useCallback(
+    (from: string, to: string | null) => {
+      followPath(from, to);
+      followCanvas(from, to);
+    },
+    [followPath, followCanvas]
+  );
 
   const { knownNotes, resolveNotePath } = useNoteIndex(mdFiles);
 
@@ -287,7 +295,7 @@ export default function App() {
     activePath,
     tabs,
     setTabs,
-    followPath,
+    followPath: followAll,
     setMode,
     refreshTree,
     notify,
@@ -311,7 +319,7 @@ export default function App() {
     askConfirm,
     closeTab,
     saveTab,
-    followPath,
+    followPath: followAll,
     openFile,
     createFile,
     createFolder,
@@ -528,6 +536,7 @@ export default function App() {
         onFitReady={(fit) => { graphFitRef.current = fit; }}
         onFit={() => graphFitRef.current?.()}
         canvasPath={canvasPath}
+        canvasKey={canvasKey}
         canvasData={canvasData}
         saveCanvas={saveCanvas}
         mdFiles={mdFiles}

@@ -70,7 +70,7 @@ describe("una lavagna aperta segue il suo file", () => {
   type Follow = { followCanvas: (from: string, to: string | null) => void; canvasKey: number };
   const follow = (r: { current: unknown }) => r.current as Follow;
 
-  it.fails("a rename moves the open board to the new path without remounting it", async () => {
+  it("a rename moves the open board to the new path without remounting it", async () => {
     const { result } = setup(async () => JSON.stringify(BOARD));
     await act(() => result.current.openCanvas("/v/a.canvas"));
     const key = follow(result).canvasKey;
@@ -79,14 +79,14 @@ describe("una lavagna aperta segue il suo file", () => {
     expect(follow(result).canvasKey).toBe(key);
   });
 
-  it.fails("renaming its folder moves it too", async () => {
+  it("renaming its folder moves it too", async () => {
     const { result } = setup(async () => JSON.stringify(BOARD));
     await act(() => result.current.openCanvas("/v/x/a.canvas"));
     act(() => follow(result).followCanvas("/v/x", "/v/y"));
     expect(result.current.canvasPath).toBe("/v/y/a.canvas");
   });
 
-  it.fails("deleting it closes the board and shows the editor", async () => {
+  it("deleting it closes the board and shows the editor", async () => {
     const { result, show } = setup(async () => JSON.stringify(BOARD));
     await act(() => result.current.openCanvas("/v/a.canvas"));
     act(() => follow(result).followCanvas("/v/a.canvas", null));

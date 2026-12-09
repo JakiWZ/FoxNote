@@ -127,6 +127,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
           );
           if (name && name !== cur) {
             const result = await renameFile(vault, node.path, name.trim());
+            followPath(node.path, result.path);
             await refreshTree(vault);
             warnIfLinksUnresolved(result);
           }

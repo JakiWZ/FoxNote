@@ -63,7 +63,7 @@ describe("menu del file tree", () => {
   });
 
   // An open board follows its file: otherwise its autosave writes the old path back.
-  it.fails("a renamed board or file is followed, like a note", async () => {
+  it("a renamed board or file is followed, like a note", async () => {
     const { deps, run } = setup({ name: "Mappa.canvas", path: "/v/Mappa.canvas", is_dir: false }, "Piano.canvas");
     await run("rename");
     expect(deps.followPath).toHaveBeenCalledWith("/v/Mappa.canvas", "/v/Piano.canvas");

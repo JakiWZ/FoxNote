@@ -72,6 +72,7 @@ export interface MainShellProps {
   onFitReady: (fit: () => void) => void;
   onFit: () => void;
   canvasPath: string | null;
+  canvasKey: number;
   canvasData: CanvasData;
   saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<void>;
   mdFiles: [string, string][];
@@ -159,7 +160,7 @@ export default function MainShell(props: MainShellProps) {
     dark, toggleTheme, setShowTerminal, setShowTrash, setShowSettings, setShowHelp,
     onHome, vaults, onSwitchVault, onOpenPalette,
     center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
-    onFitReady, onFit, canvasPath, canvasData, saveCanvas,
+    onFitReady, onFit, canvasPath, canvasKey, canvasData, saveCanvas,
     mdFiles, vault,
     tabs, activePath, activeTab, pinned, canGoBack, canGoForward,
     setActivePath, setPinned, closeTab, onNavBack, onNavForward, openFile,
@@ -242,6 +243,7 @@ export default function MainShell(props: MainShellProps) {
               onFitReady={onFitReady}
               onFit={onFit}
               canvasPath={canvasPath}
+              canvasKey={canvasKey}
               canvasData={canvasData}
               saveCanvas={saveCanvas}
               mdFiles={mdFiles}

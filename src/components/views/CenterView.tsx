@@ -29,6 +29,8 @@ interface Props {
   onFit: () => void;
   // Canvas
   canvasPath: string | null;
+  /** Changes only when a board is opened (see useCanvas). */
+  canvasKey: number;
   canvasData: CanvasData;
   saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<void>;
   // Base / Kanban
@@ -61,7 +63,7 @@ function Lazy({ children }: { children: React.ReactNode }) {
 export default function CenterView(props: Props) {
   const {
     center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
-    onFitReady, onFit, canvasPath, canvasData, saveCanvas, mdFiles, vault,
+    onFitReady, onFit, canvasPath, canvasKey, canvasData, saveCanvas, mdFiles, vault,
     activeTab, openFile, recent, openDailyNote, openTerminal, repoFolders, lifeProps, lifeDays, openTerminalAt, setCenter, updateContent, writeFile, notify,
     dark,
   } = props;
@@ -134,7 +136,7 @@ export default function CenterView(props: Props) {
           </div>
           <div className="editor-host">
             <Canvas
-              key={canvasPath ?? "canvas"}
+              key={canvasKey}
               data={canvasData}
               dark={dark}
               noteNames={mdFiles}
