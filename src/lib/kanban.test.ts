@@ -86,24 +86,45 @@ describe("nota come board Kanban", () => {
     expect(serialize(preamble, cols)).toBe("## A\n- [ ] a\n- [ ] b\n## B\n");
   });
 
-  // Bug: a paragraph after a blank line is not part of the list item above it
-  // (CommonMark), yet it followed the card to another column.
-  it.fails("spostare una scheda lascia nella colonna i paragrafi che non le appartengono", () => {
+  it("spostare una scheda lascia nella colonna i paragrafi che non le appartengono", () => {
     const { preamble, cols } = parse(NOTE);
     const out = serialize(preamble, moveCard(cols, { col: 0, card: 1 }, 1));
     expect(out).toContain("## Da fare\n- [ ] Scrivere bozza\n  Dettagli: chiamare Anna prima\n\nNota a margine importante.\n\n### Sottosezione\n\n## Fatto");
-    expect(out.endsWith("- [x] Setup\n- Comprare carta 🦊\n")).toBe(true);
+    expect(out.endsWith("- [x] Setup\n- Comprare carta\n")).toBe(true);
   });
 
-  it.fails("cancellare una scheda non cancella il paragrafo che la segue", () => {
+  it("cancellare una scheda non cancella il paragrafo che la segue", () => {
     const { preamble, cols } = parse(NOTE);
     expect(serialize(preamble, removeCard(cols, 0, 1))).toContain("Nota a margine importante.");
   });
 
-  it.fails("una scheda nuova va dopo l'ultima scheda, non dopo il testo in fondo alla colonna", () => {
+  it("una scheda nuova va dopo l'ultima scheda, non dopo il testo in fondo alla colonna", () => {
     const { preamble, cols } = parse(NOTE);
     const out = serialize(preamble, addCard(cols, 0, { text: "Nuova", done: false, box: true }));
-    expect(out).toContain("- Comprare carta 🦊\n- [ ] Nuova\n\nNota a margine importante.");
+    expect(out).toContain("- Comprare carta\n- [ ] Nuova\n\nNota a margine importante.");
+  });
+
+  it("righe scritte subito sotto la scheda, senza riga vuota, sono parte della scheda", () => {
+    const { cols } = parse("## A\n- spesa\nlatte e pane\n### Nota\n- altra\n");
+    expect(cols[0].cards[0].extra).toEqual(["latte e pane"]);
+    expect(cols[0].cards[0].tail).toEqual(["### Nota"]);
+  });
+
+  it("dopo una riga vuota, solo le righe rientrate restano nella scheda", () => {
+    const { cols } = parse("## A\n- spesa\n\n  dettaglio\n\nfuori\n");
+    expect(cols[0].cards[0].extra).toEqual(["", "  dettaglio"]);
+    expect(cols[0].cards[0].tail).toEqual(["", "fuori"]);
+  });
+
+  it("spostare la prima scheda lascia il suo paragrafo in cima alla colonna", () => {
+    const s = "## A\n- uno\n\nparagrafo\n- due\n## B\n";
+    const { preamble, cols } = parse(s);
+    expect(serialize(preamble, moveCard(cols, { col: 0, card: 0 }, 1))).toBe("## A\n\nparagrafo\n- due\n## B\n- uno\n");
+  });
+
+  it("spostare nella stessa colonna non cambia niente", () => {
+    const { preamble, cols } = parse(NOTE);
+    expect(serialize(preamble, moveCard(cols, { col: 0, card: 0 }, 0))).toBe(NOTE);
   });
 });
 
