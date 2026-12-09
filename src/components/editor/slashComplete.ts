@@ -64,7 +64,7 @@ interface Snip {
 /** Fired when the user picks /Embed; App opens the URL dialog. */
 export const EMBED_EVENT = "foxnote:insert-embed";
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Date().toLocaleDateString("sv-SE"); // AAAA-MM-GG, local day
 const now = () => new Date().toTimeString().slice(0, 5);
 
 const SNIPPETS = (): Snip[] => [

@@ -75,7 +75,7 @@ export function useFileOps(deps: FileOpsDeps) {
   }, [vault, settings.dailyFolder, resolveNotePath, activePath, createFile, writeFile, refreshTree, notify, openFile]);
 
   const openDailyNote = useCallback(() =>
-    openDay(new Date().toISOString().slice(0, 10)), [openDay]);
+    openDay(new Date().toLocaleDateString("sv-SE")), [openDay]);
 
   // Persist the current canvas to its .canvas file (JSON Canvas format).
   const saveCanvas = useCallback(async (data: CanvasData, canvasPath: string | null) => {
@@ -123,7 +123,7 @@ export function useFileOps(deps: FileOpsDeps) {
     const name = await askInput("Nome della nuova nota:");
     if (!name) return;
     const tpl = await readFile(templatePath);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Date().toLocaleDateString("sv-SE"); // AAAA-MM-GG, local day
     const content = tpl.replace(/\{\{date\}\}/g, today).replace(/\{\{title\}\}/g, name);
     const path = `${vault}/${name}.md`;
     try {

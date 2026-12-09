@@ -51,13 +51,13 @@ describe("dates are local", () => {
     process.env.TZ = tz;
   });
 
-  it.fails("today's daily note is the local day", async () => {
+  it("today's daily note is the local day", async () => {
     const { ops, deps } = setup();
     await ops.openDailyNote();
     expect(deps.openFile).toHaveBeenCalledWith("/v/2026-12-09.md");
   });
 
-  it.fails("{{date}} in a template is the local day", async () => {
+  it("{{date}} in a template is the local day", async () => {
     const { ops, deps } = setup();
     await ops.newFromTemplate("/v/T.md");
     expect(deps.writeFile).toHaveBeenCalledWith("/v/Nota.md", "2026-12-09 Nota");
