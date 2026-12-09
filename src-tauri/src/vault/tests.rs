@@ -2463,6 +2463,45 @@ fn unlinked_mentions_find_a_name_that_ends_in_a_symbol() {
 }
 
 #[test]
+#[should_panic(expected = "path links are links to the note")]
+fn backlinks_count_links_with_a_folder_path() {
+    let root = tempdir("backlinks_path");
+    let a = root.join("a.md");
+    let b = root.join("b.md");
+    fs::write(&a, "see [[Animali/Fox]]").unwrap();
+    fs::write(&b, "see [[zoo/Animali/Fox#Habitat|fox]]").unwrap();
+    fs::write(root.join("c.md"), "see [[Animali/Foxes]] and [[Fox/Den]]").unwrap();
+    let keys = crate::crypto::KeySet::new();
+    let mut found = backlinks_keyed(root.to_str().unwrap(), "Fox", "", &keys).unwrap();
+    found.sort();
+    let expected = vec![
+        a.to_string_lossy().to_string(),
+        b.to_string_lossy().to_string(),
+    ];
+    assert_eq!(found, expected, "path links are links to the note");
+}
+
+#[test]
+#[should_panic(expected = "path links join the graph")]
+fn graph_links_follow_links_with_a_folder_path() {
+    let root = tempdir("graph_links_path");
+    fs::create_dir_all(root.join("Progetti")).unwrap();
+    fs::write(
+        root.join("Indice.md"),
+        "[[Progetti/Idea]] [[Progetti/Nessuna]]",
+    )
+    .unwrap();
+    fs::write(root.join("Progetti/Idea.md"), "[[Progetti/Idea|me]]").unwrap();
+    let keys = crate::crypto::KeySet::new();
+    let links = graph_links_keyed(root.to_str().unwrap(), &keys);
+    assert_eq!(
+        links,
+        vec![("indice".to_string(), "idea".to_string())],
+        "path links join the graph"
+    );
+}
+
+#[test]
 fn graph_links_lists_each_link_between_existing_notes_once() {
     let root = tempdir("graph_links");
     fs::write(
