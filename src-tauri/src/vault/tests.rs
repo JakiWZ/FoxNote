@@ -2697,3 +2697,21 @@ fn frontmatter_alias_bomb_is_refused_but_small_aliases_work() {
     let ok = crate::vault::frontmatter::parse("---\ntags: &t [lavoro, casa]\naltri: *t\n---\n");
     assert_eq!(ok["altri"], serde_json::json!(["lavoro", "casa"]));
 }
+
+// Editor and Preview never read a link across lines: backlinks and the graph
+// must not count one either.
+#[test]
+#[should_panic(expected = "links across lines")]
+fn links_never_span_lines() {
+    let root = tempdir("links_lines");
+    fs::write(root.join("Fox.md"), "fox").unwrap();
+    fs::write(root.join("B.md"), "b").unwrap();
+    fs::write(root.join("open.md"), "an open [[\nFox]] and [[b|al\nias]]").unwrap();
+    let keys = crate::crypto::KeySet::new();
+    let r = root.to_str().unwrap();
+    assert!(
+        backlinks_keyed(r, "Fox", "", &keys).unwrap().is_empty()
+            && graph_links_keyed(r, &keys).is_empty(),
+        "links across lines"
+    );
+}

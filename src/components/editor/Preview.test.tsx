@@ -701,3 +701,26 @@ describe("Preview — digitazione veloce", () => {
     expect(resolveNote).toHaveBeenCalledTimes(2);
   });
 });
+
+// The editor never draws a link across lines; Preview must agree, or an
+// unclosed "[[" swallows everything up to the next "]]" lines below.
+describe("Preview — link che andrebbero a capo", () => {
+  it.fails("an unclosed [[ does not turn the following lines into a link", async () => {
+    const { container } = show("Apri [[ mai chiuso\n\naltro testo ]] e [[Vera]]");
+    await waitFor(() => expect(container.textContent).toContain("altro testo"));
+    const links = [...container.querySelectorAll("a.wikilink")].map((a) => a.textContent);
+    expect(links).toEqual(["Vera"]);
+  });
+
+  it.fails("an alias cannot continue on the next line either", async () => {
+    const { container } = show("[[Nota|inizio\nfine]] e [[Altra|ok]]");
+    await waitFor(() => expect(container.textContent).toContain("fine"));
+    expect([...container.querySelectorAll("a.wikilink")].map((a) => a.textContent)).toEqual(["ok"]);
+  });
+
+  it("links on one line still work, alias and heading included", async () => {
+    const { container } = show("[[Nota#Titolo|vai]] e [[ Altra ]]");
+    await waitFor(() => expect(container.querySelectorAll("a.wikilink")).toHaveLength(2));
+    expect([...container.querySelectorAll("a.wikilink")].map((a) => a.textContent)).toEqual(["vai", "Altra"]);
+  });
+});
