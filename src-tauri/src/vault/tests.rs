@@ -679,7 +679,6 @@ fn renaming_a_folder_rewrites_relative_markdown_links_into_it() {
 
 // A `$` in the new name is plain text, not a regex group reference.
 #[test]
-#[should_panic(expected = "dollar")]
 fn a_dollar_in_a_renamed_note_reaches_the_links() {
     let dir = tempdir("rename_dollar_note");
     let file = dir.join("Budget.md");
@@ -701,7 +700,6 @@ fn a_dollar_in_a_renamed_note_reaches_the_links() {
 }
 
 #[test]
-#[should_panic(expected = "dollar")]
 fn a_dollar_in_a_renamed_file_reaches_the_links() {
     let dir = tempdir("rename_dollar_file");
     let file = dir.join("foto.png");
@@ -723,7 +721,6 @@ fn a_dollar_in_a_renamed_file_reaches_the_links() {
 }
 
 #[test]
-#[should_panic(expected = "dollar")]
 fn a_dollar_in_a_renamed_folder_reaches_the_links() {
     let dir = tempdir("rename_dollar_dir");
     fs::create_dir_all(dir.join("assets")).unwrap();

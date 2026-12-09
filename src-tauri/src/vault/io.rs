@@ -202,6 +202,11 @@ fn relative_to_root(root: &Path, p: &Path) -> String {
 /// every note in the vault. Mirrors the encrypted-note handling in
 /// `rename_note_keyed`/`rename_file_keyed`: a note that can't be checked
 /// (encrypted, vault locked) is counted, not silently skipped.
+/// `name` as plain text in a regex replacement: a `$` there names a group.
+fn literal(name: &str) -> String {
+    name.replace('$', "$$")
+}
+
 fn rewrite_folder_path_links(
     root: &Path,
     old_rel: &str,
@@ -222,7 +227,7 @@ fn rewrite_folder_path_links(
         let path = path.as_path();
         match read_note(path, keys) {
             Some((content, note_state_val)) => {
-                let replaced = re.replace_all(&content, format!("${{1}}{new_rel}/"));
+                let replaced = re.replace_all(&content, format!("${{1}}{}/", literal(new_rel)));
                 if replaced != content
                     && write_note(path, replaced.as_ref(), note_state_val, keys).is_err()
                 {
@@ -368,7 +373,10 @@ pub(crate) fn rename_note_keyed(
         let path = path.as_path();
         match read_note(path, keys) {
             Some((content, state)) => {
-                let replaced = re.replace_all(&content, format!("${{1}}{new_stem}${{2}}${{3}}"));
+                let replaced = re.replace_all(
+                    &content,
+                    format!("${{1}}{}${{2}}${{3}}", literal(&new_stem)),
+                );
                 if replaced != content {
                     // Bug fix: a failed rewrite used to be discarded with
                     // `let _ =`, so the note kept linking to the old,
@@ -447,8 +455,10 @@ pub(crate) fn rename_file_keyed(
         let path = path.as_path();
         match read_note(path, keys) {
             Some((content, state)) => {
-                let step1 = embed_re.replace_all(&content, format!("${{1}}{new_name}${{2}}"));
-                let step2 = md_re.replace_all(&step1, format!("${{1}}${{2}}{new_name}${{3}}"));
+                let step1 =
+                    embed_re.replace_all(&content, format!("${{1}}{}${{2}}", literal(new_name)));
+                let step2 =
+                    md_re.replace_all(&step1, format!("${{1}}${{2}}{}${{3}}", literal(new_name)));
                 if step2 != content && write_note(path, step2.as_ref(), state, keys).is_err() {
                     unresolved_links.push(path.to_string_lossy().to_string());
                 }
