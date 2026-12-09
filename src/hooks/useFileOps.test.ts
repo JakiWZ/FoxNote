@@ -76,7 +76,7 @@ describe("newFromTemplate", () => {
 });
 
 describe("createNoteRoot", () => {
-  it.fails("keeps a dot in the name", async () => {
+  it("keeps a dot in the name", async () => {
     const { ops, deps } = setup();
     vi.mocked(deps.askInput).mockResolvedValueOnce("Dr. Rossi");
     await ops.createNoteRoot();

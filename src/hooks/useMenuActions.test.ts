@@ -72,7 +72,7 @@ describe("menu del file tree", () => {
   });
 
   // Only ".md" is an extension here: "3.5" or "Dr. Rossi" are part of the name.
-  it.fails("a new note keeps a dot in its name", async () => {
+  it("a new note keeps a dot in its name", async () => {
     const { deps, run } = setup({ name: "v", path: "/v", is_dir: true }, "Verbale 3.5");
     await run("new-note");
     expect(deps.openFile).toHaveBeenCalledWith("/v/Verbale 3.5.md");

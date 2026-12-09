@@ -40,7 +40,7 @@ export function useFileOps(deps: FileOpsDeps) {
   } = deps;
 
   const ensureExt = (name: string) =>
-    `${name.trim().replace(/\.[^./\\]+$/, "")}.md`;
+    `${name.trim().replace(/\.md$/i, "")}.md`;
 
   // A double click must not create the same daily note twice: the second call waits for the first.
   const dayInflight = useRef<Map<string, Promise<void>>>(new Map());

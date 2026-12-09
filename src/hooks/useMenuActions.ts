@@ -52,7 +52,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
   } = deps;
 
   const ensureExt = (name: string) =>
-    `${name.trim().replace(/\.[^./\\]+$/, "")}.md`;
+    `${name.trim().replace(/\.md$/i, "")}.md`;
 
   const runMenuAction = useCallback(async (action: string) => {
     // Bug fix: link rewrite failures during a rename used to be discarded
