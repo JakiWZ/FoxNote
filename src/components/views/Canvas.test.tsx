@@ -46,4 +46,19 @@ describe("Canvas — salvataggio", () => {
     act(() => vi.advanceTimersByTime(2_000));
     expect(onSave).not.toHaveBeenCalled();
   });
+
+  // A reload from disk after any vault change brings back what we saved: it
+  // must not wipe an edit made since, still waiting for its save.
+  it.fails("a reload of the board as last saved keeps the newer edit", () => {
+    const onSave = vi.fn();
+    const { rerender } = show(onSave);
+    fireEvent.click(screen.getByTitle("Aggiungi scheda di testo"));
+    act(() => vi.advanceTimersByTime(600));
+    const saved = onSave.mock.calls[0][0] as CanvasData;
+    fireEvent.click(screen.getByTitle("Aggiungi scheda di testo"));
+    rerender(<Canvas data={structuredClone(saved)} dark noteNames={[]} onSave={(d) => onSave(d)} onOpenNote={() => {}} />);
+    act(() => vi.advanceTimersByTime(600));
+    expect(onSave).toHaveBeenCalledTimes(2);
+    expect(onSave.mock.calls[1][0].nodes).toHaveLength(3);
+  });
 });
