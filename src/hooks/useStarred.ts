@@ -2,7 +2,7 @@
 // to localStorage.
 import { useCallback, useMemo } from "react";
 import { useLocalStorage } from "./useLocalStorage";
-import { insideVault } from "../lib/vaults";
+import { followedPath, insideVault } from "../lib/vaults";
 
 const LS_KEY = "foxnote.starred";
 
@@ -25,13 +25,7 @@ export function useStarred(vault: string | null) {
   /** A rename or move (`to`) or a delete (`null`) of a file or folder. */
   const follow = useCallback(
     (from: string, to: string | null) =>
-      setStarred((s) =>
-        s.flatMap((p) =>
-          p === from || p.startsWith(`${from}/`)
-            ? to === null ? [] : [to + p.slice(from.length)]
-            : [p]
-        )
-      ),
+      setStarred((s) => s.flatMap((p) => followedPath(p, from, to) ?? [])),
     [setStarred]
   );
 

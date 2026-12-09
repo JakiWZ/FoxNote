@@ -2,11 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useRecent } from "./useRecent";
 
-// The fix adds `follow`; until then it is reached through a cast.
-type Recent = ReturnType<typeof useRecent> & {
-  follow: (from: string, to: string | null) => void;
-};
-const render = () => renderHook(() => (useRecent as unknown as () => Recent)());
+const render = () => renderHook(() => useRecent());
 
 afterEach(() => localStorage.clear());
 
@@ -19,7 +15,7 @@ describe("useRecent", () => {
     expect(result.current.recent).toEqual(["/v/a.md", "/v/b.md"]);
   });
 
-  it.fails("keeps a renamed note, in its place, and drops a deleted one", () => {
+  it("keeps a renamed note, in its place, and drops a deleted one", () => {
     const { result } = render();
     act(() => result.current.remember("/v/Dir/a.md"));
     act(() => result.current.remember("/v/b.md"));
