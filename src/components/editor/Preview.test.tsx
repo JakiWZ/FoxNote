@@ -163,7 +163,12 @@ describe("Preview — modifica della nota con embed già caricati", () => {
     await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
     const frame = container.querySelector("iframe");
     rerender(<Preview {...base} content={"```embed\nhttps://vimeo.com/1\n```"} />);
-    await waitFor(() => expect(container.querySelector("iframe")).not.toBe(frame));
+    // Not just "the old one is gone": between the two renders there is no iframe at all.
+    await waitFor(() => {
+      const now = container.querySelector("iframe");
+      expect(now).toBeTruthy();
+      expect(now).not.toBe(frame);
+    });
     expect(container.querySelectorAll("iframe")).toHaveLength(1);
     expect(container.querySelector("iframe")?.getAttribute("src")).toContain("/1");
   });
