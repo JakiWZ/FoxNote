@@ -119,3 +119,18 @@ describe("testo scritto mentre un salvataggio è in corso", () => {
     expect(hook.result.current.tabs[0].content).toBe("non ancora salvato");
   });
 });
+
+describe("reset seguito subito da un'apertura", () => {
+  // Bug: Home, then reopening the same vault, lost its tabs. The restore
+  // opened the saved note in the same tick as reset(), saw it among the old
+  // tabs, only re-activated it, and then the reset emptied the list.
+  it.fails("reopens a note that was open before the reset", async () => {
+    const { result } = await openNote();
+    await act(async () => {
+      result.current.reset();
+      await result.current.openFile(NOTE);
+    });
+    expect(result.current.tabs.map((t) => t.path)).toEqual([NOTE]);
+    expect(result.current.activePath).toBe(NOTE);
+  });
+});
