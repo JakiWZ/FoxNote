@@ -5,11 +5,8 @@ import { useWorkspaces } from "./useWorkspaces";
 const A = "/Users/me/Work";
 const B = "/Users/me/Work Old";
 
-// The fix adds the vault argument; until then it is passed through a cast.
 const render = (vault: string | null) =>
-  renderHook(({ v }) => (useWorkspaces as (v: never) => ReturnType<typeof useWorkspaces>)(v as never), {
-    initialProps: { v: vault },
-  });
+  renderHook(({ v }) => useWorkspaces(v), { initialProps: { v: vault } });
 
 afterEach(() => localStorage.clear());
 
@@ -21,7 +18,7 @@ describe("useWorkspaces", () => {
     expect(result.current.load("Altro")).toBeNull();
   });
 
-  it.fails("lists only the workspaces of the open vault", () => {
+  it("lists only the workspaces of the open vault", () => {
     const { result, rerender } = render(A);
     act(() => result.current.save("Lavoro", [`${A}/a.md`]));
     rerender({ v: B });

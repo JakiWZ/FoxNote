@@ -125,7 +125,7 @@ export default function App() {
   // ---- Persistent UI state (localStorage-backed hooks) ----
   const { starred, toggle: toggleStar, follow: followStar } = useStarred(vault);
   const { recent, remember: rememberRecent } = useRecent();
-  const { workspaces, save: saveWorkspaceList, load: loadWorkspaceList } = useWorkspaces();
+  const { workspaces, save: saveWorkspaceList, load: loadWorkspaceList } = useWorkspaces(vault);
 
   // ---- Vault data (tree, mdFiles, encrypted, watcher) ----
   const { tree, mdFiles, encrypted, refreshKey, refresh: refreshTree } = useVaultTree(vault);
