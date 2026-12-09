@@ -64,6 +64,17 @@ describe("dates are local", () => {
   });
 });
 
+describe("newFromTemplate", () => {
+  // A name typed with its extension, or pasted with a trailing space.
+  it.fails("does not double the extension nor keep stray spaces", async () => {
+    const { ops, deps } = setup();
+    vi.mocked(deps.askInput).mockResolvedValueOnce(" Riunione.md ");
+    await ops.newFromTemplate("/v/T.md");
+    expect(deps.openFile).toHaveBeenCalledWith("/v/Riunione.md");
+    expect(deps.writeFile).toHaveBeenCalledWith("/v/Riunione.md", expect.stringContaining(" Riunione"));
+  });
+});
+
 describe("toggleTask", () => {
   // `index` is the n-th checkbox Preview shows: marked's GFM task list items.
   async function toggle(content: string, index: number) {
