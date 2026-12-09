@@ -119,6 +119,12 @@ describe("wikilinkDecorations — missing tint", () => {
     const { marks } = decosOf("x\n[[FOO]]", ["foo"], 0);
     expect(marks[0].cls).not.toContain("missing");
   });
+
+  // Clicking [[Foo.md]] opens Foo: it is not a missing note.
+  it.fails("takes a target written with .md for the note", () => {
+    const { marks } = decosOf("x\n[[Foo.MD|alias]]", ["foo"], 0);
+    expect(marks[0].cls).not.toContain("missing");
+  });
 });
 
 describe("wikilinkDecorations — after edits and cursor moves", () => {
