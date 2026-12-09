@@ -136,16 +136,16 @@ describe("kanban: blank lines around an emptied or filled column", () => {
     return serialize(preamble, moveCard(cols, from, to));
   };
 
-  it.fails("moving the only card to an empty column keeps one blank line on each side", () => {
+  it("moving the only card to an empty column keeps one blank line on each side", () => {
     expect(move(BOARD, { col: 0, card: 0 }, 1)).toBe("## Da fare\n\n## In corso\n\n- [ ] x\n\n## Fatto\n");
   });
 
-  it.fails("moving it there and back gives the same file", () => {
+  it("moving it there and back gives the same file", () => {
     const there = move(BOARD, { col: 0, card: 0 }, 1);
     expect(move(there, { col: 1, card: 0 }, 0)).toBe(BOARD);
   });
 
-  it.fails("going back and forth many times does not pile up blank lines", () => {
+  it("going back and forth many times does not pile up blank lines", () => {
     let src = BOARD;
     for (let i = 0; i < 10; i++) src = move(move(src, { col: 0, card: 0 }, 2), { col: 2, card: 0 }, 0);
     expect(src).toBe(BOARD);

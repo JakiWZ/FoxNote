@@ -94,7 +94,12 @@ function without(col: Column, i: number): Column {
   const [gone] = cards.splice(i, 1);
   const tail = gone.tail ?? [];
   if (!tail.length) return { ...col, cards };
-  if (i === 0) return { ...col, lead: [...(col.lead ?? []), ...tail], cards };
+  if (i === 0) {
+    const lead = col.lead ?? [];
+    // An emptied column keeps a single gap before the next heading, not two.
+    const blankOnly = !cards.length && lead.at(-1)?.trim() === "" && tail.every((l) => !l.trim());
+    return { ...col, lead: blankOnly ? lead : [...lead, ...tail], cards };
+  }
   cards[i - 1] = { ...cards[i - 1], tail: [...(cards[i - 1].tail ?? []), ...tail] };
   return { ...col, cards };
 }
@@ -102,7 +107,13 @@ function without(col: Column, i: number): Column {
 /** `col` with `card` after its last card, so the text closing the column stays last. */
 function appended(col: Column, card: Card): Column {
   const last = col.cards.at(-1);
-  if (!last) return { ...col, cards: [{ ...card, tail: [] }] };
+  if (!last) {
+    // The blank lines closing an empty column also close its first card.
+    const lead = col.lead ?? [];
+    let gap = lead.length;
+    while (gap > 0 && !lead[gap - 1].trim()) gap--;
+    return { ...col, cards: [{ ...card, tail: lead.slice(gap) }] };
+  }
   return { ...col, cards: [...col.cards.slice(0, -1), { ...last, tail: [] }, { ...card, tail: last.tail ?? [] }] };
 }
 
