@@ -262,7 +262,7 @@ describe("salvataggio automatico", () => {
     vi.mocked(readFile).mockResolvedValue("uno");
   });
 
-  it.fails("saves 1.8 s after the last edit, even if the app re-renders meanwhile", async () => {
+  it("saves 1.8 s after the last edit, even if the app re-renders meanwhile", async () => {
     // Like App: fresh options on every render.
     const hook = renderHook(() => useTabs("/v", { notify: () => {} }));
     await act(async () => {
@@ -276,7 +276,7 @@ describe("salvataggio automatico", () => {
         hook.rerender();
       }
       await act(async () => {});
-      expect(writeFile).toHaveBeenCalledWith(NOTE, "uno due");
+      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due");
     } finally {
       vi.useRealTimers();
     }

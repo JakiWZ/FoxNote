@@ -281,14 +281,18 @@ export function useTabs(
   // the original until the user explicitly asks.
   const autosaveTimer = useRef<number | undefined>(undefined);
   const activeTab = tabs.find((t) => t.path === activePath) ?? null;
+  // saveTab changes on every render (callers pass fresh options): read it from
+  // a ref, or any re-render restarts the wait and the note is not saved.
+  const saveTabRef = useRef(saveTab);
+  saveTabRef.current = saveTab;
   useEffect(() => {
     if (!activeTab?.dirty || activeTab.recovered) return;
     clearTimeout(autosaveTimer.current);
     autosaveTimer.current = window.setTimeout(() => {
-      void saveTab(activeTab.path);
+      void saveTabRef.current(activeTab.path);
     }, 1800);
     return () => clearTimeout(autosaveTimer.current);
-  }, [activeTab?.content, activeTab?.dirty, activeTab?.recovered, activeTab?.path, saveTab]);
+  }, [activeTab?.content, activeTab?.dirty, activeTab?.recovered, activeTab?.path]);
 
   // Right pane (split view) — independent autosave.
   const rightAutosaveTimer = useRef<number | undefined>(undefined);
