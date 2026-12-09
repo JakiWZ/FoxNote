@@ -191,6 +191,30 @@ fn trashing_two_items_with_the_same_name_nests_the_second_and_restores_both() {
     );
 }
 
+#[test]
+#[should_panic(expected = "b.md still listed on its own")]
+fn restoring_one_item_keeps_a_shared_collision_folder_listed() {
+    let root = tempdir("trash_shared_dup");
+    let r = root.to_string_lossy().to_string();
+    let trash_twice = |name: &str| {
+        for text in ["uno", "due"] {
+            let f = root.join(name);
+            fs::write(&f, text).unwrap();
+            delete_path(r.clone(), f.to_string_lossy().to_string()).unwrap();
+        }
+    };
+    // Both second copies land in the same _dup1/.
+    trash_twice("a.md");
+    trash_twice("b.md");
+    restore_trash(r.clone(), "_dup1/a.md".to_string()).unwrap();
+
+    let names: Vec<String> = list_trash(r).unwrap().into_iter().map(|i| i.name).collect();
+    assert!(
+        names.contains(&"_dup1/b.md".to_string()),
+        "b.md still listed on its own: {names:?}"
+    );
+}
+
 // ---- Data integrity: the user's notes must survive every operation ----
 
 /// Content that would break naive handling: accents, emoji, CRLF, trailing
