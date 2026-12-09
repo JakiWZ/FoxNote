@@ -192,7 +192,6 @@ fn trashing_two_items_with_the_same_name_nests_the_second_and_restores_both() {
 }
 
 #[test]
-#[should_panic(expected = "b.md still listed on its own")]
 fn restoring_one_item_keeps_a_shared_collision_folder_listed() {
     let root = tempdir("trash_shared_dup");
     let r = root.to_string_lossy().to_string();
@@ -208,11 +207,19 @@ fn restoring_one_item_keeps_a_shared_collision_folder_listed() {
     trash_twice("b.md");
     restore_trash(r.clone(), "_dup1/a.md".to_string()).unwrap();
 
-    let names: Vec<String> = list_trash(r).unwrap().into_iter().map(|i| i.name).collect();
+    let names: Vec<String> = list_trash(r.clone())
+        .unwrap()
+        .into_iter()
+        .map(|i| i.name)
+        .collect();
     assert!(
         names.contains(&"_dup1/b.md".to_string()),
         "b.md still listed on its own: {names:?}"
     );
+
+    // Once its last item leaves, the collision folder goes too.
+    delete_trash_item(r.clone(), "_dup1/b.md".to_string()).unwrap();
+    assert!(!root.join(".trash/_dup1").exists());
 }
 
 // ---- Data integrity: the user's notes must survive every operation ----

@@ -22,6 +22,25 @@ fn is_dup_folder(dir: &Path) -> bool {
     dir.join(TRASH_DUP_SENTINEL).is_file()
 }
 
+/// Removes a `_dupN/` folder once only its sentinel is left. A collision folder
+/// can hold several items: dropping the sentinel while one remains would make
+/// it look like a user folder and hide that item.
+fn remove_emptied_dup_folder(trash: &Path, dir: &Path) {
+    if dir == trash || !is_dup_folder(dir) {
+        return;
+    }
+    let only_sentinel = fs::read_dir(dir)
+        .map(|it| {
+            it.filter_map(|e| e.ok())
+                .all(|e| e.file_name() == TRASH_DUP_SENTINEL)
+        })
+        .unwrap_or(false);
+    if only_sentinel {
+        let _ = fs::remove_file(dir.join(TRASH_DUP_SENTINEL));
+        let _ = fs::remove_dir(dir);
+    }
+}
+
 #[derive(Serialize)]
 pub struct TrashEntry {
     pub name: String,
@@ -96,10 +115,7 @@ pub fn restore_trash(root: String, name: String) -> Result<(), String> {
     // Gated on is_dup_folder, not just "parent != trash": a real user folder
     // must never be auto-deleted just because something restored from it.
     if let Some(parent) = src.parent() {
-        if parent != trash && is_dup_folder(parent) {
-            let _ = fs::remove_file(parent.join(TRASH_DUP_SENTINEL));
-            let _ = fs::remove_dir(parent);
-        }
+        remove_emptied_dup_folder(&trash, parent);
     }
     Ok(())
 }
@@ -116,10 +132,7 @@ pub fn delete_trash_item(root: String, name: String) -> Result<(), String> {
         fs::remove_file(&p).map_err(|e| e.to_string())
     };
     if let Some(parent) = p.parent() {
-        if parent != trash && is_dup_folder(parent) {
-            let _ = fs::remove_file(parent.join(TRASH_DUP_SENTINEL));
-            let _ = fs::remove_dir(parent);
-        }
+        remove_emptied_dup_folder(&trash, parent);
     }
     result
 }
