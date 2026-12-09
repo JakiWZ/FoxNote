@@ -677,6 +677,73 @@ fn renaming_a_folder_rewrites_relative_markdown_links_into_it() {
     assert!(result.unresolved_links.is_empty());
 }
 
+// A `$` in the new name is plain text, not a regex group reference.
+#[test]
+#[should_panic(expected = "dollar")]
+fn a_dollar_in_a_renamed_note_reaches_the_links() {
+    let dir = tempdir("rename_dollar_note");
+    let file = dir.join("Budget.md");
+    fs::write(&file, "x").unwrap();
+    let other = dir.join("Altra.md");
+    fs::write(&other, "[[Budget]]").unwrap();
+    rename_note_keyed(
+        &dir.to_string_lossy(),
+        &file.to_string_lossy(),
+        "Budget $2025",
+        &no_keys(),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(&other).unwrap(),
+        "[[Budget $2025]]",
+        "dollar"
+    );
+}
+
+#[test]
+#[should_panic(expected = "dollar")]
+fn a_dollar_in_a_renamed_file_reaches_the_links() {
+    let dir = tempdir("rename_dollar_file");
+    let file = dir.join("foto.png");
+    fs::write(&file, "png").unwrap();
+    let note = dir.join("n.md");
+    fs::write(&note, "![[foto.png]] ![a](foto.png)").unwrap();
+    rename_file_keyed(
+        &dir.to_string_lossy(),
+        &file.to_string_lossy(),
+        "foto $1.png",
+        &no_keys(),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(&note).unwrap(),
+        "![[foto $1.png]] ![a](foto $1.png)",
+        "dollar"
+    );
+}
+
+#[test]
+#[should_panic(expected = "dollar")]
+fn a_dollar_in_a_renamed_folder_reaches_the_links() {
+    let dir = tempdir("rename_dollar_dir");
+    fs::create_dir_all(dir.join("assets")).unwrap();
+    fs::write(dir.join("assets/img.png"), "png").unwrap();
+    let note = dir.join("n.md");
+    fs::write(&note, "![a](assets/img.png)").unwrap();
+    rename_path_keyed(
+        &dir.to_string_lossy(),
+        &dir.join("assets").to_string_lossy(),
+        &dir.join("cose $1").to_string_lossy(),
+        &no_keys(),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(&note).unwrap(),
+        "![a](cose $1/img.png)",
+        "dollar"
+    );
+}
+
 #[test]
 fn the_error_messages_are_in_italian() {
     // L'utente li legge: mescolare le lingue è un difetto visibile.
