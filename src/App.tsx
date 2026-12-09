@@ -123,7 +123,7 @@ export default function App() {
   const [showHelp, setShowHelp] = useState(false);
 
   // ---- Persistent UI state (localStorage-backed hooks) ----
-  const { starred, toggle: toggleStar } = useStarred();
+  const { starred, toggle: toggleStar, follow: followStar } = useStarred(vault);
   const { recent, remember: rememberRecent } = useRecent();
   const { workspaces, save: saveWorkspaceList, load: loadWorkspaceList } = useWorkspaces();
 
@@ -237,12 +237,14 @@ export default function App() {
     void reloadCanvas();
   }, [refreshKey, reloadCanvas]);
   // The open board follows its file too: its autosave would write the old path back.
+  // Stars follow it so the panel does not point at a file that is gone.
   const followAll = useCallback(
     (from: string, to: string | null) => {
       followPath(from, to);
       followCanvas(from, to);
+      followStar(from, to);
     },
-    [followPath, followCanvas]
+    [followPath, followCanvas, followStar]
   );
 
   const { knownNotes, resolveNotePath } = useNoteIndex(mdFiles);
