@@ -12,7 +12,8 @@ export interface DiskReconcileDeps {
 }
 
 // Reconcile the active note with disk whenever the watcher reports a vault
-// change (external editor, git pull, sync tool, another FoxNote window).
+// change (external editor, git pull, sync tool, another FoxNote window) and
+// when a tab becomes active, since background tabs miss those events.
 // Without this, the in-memory tab would survive until the next autosave and
 // then silently overwrite the external change — a real data-loss path.
 export function useDiskReconcile(deps: DiskReconcileDeps) {
@@ -38,5 +39,5 @@ export function useDiskReconcile(deps: DiskReconcileDeps) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshKey]);
+  }, [refreshKey, activePath]);
 }

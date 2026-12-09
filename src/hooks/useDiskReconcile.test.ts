@@ -47,7 +47,7 @@ describe("useDiskReconcile", () => {
 
   // A tab left in the background misses watcher events (e.g. its links were
   // rewritten by a rename): switching to it must read the disk again.
-  it.fails("switching tab reconciles the newly active note", async () => {
+  it("switching tab reconciles the newly active note", async () => {
     const { deps, rerender } = setup("clean-reloaded");
     rerender({ activePath: "/v/B.md" });
     await waitFor(() => expect(deps.reloadFromDisk).toHaveBeenCalledWith("/v/B.md"));
