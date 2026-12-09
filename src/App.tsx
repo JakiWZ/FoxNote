@@ -200,7 +200,7 @@ export default function App() {
   // the other modes was work for nothing on every note change.
   const linksPath = mode === "preview" || mode === "split" ? activePath : null;
   const backlinks = useBacklinks(vault, linksPath, activeTab?.name, mdFiles, refreshKey);
-  const unlinked = useUnlinked(vault, linksPath, activeTab?.name, mdFiles);
+  const unlinked = useUnlinked(vault, linksPath, activeTab?.name, refreshKey);
   const outline = useOutline(activeTab?.content);
 
   // ---- Helpers bound to the current vault ----
@@ -376,7 +376,7 @@ export default function App() {
   );
 
   // ---- Search (debounced) ----
-  const { search, setSearch, hits } = useSearch(vault, mdFiles, panelOpen("search"));
+  const { search, setSearch, hits } = useSearch(vault, mdFiles, panelOpen("search"), refreshKey);
 
   // Load tags when the tag panel opens.
   useEffect(() => {
@@ -384,7 +384,7 @@ export default function App() {
       import("./lib/api").then((m) => m.collectTags(vault)).then(setTags);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layout, vault, mdFiles]);
+  }, [layout, vault, refreshKey]);
 
   const openGraph = useCallback(() => {
     setCenter("graph");

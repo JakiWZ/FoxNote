@@ -8,7 +8,8 @@ export function useUnlinked(
   vault: string | null,
   activePath: string | null,
   activeName: string | undefined,
-  mdFiles: [string, string][]
+  /** Bumped by every vault rescan: other notes' text may have changed. */
+  refreshKey: number
 ) {
   const [unlinked, setUnlinked] = useState<SearchHit[]>([]);
 
@@ -25,7 +26,7 @@ export function useUnlinked(
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activePath, vault, mdFiles]);
+  }, [activePath, vault, refreshKey]);
 
   return unlinked;
 }
