@@ -66,7 +66,7 @@ describe("dates are local", () => {
 
 describe("newFromTemplate", () => {
   // A name typed with its extension, or pasted with a trailing space.
-  it.fails("does not double the extension nor keep stray spaces", async () => {
+  it("does not double the extension nor keep stray spaces", async () => {
     const { ops, deps } = setup();
     vi.mocked(deps.askInput).mockResolvedValueOnce(" Riunione.md ");
     await ops.newFromTemplate("/v/T.md");

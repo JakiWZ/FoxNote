@@ -124,8 +124,11 @@ export function useFileOps(deps: FileOpsDeps) {
     if (!name) return;
     const tpl = await readFile(templatePath);
     const today = new Date().toLocaleDateString("sv-SE"); // AAAA-MM-GG, local day
-    const content = tpl.replace(/\{\{date\}\}/g, today).replace(/\{\{title\}\}/g, name);
-    const path = `${vault}/${name}.md`;
+    const file = ensureExt(name);
+    const content = tpl
+      .replace(/\{\{date\}\}/g, today)
+      .replace(/\{\{title\}\}/g, file.slice(0, -".md".length));
+    const path = `${vault}/${file}`;
     try {
       await createFile(path);
       await writeFile(path, content);
