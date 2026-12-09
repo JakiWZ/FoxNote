@@ -2803,3 +2803,81 @@ fn links_never_span_lines() {
         "links across lines"
     );
 }
+
+/// The names in `dir`, as the disk spells them.
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+        .collect();
+    v.sort();
+    v
+}
+
+// macOS and Windows disks ignore case: "Alfa.md" already "exists" when the
+// note is "alfa.md", and the rename used to be refused.
+#[test]
+#[should_panic(expected = "Esiste già")]
+fn a_note_can_be_renamed_by_changing_only_its_case() {
+    let dir = tempdir("rename_case_note");
+    let file = dir.join("alfa.md");
+    fs::write(&file, "testo").unwrap();
+    rename_note_keyed(
+        &dir.to_string_lossy(),
+        &file.to_string_lossy(),
+        "Alfa",
+        &no_keys(),
+    )
+    .unwrap();
+    assert_eq!(names_in(&dir), ["Alfa.md"]);
+    assert_eq!(fs::read_to_string(dir.join("Alfa.md")).unwrap(), "testo");
+}
+
+#[test]
+#[should_panic(expected = "Esiste già")]
+fn a_file_can_be_renamed_by_changing_only_its_case() {
+    let dir = tempdir("rename_case_file");
+    let file = dir.join("foto.png");
+    fs::write(&file, "png").unwrap();
+    rename_file_keyed(
+        &dir.to_string_lossy(),
+        &file.to_string_lossy(),
+        "Foto.png",
+        &no_keys(),
+    )
+    .unwrap();
+    assert_eq!(names_in(&dir), ["Foto.png"]);
+}
+
+#[test]
+#[should_panic(expected = "Esiste già")]
+fn a_folder_can_be_renamed_by_changing_only_its_case() {
+    let dir = tempdir("rename_case_dir");
+    fs::create_dir_all(dir.join("lavoro")).unwrap();
+    fs::write(dir.join("lavoro/n.md"), "x").unwrap();
+    rename_path_keyed(
+        &dir.to_string_lossy(),
+        &dir.join("lavoro").to_string_lossy(),
+        &dir.join("Lavoro").to_string_lossy(),
+        &no_keys(),
+    )
+    .unwrap();
+    assert_eq!(names_in(&dir), ["Lavoro"]);
+    assert_eq!(fs::read_to_string(dir.join("Lavoro/n.md")).unwrap(), "x");
+}
+
+#[test]
+fn renaming_onto_another_note_is_still_refused() {
+    let dir = tempdir("rename_onto_other");
+    fs::write(dir.join("a.md"), "A").unwrap();
+    fs::write(dir.join("b.md"), "B").unwrap();
+    let err = rename_note_keyed(
+        &dir.to_string_lossy(),
+        &dir.join("a.md").to_string_lossy(),
+        "b",
+        &no_keys(),
+    )
+    .unwrap_err();
+    assert!(err.contains("Esiste già"), "{err}");
+    assert_eq!(fs::read_to_string(dir.join("b.md")).unwrap(), "B");
+}
