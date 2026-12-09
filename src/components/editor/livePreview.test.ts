@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { noteLanguage } from "./noteLanguage";
 import { cellOffset, livePreview } from "./livePreview";
 import { PROVIDER_SANDBOX } from "../../lib/embeds";
 import { resetCardCache } from "./embedCards";
@@ -258,7 +258,7 @@ function mountMd(doc: string, cursor = doc.length) {
       doc,
       selection: { anchor: cursor },
       extensions: [
-        markdown({ base: markdownLanguage }),
+        noteLanguage(),
         livePreview((p) => `asset://localhost/${p}`),
       ],
     }),
@@ -269,6 +269,19 @@ function mountMd(doc: string, cursor = doc.length) {
 
 const lines = (view: EditorView) =>
   Array.from(view.contentDOM.querySelectorAll<HTMLElement>(".cm-line"));
+
+describe("livePreview: frontmatter", () => {
+  it("the frontmatter is not drawn as a heading, and the note below still is", () => {
+    const view = mountMd("---\ntags: [lavoro]\n---\n# Titolo\n\naltro");
+    expect(lines(view)[1].querySelector(".cm-md-heading")).toBeNull();
+    expect(lines(view)[3].querySelector(".cm-md-heading")).not.toBeNull();
+    view.destroy();
+  });
+
+  it("an unclosed frontmatter does not break the editor", () => {
+    expect(() => mountMd("---\ntags: [a]\n# Titolo").destroy()).not.toThrow();
+  });
+});
 
 describe("livePreview: titoli", () => {
   it("hides the # and the space after it, so the title starts aligned", () => {

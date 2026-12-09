@@ -32,6 +32,7 @@ export type IconName =
   | "arrowRight"
   | "pin"
   | "more"
+  | "grip"
   | "branch"
   | "download"
   | "code"
@@ -123,6 +124,7 @@ const paths: Record<IconName, JSX.Element> = {
   arrowRight: <path d="M5 12h14M12 5l7 7-7 7" />,
   pin: <path d="M12 17v5M9 10.8V4h6v6.8l2 3.2H7l2-3.2Z" />,
   more: <path d="M5 12h.01M12 12h.01M19 12h.01" />,
+  grip: <path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01" />,
   branch: (
     <>
       <circle cx="6" cy="6" r="2.5" />

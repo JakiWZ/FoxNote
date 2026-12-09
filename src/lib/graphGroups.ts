@@ -16,7 +16,7 @@ export interface GroupLink {
   target: string;
 }
 
-export const GROUP_LIMIT = 2000;
+const GROUP_LIMIT = 2000;
 
 export function groupGraph(
   files: [string, string][],

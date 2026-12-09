@@ -24,7 +24,7 @@ export interface Board {
 const NONE = "none";
 const idOf = (v: string | null) => (v === null ? NONE : `o:${v}`);
 /** Una cella di select/status vale `null` se vuota o se non è testo. */
-export const groupValue = (row: BaseRow, key: string): string | null => {
+const groupValue = (row: BaseRow, key: string): string | null => {
   const v = row.values[key];
   return typeof v === "string" && v !== "" ? v : null;
 };

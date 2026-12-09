@@ -203,7 +203,7 @@ export interface BaseRow {
   folder: string;
   values: Record<string, unknown>;
 }
-export interface BaseViewInfo {
+interface BaseViewInfo {
   name: string;
   /** `table`, `board`; altri tipi (cards, list, map) si leggono come tabella. */
   type: string;

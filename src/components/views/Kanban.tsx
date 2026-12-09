@@ -1,54 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../shell/Icon";
+import { type Column, addCard, moveCard, parse, removeCard, serialize } from "../../lib/kanban";
 
 interface Props {
   content: string;
   onChange: (content: string) => void;
-}
-
-interface Card {
-  text: string;
-  done: boolean;
-}
-interface Column {
-  title: string;
-  cards: Card[];
-}
-
-// Parse a note into a board: `## Heading` = column, `- ` / `- [ ]` = card.
-// Any preamble before the first heading is preserved verbatim on save.
-function parse(content: string): { preamble: string; cols: Column[] } {
-  const lines = content.split("\n");
-  const cols: Column[] = [];
-  const preamble: string[] = [];
-  let cur: Column | null = null;
-  for (const line of lines) {
-    const h = line.match(/^##\s+(.*)$/);
-    if (h) {
-      cur = { title: h[1].trim(), cards: [] };
-      cols.push(cur);
-      continue;
-    }
-    const item = line.match(/^\s*-\s+(?:\[( |x|X)\]\s+)?(.*)$/);
-    if (item && cur) {
-      cur.cards.push({ text: item[2].trim(), done: (item[1] ?? "").toLowerCase() === "x" });
-    } else if (!cur && line.trim()) {
-      preamble.push(line);
-    }
-  }
-  return { preamble: preamble.join("\n"), cols };
-}
-
-function serialize(preamble: string, cols: Column[]): string {
-  let out = preamble ? preamble + "\n\n" : "";
-  out += cols
-    .map(
-      (c) =>
-        `## ${c.title}\n\n` +
-        c.cards.map((card) => `- [${card.done ? "x" : " "}] ${card.text}`).join("\n")
-    )
-    .join("\n\n");
-  return out + "\n";
 }
 
 export default function Kanban({ content, onChange }: Props) {
@@ -104,12 +60,7 @@ export default function Kanban({ content, onChange }: Props) {
       const from = dragRef.current;
       const to = overRef.current;
       if (from && to !== null && to !== from.col) {
-        setCols((cs) => {
-          const next = cs.map((c) => ({ ...c, cards: [...c.cards] }));
-          const [moved] = next[from.col].cards.splice(from.card, 1);
-          next[to].cards.push(moved);
-          return next;
-        });
+        setCols((cs) => moveCard(cs, from, to));
       }
       dragRef.current = null;
       overRef.current = null;
@@ -122,12 +73,8 @@ export default function Kanban({ content, onChange }: Props) {
     window.addEventListener("mouseup", up);
   };
 
-  const addCard = (col: number) =>
-    setCols((cs) =>
-      cs.map((c, i) =>
-        i === col ? { ...c, cards: [...c.cards, { text: "Nuova attività", done: false }] } : c
-      )
-    );
+  const newCard = (col: number) =>
+    setCols((cs) => addCard(cs, col, { text: "Nuova attività", done: false, box: true }));
   const editCard = (col: number, card: number, text: string) =>
     setCols((cs) =>
       cs.map((c, i) =>
@@ -144,10 +91,7 @@ export default function Kanban({ content, onChange }: Props) {
           : c
       )
     );
-  const removeCard = (col: number, card: number) =>
-    setCols((cs) =>
-      cs.map((c, i) => (i === col ? { ...c, cards: c.cards.filter((_, j) => j !== card) } : c))
-    );
+  const dropCard = (col: number, card: number) => setCols((cs) => removeCard(cs, col, card));
   const addColumn = () =>
     setCols((cs) => [...cs, { title: `Colonna ${cs.length + 1}`, cards: [] }]);
   const renameColumn = (col: number, title: string) =>
@@ -190,6 +134,10 @@ export default function Kanban({ content, onChange }: Props) {
                     startDrag(ci, di, e);
                   }}
                 >
+                  {/* Drag handle: the card text is editable, so a press there edits instead. */}
+                  <span className="kanban-grip" title="Trascina per spostare">
+                    <Icon name="grip" size={18} />
+                  </span>
                   <input
                     type="checkbox"
                     checked={card.done}
@@ -201,13 +149,13 @@ export default function Kanban({ content, onChange }: Props) {
                     value={card.text}
                     onChange={(e) => editCard(ci, di, e.target.value)}
                   />
-                  <button className="kanban-x" onClick={() => removeCard(ci, di)}>
+                  <button className="kanban-x" onClick={() => dropCard(ci, di)}>
                     <Icon name="x" size={11} />
                   </button>
                 </div>
               ))}
             </div>
-            <button className="kanban-add" onClick={() => addCard(ci)}>
+            <button className="kanban-add" onClick={() => newCard(ci)}>
               <Icon name="plus" size={13} /> Aggiungi
             </button>
           </div>

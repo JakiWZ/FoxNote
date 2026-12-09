@@ -2,7 +2,7 @@
 // The backend reads only the notes the index says contain the name: reading
 // every note from here took ~90% CPU per note change on a 10k vault.
 import { useEffect, useState } from "react";
-import { backlinkPaths, listMarkdownFiles } from "../lib/api";
+import { backlinkPaths } from "../lib/api";
 
 export interface Backlink {
   name: string;
@@ -44,4 +44,3 @@ export function useBacklinks(
 
 // Re-exported so callers can recompute the markdown file list when something
 // they care about changes on disk.
-export { listMarkdownFiles };

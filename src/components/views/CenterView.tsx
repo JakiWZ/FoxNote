@@ -11,9 +11,9 @@ const Dashboard = lazy(() => import("./Dashboard"));
 const Repos = lazy(() => import("./Repos"));
 import type { GraphNode, GraphLink } from "./GraphView";
 import type { CanvasData } from "./Canvas";
+import type { GraphMode } from "../../hooks/useGraph";
 
 type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
-type GraphMode = "global" | "local";
 
 interface Props {
   center: CenterViewKind;

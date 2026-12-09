@@ -2,14 +2,11 @@
 //! operazioni che toccano il vault. Il formato è provato nel crate
 //! `foxnote-crypto`, separato e fuzzato; qui si prova l'integrazione.
 use super::*;
+use crate::test_dir::TestDir;
 use foxnote_crypto::{decrypt_any, encrypt_text, init_keyfile, unwrap_all, SessionKey, KEY_ID_LEN};
-use std::path::PathBuf;
 
-fn tempdir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("foxnote_app_{name}_{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+fn tempdir(name: &str) -> TestDir {
+    TestDir::new(&format!("foxnote_app_{name}"))
 }
 
 #[test]
@@ -40,7 +37,7 @@ fn a_poisoned_lock_does_not_lock_the_user_out_of_the_vault() {
 }
 
 /// Prepara una cartella con note miste e restituisce (root, chiavi).
-fn vault_misto(nome: &str) -> (PathBuf, KeySet) {
+fn vault_misto(nome: &str) -> (TestDir, KeySet) {
     let dir = tempdir(nome);
     let root = dir.to_string_lossy().to_string();
     init_keyfile(&root, "pw").unwrap();

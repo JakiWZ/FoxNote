@@ -19,9 +19,6 @@ export interface FileOpsDeps {
   tabs: Tab[];
   setTabs: (updater: (ts: Tab[]) => Tab[]) => void;
   setActivePath: (updater: (p: string | null) => string | null) => void;
-  setCenter: (v: "editor" | "graph" | "canvas" | "base" | "kanban") => void;
-  setCanvasPath: (p: string | null) => void;
-  setCanvasData: (d: CanvasData) => void;
   setMode: (m: "live" | "source" | "preview" | "split") => void;
   refreshTree: (root: string) => Promise<void>;
   notify: (msg: string) => void;
@@ -35,7 +32,7 @@ export interface FileOpsDeps {
 export function useFileOps(deps: FileOpsDeps) {
   const {
     vault, settings, resolveNotePath, activePath, setTabs, setActivePath,
-    setCenter, setCanvasPath, setCanvasData, setMode, refreshTree, notify,
+    setMode, refreshTree, notify,
     askInput, readFile, writeFile, createFile, openFile,
   } = deps;
 
@@ -237,23 +234,8 @@ export function useFileOps(deps: FileOpsDeps) {
     }
   }, [vault, setTabs, setActivePath, refreshTree, notify]);
 
-  // Open the canvas view for a .canvas file.
-  const openCanvasFile = useCallback(async (path: string) => {
-    const raw = await readFile(path).catch(() => "");
-    let data: CanvasData = { nodes: [], edges: [] };
-    try {
-      const p = JSON.parse(raw);
-      data = { nodes: p.nodes ?? [], edges: p.edges ?? [] };
-    } catch {
-      /* new / empty canvas */
-    }
-    setCanvasPath(path);
-    setCanvasData(data);
-    setCenter("canvas");
-  }, [readFile, setCanvasPath, setCanvasData, setCenter]);
-
   return {
     openDay, openDailyNote, saveCanvas, createCanvas, createNoteRoot,
-    newFromTemplate, exportNote, openWiki, toggleTask, moveNode, openCanvasFile,
+    newFromTemplate, exportNote, openWiki, toggleTask, moveNode,
   };
 }

@@ -1,0 +1,10 @@
+#!/bin/sh
+# The slower checks, once per push instead of once per commit: known
+# vulnerabilities in the dependencies and a production build of the frontend.
+# Skip once with `git push --no-verify`.
+set -e
+
+echo "pre-push: npm audit, cargo audit, build"
+npm audit --audit-level=high
+(cd src-tauri && cargo audit)
+npm run --silent build

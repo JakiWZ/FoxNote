@@ -1,14 +1,13 @@
 name: Audit
 
-# Le vulnerabilità note nelle dipendenze sono la via d'ingresso più comune per
-# un progetto opensource: questo controllo gira a ogni push e ogni settimana,
-# perché una dipendenza sicura oggi può non esserlo fra un mese.
+# Known vulnerabilities in dependencies are the most common way in. Weekly and
+# on demand, because a dependency safe today may not be next month; the same
+# audit runs locally before every push (.githooks/pre-push).
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
   schedule:
     - cron: "0 6 * * 1"
+
 
 jobs:
   npm:

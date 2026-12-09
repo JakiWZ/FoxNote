@@ -44,6 +44,13 @@ npm run lint && npm run typecheck
 cd src-tauri && cargo test
 ```
 
+`npm install` also points git at `.githooks/`, so the checks run locally:
+
+- before every commit: lint, typecheck and tests, plus the Rust checks when Rust files are staged;
+- before every push: `npm audit`, `cargo audit` and a production build of the frontend.
+
+`--no-verify` skips them once. On GitHub, Actions only builds releases (on a tag) and runs a weekly audit. The other workflows (tests, static analysis, cross-platform build check, e2e, fuzzing) start by hand from *Actions → Run workflow*: run the build check before tagging a release.
+
 ## Tech stack
 
 | Layer | Technology |
