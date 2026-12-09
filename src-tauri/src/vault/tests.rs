@@ -2701,7 +2701,6 @@ fn frontmatter_alias_bomb_is_refused_but_small_aliases_work() {
 // Editor and Preview never read a link across lines: backlinks and the graph
 // must not count one either.
 #[test]
-#[should_panic(expected = "links across lines")]
 fn links_never_span_lines() {
     let root = tempdir("links_lines");
     fs::write(root.join("Fox.md"), "fox").unwrap();

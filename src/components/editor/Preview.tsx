@@ -160,7 +160,7 @@ function transformCallouts(src: string): string {
 }
 
 function replaceImageEmbeds(src: string, vault: string): string {
-  return src.replace(/!\[\[([^\]|#]+\.(?:png|jpe?g|gif|svg|webp|bmp))(?:\|([^\]]+))?\]\]/gi, (_m, name, alias) => {
+  return src.replace(/!\[\[([^\]|#\n]+\.(?:png|jpe?g|gif|svg|webp|bmp))(?:\|([^\]\n]+))?\]\]/gi, (_m, name, alias) => {
     const url = convertFileSrc(`${vault}/${String(name).trim()}`, "vault");
     const w = alias ? ` width="${alias}"` : "";
     return `<img class="embed-img" src="${url}"${w} alt="${name}" />`;
@@ -241,7 +241,7 @@ function replaceEmbedBlocks(src: string, vault: string, nonce: string, embeds: E
 }
 
 function replaceWikilinks(src: string): string {
-  return src.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target, alias) => {
+  return src.replace(/\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g, (_m, target, alias) => {
     const name = String(target).trim().replace(/#.*$/, "");
     const label = (alias ? String(alias) : String(target)).trim();
     return `<a class="wikilink" data-wiki="${encodeURIComponent(name)}" href="#">${label}</a>`;
@@ -401,7 +401,7 @@ export default function Preview({
       let src = body0;
 
       // Resolve note transclusions ![[note]] / ![[note#heading]] (1 level).
-      const embedRe = /!\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|[^\]]+)?\]\]/g;
+      const embedRe = /!\[\[([^\]|#\n]+)(?:#([^\]|\n]+))?(?:\|[^\]\n]+)?\]\]/g;
       const targets = new Map<string, string>();
       let m: RegExpExecArray | null;
       while ((m = embedRe.exec(src))) {

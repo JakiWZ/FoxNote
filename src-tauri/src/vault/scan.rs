@@ -335,8 +335,8 @@ pub fn graph_links(root: String, state: State<'_, CryptoState>) -> Vec<(String, 
 }
 
 pub(crate) fn graph_links_keyed(root: &str, keys: &KeySet) -> Vec<(String, String)> {
-    let link_re =
-        regex::Regex::new(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]+)?\]\]").expect("valid regex");
+    let link_re = regex::Regex::new(r"\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]+)?\]\]")
+        .expect("valid regex");
     let stem = |p: &Path| {
         p.file_stem()
             .unwrap_or_default()
@@ -379,7 +379,7 @@ pub(crate) fn backlinks_keyed(
     exclude: &str,
     keys: &KeySet,
 ) -> Result<Vec<String>, String> {
-    let link_re = regex::Regex::new(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]+)?\]\]")
+    let link_re = regex::Regex::new(r"\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]+)?\]\]")
         .map_err(|e| e.to_string())?;
     let target = name.trim().to_lowercase();
     let mut found = Vec::new();
