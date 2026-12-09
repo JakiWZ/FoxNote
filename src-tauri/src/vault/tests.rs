@@ -2395,6 +2395,30 @@ fn backlinks_count_links_to_a_heading() {
     assert_eq!(found, expected, "heading links are links to the note");
 }
 
+// The editor opens [[Fox.md]] as a link to Fox: backlinks and graph must agree.
+#[test]
+#[should_panic(expected = "md link")]
+fn backlinks_count_links_written_with_md() {
+    let root = tempdir("backlinks_md");
+    let a = root.join("a.md");
+    fs::write(&a, "see [[Fox.md]]").unwrap();
+    fs::write(root.join("Fox.md"), "x").unwrap();
+    let keys = crate::crypto::KeySet::new();
+    let found = backlinks_keyed(root.to_str().unwrap(), "Fox", "", &keys).unwrap();
+    assert_eq!(found, vec![a.to_string_lossy().to_string()], "md link");
+}
+
+#[test]
+#[should_panic(expected = "md link")]
+fn graph_links_count_links_written_with_md() {
+    let root = tempdir("graph_md");
+    fs::write(root.join("a.md"), "see [[Fox.MD|volpe]]").unwrap();
+    fs::write(root.join("Fox.md"), "x").unwrap();
+    let keys = crate::crypto::KeySet::new();
+    let links = graph_links_keyed(root.to_str().unwrap(), &keys);
+    assert_eq!(links, vec![("a".to_string(), "fox".to_string())], "md link");
+}
+
 #[test]
 fn graph_links_lists_each_link_between_existing_notes_once() {
     let root = tempdir("graph_links");
