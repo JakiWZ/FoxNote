@@ -2817,7 +2817,6 @@ fn names_in(dir: &Path) -> Vec<String> {
 // macOS and Windows disks ignore case: "Alfa.md" already "exists" when the
 // note is "alfa.md", and the rename used to be refused.
 #[test]
-#[should_panic(expected = "Esiste già")]
 fn a_note_can_be_renamed_by_changing_only_its_case() {
     let dir = tempdir("rename_case_note");
     let file = dir.join("alfa.md");
@@ -2834,7 +2833,6 @@ fn a_note_can_be_renamed_by_changing_only_its_case() {
 }
 
 #[test]
-#[should_panic(expected = "Esiste già")]
 fn a_file_can_be_renamed_by_changing_only_its_case() {
     let dir = tempdir("rename_case_file");
     let file = dir.join("foto.png");
@@ -2850,7 +2848,6 @@ fn a_file_can_be_renamed_by_changing_only_its_case() {
 }
 
 #[test]
-#[should_panic(expected = "Esiste già")]
 fn a_folder_can_be_renamed_by_changing_only_its_case() {
     let dir = tempdir("rename_case_dir");
     fs::create_dir_all(dir.join("lavoro")).unwrap();
