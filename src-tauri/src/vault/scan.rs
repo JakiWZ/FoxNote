@@ -637,7 +637,9 @@ pub(crate) fn unlinked_mentions_keyed(
     exclude: &str,
     keys: &KeySet,
 ) -> Result<Vec<SearchHit>, String> {
-    let word_re = regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(name)))
+    // Not glued to a letter or digit on either side. `\b` would need the name
+    // itself to start and end with one, and "C++" would never match.
+    let word_re = regex::Regex::new(&format!(r"(?i)(?:^|\W){}(?:\W|$)", regex::escape(name)))
         .map_err(|e| e.to_string())?;
     let link_re = regex::Regex::new(&format!(r"(?i)\[\[[^\]]*{}[^\]]*\]\]", regex::escape(name)))
         .map_err(|e| e.to_string())?;

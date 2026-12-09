@@ -2435,7 +2435,6 @@ fn unlinked_mentions_are_whole_words_not_already_linked() {
 }
 
 #[test]
-#[should_panic(expected = "symbol name")]
 fn unlinked_mentions_find_a_name_that_ends_in_a_symbol() {
     let root = tempdir("unlinked_symbol");
     fs::write(root.join("a.md"), "uso C++ ogni giorno\nC++11 no\n(C#) sì").unwrap();
