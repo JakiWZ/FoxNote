@@ -20,7 +20,7 @@ describe("ContextMenu", () => {
   });
 
   // The starred panel opens a star as a note: a folder only gives "Is a directory".
-  it.fails("does not offer to star a folder", () => {
+  it("does not offer to star a folder", () => {
     menu(true);
     expect(screen.queryByText("Aggiungi preferito")).toBeNull();
   });
