@@ -381,3 +381,44 @@ describe("note cifrate quando il vault si blocca", () => {
     expect(hook.result.current.tabs).toHaveLength(2);
   });
 });
+
+describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
+  const OTHER = "/v/Altra.md";
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+  });
+
+  async function twoNotes() {
+    const hook = renderHook(() => useTabs("/v", opts));
+    await act(async () => {
+      await hook.result.current.openFile(NOTE);
+      await hook.result.current.openFile(OTHER);
+      hook.result.current.setActivePath(NOTE);
+    });
+    return hook;
+  }
+
+  it.fails("saves a note edited just before switching to another tab", async () => {
+    const { result } = await twoNotes();
+    vi.useFakeTimers();
+    try {
+      act(() => result.current.updateContent(NOTE, "uno due"));
+      act(() => result.current.setActivePath(OTHER));
+      act(() => vi.advanceTimersByTime(2000));
+      await act(async () => {});
+      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.fails("saves a note edited just before its tab is closed", async () => {
+    const { result } = await twoNotes();
+    act(() => result.current.updateContent(NOTE, "uno due"));
+    await act(async () => result.current.closeTab(NOTE));
+    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due");
+  });
+});
