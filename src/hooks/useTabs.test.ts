@@ -211,3 +211,45 @@ describe("followPath", () => {
     expect(result.current.rightTab?.path).toBe("/v/y/A.md");
   });
 });
+
+describe("reloadFromDisk: cosa conta come modifica esterna", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+  });
+
+  it.fails("unsaved typing alone is not an external change", async () => {
+    vi.mocked(readFile).mockResolvedValue("uno");
+    const { result } = await openNote();
+    act(() => result.current.updateContent(NOTE, "uno due"));
+    let status: string | undefined;
+    await act(async () => {
+      status = await result.current.reloadFromDisk(NOTE);
+    });
+    expect(status).toBe("no-change");
+    expect(result.current.tabs[0]).toMatchObject({ content: "uno due", dirty: true });
+  });
+
+  it("a real change on disk with unsaved typing asks the user", async () => {
+    vi.mocked(readFile).mockResolvedValue("uno");
+    const { result } = await openNote();
+    act(() => result.current.updateContent(NOTE, "uno due"));
+    vi.mocked(readFile).mockResolvedValue("dal git pull");
+    let status: string | undefined;
+    await act(async () => {
+      status = await result.current.reloadFromDisk(NOTE);
+    });
+    expect(status).toBe("dirty");
+  });
+
+  it("a change on disk replaces a tab with nothing unsaved", async () => {
+    vi.mocked(readFile).mockResolvedValue("uno");
+    const { result } = await openNote();
+    vi.mocked(readFile).mockResolvedValue("Vedi [[A2]]");
+    await act(async () => {
+      await result.current.reloadFromDisk(NOTE);
+    });
+    expect(result.current.tabs[0]).toMatchObject({ content: "Vedi [[A2]]", dirty: false });
+  });
+});
