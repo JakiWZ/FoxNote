@@ -325,6 +325,34 @@ fn renaming_a_note_preserves_its_content() {
 }
 
 #[test]
+#[should_panic(expected = "link with .md")]
+fn renaming_a_note_rewrites_links_written_with_md() {
+    let dir = tempdir("rename_md_links");
+    let file = dir.join("Idea.md");
+    fs::write(&file, "x").unwrap();
+    let other = dir.join("Altra.md");
+    fs::write(
+        &other,
+        "[[Idea.md]] e ![[idea.MD|foto]] e [[Idea.md#Titolo]]",
+    )
+    .unwrap();
+
+    rename_note_keyed(
+        &dir.to_string_lossy(),
+        &file.to_string_lossy(),
+        "Progetto",
+        &no_keys(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        fs::read_to_string(&other).unwrap(),
+        "[[Progetto.md]] e ![[Progetto.MD|foto]] e [[Progetto.md#Titolo]]",
+        "link with .md not rewritten"
+    );
+}
+
+#[test]
 fn moving_a_note_preserves_its_content() {
     let dir = tempdir("move_keeps");
     let sub = dir.join("sotto cartella");
