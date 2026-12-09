@@ -2417,6 +2417,32 @@ fn graph_links_count_links_written_with_md() {
     assert_eq!(links, vec![("a".to_string(), "fox".to_string())], "md link");
 }
 
+fn mention_lines(root: &Path, name: &str) -> Vec<usize> {
+    let keys = crate::crypto::KeySet::new();
+    let hits = unlinked_mentions_keyed(root.to_str().unwrap(), name, "", &keys).unwrap();
+    hits.into_iter().map(|h| h.line).collect()
+}
+
+#[test]
+fn unlinked_mentions_are_whole_words_not_already_linked() {
+    let root = tempdir("unlinked_words");
+    fs::write(
+        root.join("a.md"),
+        "una fox qui\nFoxes non conta\ngià [[Fox]] collegata\nalias [[fox|la volpe]]",
+    )
+    .unwrap();
+    assert_eq!(mention_lines(&root, "Fox"), vec![1]);
+}
+
+#[test]
+#[should_panic(expected = "symbol name")]
+fn unlinked_mentions_find_a_name_that_ends_in_a_symbol() {
+    let root = tempdir("unlinked_symbol");
+    fs::write(root.join("a.md"), "uso C++ ogni giorno\nC++11 no\n(C#) sì").unwrap();
+    assert_eq!(mention_lines(&root, "C++"), vec![1], "symbol name");
+    assert_eq!(mention_lines(&root, "C#"), vec![3], "symbol name");
+}
+
 #[test]
 fn graph_links_lists_each_link_between_existing_notes_once() {
     let root = tempdir("graph_links");

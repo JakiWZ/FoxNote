@@ -631,7 +631,7 @@ pub fn unlinked_mentions(
     unlinked_mentions_keyed(&root, &name, &exclude, &state.keys())
 }
 
-fn unlinked_mentions_keyed(
+pub(crate) fn unlinked_mentions_keyed(
     root: &str,
     name: &str,
     exclude: &str,
