@@ -2,7 +2,7 @@ import type { BaseColumn, BaseRow } from "../../lib/api";
 import { display } from "./BaseCell";
 
 /** Il valore di una riga per una colonna, come stringa o numero ordinabile. */
-export function cellValue(r: BaseRow, c: BaseColumn): string | number {
+function cellValue(r: BaseRow, c: BaseColumn): string | number {
   if (c.key === "file.name") return r.name;
   if (c.key === "file.folder") return r.folder;
   const v = r.values[c.key];

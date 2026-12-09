@@ -3,7 +3,7 @@
 // so a future UI layer can subscribe without this module depending on React.
 // Update: `window.addEventListener("foxnote:update-available", (e) => ...)`.
 
-export interface UpdateAvailableDetail {
+interface UpdateAvailableDetail {
   version: string;
   currentVersion: string;
   body?: string;

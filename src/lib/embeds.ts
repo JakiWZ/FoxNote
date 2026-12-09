@@ -3,7 +3,7 @@
 // from the address bar (X-Frame-Options / frame-ancestors), so each provider
 // maps its share URL onto its documented embed endpoint.
 
-export type EmbedKind =
+type EmbedKind =
   | "iframe" // framed remote content
   | "pdf" // PDF viewer (local file or remote URL)
   | "html" // user-authored HTML, rendered sandboxed
@@ -13,7 +13,7 @@ export type EmbedKind =
   | "video-card"; // video thumbnail card, played in the system browser
 
 /** Height strategy for the embed box. */
-export type Aspect = "video" | "square" | "tall" | "wide";
+type Aspect = "video" | "square" | "tall" | "wide";
 
 export interface Provider {
   id: string;
@@ -363,7 +363,7 @@ function gistId(u: URL): string | null {
  * Remote or vault, from the note's own link: a vault file's converted URL is
  * asset:// on macOS but http://asset.localhost/ on Windows and Android.
  */
-export const isRemote = (r: ResolvedEmbed) => /^https?:\/\//i.test(r.href);
+const isRemote = (r: ResolvedEmbed) => /^https?:\/\//i.test(r.href);
 
 /** Sandbox for a framed embed: providers need their origin; vault files are untrusted, so no scripts, no origin. */
 export const frameSandbox = (r: ResolvedEmbed) => (isRemote(r) ? PROVIDER_SANDBOX : "");

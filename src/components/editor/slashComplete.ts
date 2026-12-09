@@ -42,7 +42,7 @@ export const CATEGORIES = [
   "Inline",
   "Importa",
 ] as const;
-export type Category = (typeof CATEGORIES)[number];
+type Category = (typeof CATEGORIES)[number];
 
 interface Snip {
   label: string;
