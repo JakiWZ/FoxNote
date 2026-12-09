@@ -72,7 +72,7 @@ describe("useGitAutomation — commit periodico", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it.fails("commits every N minutes while the user keeps typing", async () => {
+  it("commits every N minutes while the user keeps typing", async () => {
     const settings: Settings = { ...DEFAULT_SETTINGS, gitAutoCommitMinutes: 1 };
     // Like App: a fresh callback on every render.
     const hook = renderHook(
