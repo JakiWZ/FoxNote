@@ -120,3 +120,59 @@ describe("wikilinkDecorations — missing tint", () => {
     expect(marks[0].cls).not.toContain("missing");
   });
 });
+
+describe("wikilinkDecorations — after edits and cursor moves", () => {
+  type Deco = [number, number, string];
+  const list = (state: EditorState, field: ReturnType<typeof wikilinkField>) => {
+    const out: Deco[] = [];
+    state.field(field).between(0, state.doc.length, (from, to, v) => {
+      out.push([from, to, `${v.spec.class ?? "hide"}|${v.spec.attributes?.["data-wiki"] ?? ""}`]);
+    });
+    return out.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2].localeCompare(b[2]));
+  };
+  const fresh = (state: EditorState, known: Set<string>) => {
+    const field = wikilinkField(() => known);
+    return list(EditorState.create({ doc: state.doc, selection: state.selection, extensions: [field] }), field);
+  };
+
+  it("match a fresh build after many random edits and cursor moves", () => {
+    let seed = 42;
+    const rnd = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    const pieces = ["[[Foo]]", "[[Bar|alias]]", "[[", "]]", "|", "\n", " testo ", "#", "[[Città 🦊]]", "x"];
+    const known = new Set(["foo", "città 🦊"]);
+    const field = wikilinkField(() => known);
+    let state = EditorState.create({ doc: "uno [[Foo]]\ndue [[Bar|b]]\ntre", extensions: [field] });
+    for (let i = 0; i < 400; i++) {
+      const len = state.doc.length;
+      const a = rnd(len + 1);
+      const kind = rnd(3);
+      if (kind === 0) {
+        state = state.update({ changes: { from: a, insert: pieces[rnd(pieces.length)] } }).state;
+      } else if (kind === 1 && len > 0) {
+        const b = Math.min(len, a + rnd(6));
+        state = state.update({ changes: { from: a, to: b } }).state;
+      } else {
+        state = state.update({ selection: EditorSelection.cursor(a) }).state;
+      }
+      expect(list(state, field), `step ${i}: ${JSON.stringify(state.doc.toString())}`).toEqual(fresh(state, known));
+    }
+  });
+
+  it("a new note list updates the missing tint on the next change", () => {
+    let known = new Set<string>();
+    const field = wikilinkField(() => known);
+    let state = EditorState.create({ doc: "a\n[[Foo]]\nb", extensions: [field] });
+    expect(list(state, field).some(([, , c]) => c.includes("missing"))).toBe(true);
+    known = new Set(["foo"]);
+    state = state.update({ selection: EditorSelection.cursor(state.doc.length) }).state;
+    expect(list(state, field).some(([, , c]) => c.includes("missing"))).toBe(false);
+  });
+
+  it.fails("a link does not span lines", () => {
+    const { marks } = decosOf("x\n[[Fo\no]]", ["foo"], 0);
+    expect(marks).toHaveLength(0);
+  });
+});

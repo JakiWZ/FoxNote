@@ -1,0 +1,53 @@
+import { describe, expect, it, vi } from "vitest";
+import { act, render } from "@testing-library/react";
+import { useState } from "react";
+import { Text } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import Editor from "./Editor";
+
+const base = {
+  path: "/v/a.md",
+  dark: true,
+  live: false,
+  vault: "/v",
+  getNoteNames: () => [],
+  onSave: () => {},
+};
+
+function viewOf(container: HTMLElement): EditorView {
+  return EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement)!;
+}
+
+describe("Editor — testo esterno e digitazione", () => {
+  it("shows text replaced from outside (reload from disk)", () => {
+    const { container, rerender } = render(<Editor {...base} content="uno" onChange={() => {}} />);
+    rerender(<Editor {...base} content="dal disco" onChange={() => {}} />);
+    expect(viewOf(container).state.doc.toString()).toBe("dal disco");
+  });
+
+  it("typed text reaches the app and stays in the editor", () => {
+    const seen: string[] = [];
+    function Host() {
+      const [text, setText] = useState("ciao");
+      return <Editor {...base} content={text} onChange={(t) => { seen.push(t); setText(t); }} />;
+    }
+    const { container } = render(<Host />);
+    const view = viewOf(container);
+    act(() => view.dispatch({ changes: { from: 4, insert: " 🦊" } }));
+    expect(seen).toEqual(["ciao 🦊"]);
+    expect(view.state.doc.toString()).toBe("ciao 🦊");
+  });
+
+  it.fails("its own edit coming back is not read again in full", () => {
+    function Host() {
+      const [text, setText] = useState("ciao");
+      return <Editor {...base} content={text} onChange={setText} />;
+    }
+    const { container } = render(<Host />);
+    const view = viewOf(container);
+    const toString = vi.spyOn(Text.prototype, "toString");
+    act(() => view.dispatch({ changes: { from: 4, insert: "!" } }));
+    expect(toString).toHaveBeenCalledTimes(1);
+    toString.mockRestore();
+  });
+});
