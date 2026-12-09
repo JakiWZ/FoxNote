@@ -557,26 +557,6 @@ export default function App() {
     settings: () => setShowSettings(true),
   });
 
-  // Generic horizontal/vertical drag-resize helper.
-  const startDrag = (
-    e: React.MouseEvent,
-    axis: "x" | "y",
-    set: (v: number) => void,
-    invert = false
-  ) => {
-    e.preventDefault();
-    const move = (ev: MouseEvent) => {
-      const v = axis === "x" ? ev.clientX : ev.clientY;
-      set(invert ? window.innerHeight - v : v);
-    };
-    const up = () => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", up);
-    };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
-  };
-
   const commands = useMemo(
     () =>
       buildCommands({
@@ -721,7 +701,6 @@ export default function App() {
         showTerminal={showTerminal}
         termH={termH}
         setTermH={setTermH}
-        startDrag={startDrag}
       />
       <AppModals
         palette={palette}
