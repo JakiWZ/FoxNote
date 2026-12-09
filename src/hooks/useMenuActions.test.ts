@@ -10,6 +10,11 @@ vi.mock("../lib/api", () => ({
   cryptoEncryptNote: vi.fn(async () => {
     order.push("encrypt");
   }),
+  renameFile: vi.fn(async (_root: string, from: string, name: string) => ({
+    path: `${from.slice(0, from.lastIndexOf("/"))}/${name}`,
+    unresolved_links: [],
+    skipped_locked_notes: 0,
+  })),
   renameNote: vi.fn(async (_root: string, from: string, name: string) => ({
     path: `${from.slice(0, from.lastIndexOf("/"))}/${name}.md`,
     unresolved_links: [],
@@ -55,6 +60,13 @@ describe("menu del file tree", () => {
     await run("rename");
     expect(deps.followPath).toHaveBeenCalledWith("/v/a/Idea.md", "/v/a/Piano.md");
     expect(deps.openFile).toHaveBeenCalledWith("/v/a/Piano.md");
+  });
+
+  // An open board follows its file: otherwise its autosave writes the old path back.
+  it.fails("a renamed board or file is followed, like a note", async () => {
+    const { deps, run } = setup({ name: "Mappa.canvas", path: "/v/Mappa.canvas", is_dir: false }, "Piano.canvas");
+    await run("rename");
+    expect(deps.followPath).toHaveBeenCalledWith("/v/Mappa.canvas", "/v/Piano.canvas");
   });
 
   it("a deleted folder closes its open notes", async () => {
