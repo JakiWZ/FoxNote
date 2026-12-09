@@ -1,10 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
 import {
-  allowVaultAssets,
-  cryptoLock,
-  cryptoStatus,
-  dirExists,
   createFile as apiCreateFile,
   createFolder as apiCreateFolder,
   writeFile as apiWriteFile,
@@ -20,7 +15,6 @@ import {
   type PanelLayout,
 } from "./lib/panels";
 import { EMBED_EVENT } from "./components/editor/slashComplete";
-import { loadVaults, rememberVault, forgetVault, lastVault, composeVaultPath, BENVENUTO_CONTENT, shouldReopenVault, type RecentVault } from "./lib/vaults";
 import { buildCommands } from "./lib/commands";
 import {
   useSettings,
@@ -42,6 +36,7 @@ import { useOutline } from "./hooks/useOutline";
 import { useFileOps } from "./hooks/useFileOps";
 import { useMenuActions } from "./hooks/useMenuActions";
 import { useVaultTabs } from "./hooks/useVaultTabs";
+import { useVaultSession } from "./hooks/useVaultSession";
 import { useNoteIndex } from "./hooks/useNoteIndex";
 import { useSearch } from "./hooks/useSearch";
 import { useGlobalHotkeys } from "./hooks/useGlobalHotkeys";
@@ -50,7 +45,6 @@ import "./styles.css";
 type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
 type EditorMode = "live" | "source" | "preview" | "split";
 
-const LS_VAULT = "foxnote.vault";
 
 export default function App() {
   // ---- Cross-cutting context (settings, notifications, dialogs) ----
@@ -59,10 +53,18 @@ export default function App() {
   const { askInput, askConfirm, state: dialog, close: closeDialog } = useDialog();
 
   // ---- Vault selection ----
-  const [vault, setVault] = useState<string | null>(null);
-  const [vaults, setVaults] = useState<RecentVault[]>(() => loadVaults());
-  const [missingVault, setMissingVault] = useState<string | null>(null);
-  const [bootstrapped, setBootstrapped] = useState(false);
+  const {
+    vault, vaults, missingVault, bootstrapped,
+    openVault, pickVault, browseVaultLocation, createVaultAt, forget: forgetVaultEntry,
+    goHome: onHome, switchVault: onSwitchVault,
+  } = useVaultSession({
+    autoOpenLastVault: settings.autoOpenLastVault,
+    // These come from hooks below that need `vault`; the session calls them later, through a ref.
+    dirtyCount: () => tabs.filter((t) => t.dirty).length,
+    askConfirm,
+    onLeave: () => saveBeforeLeave(),
+    onNeedsUnlock: (needed) => setNeedsUnlock(needed),
+  });
 
   // ---- Workspace layout (sidebars, panels) ----
   const [layout, setLayout] = useState<PanelLayout>(() => loadLayout());
@@ -248,107 +250,6 @@ export default function App() {
 
   const { knownNotes, resolveNotePath } = useNoteIndex(mdFiles);
 
-  // Ref filled below by useVaultTabs, once openFile exists. switchToVault and
-  // onHome need to save the tabs of the vault being left, but they're defined
-  // before openFile (which useVaultTabs depends on) — so they go through a ref.
-  const saveTabsRef = useRef<() => void>(() => {});
-
-  /** Switch to a vault folder, recording it in the recent list. */
-  const switchToVault = useCallback(
-    (path: string) => {
-      // Persist the tabs of the vault we are leaving, so returning later
-      // (via switcher, Home → reopen, or app restart) brings them back.
-      saveTabsRef.current?.();
-      void allowVaultAssets(path).catch(() => {});
-      localStorage.setItem(LS_VAULT, path);
-      setVaults(rememberVault(path));
-      setMissingVault(null);
-      setVault(path);
-      void cryptoLock().catch(() => {});
-      setNeedsUnlock(false);
-      void cryptoStatus(path)
-        .then((s) => setNeedsUnlock(s.has_keyfile && !s.unlocked))
-        .catch(() => {});
-    },
-    [setNeedsUnlock]
-  );
-
-  const openVault = useCallback(async () => {
-    const selected = await open({
-      directory: true,
-      multiple: false,
-      title: "Apri cartella come vault",
-    });
-    if (typeof selected === "string") switchToVault(selected);
-  }, [switchToVault]);
-
-  const pickVault = useCallback(
-    async (path: string) => {
-      if (await dirExists(path)) switchToVault(path);
-      else setMissingVault(path);
-    },
-    [switchToVault]
-  );
-
-  // Tauri's dialog ha solo un picker di cartella esistente, non un "crea
-  // nuova cartella": la vista "Crea vault locale" in Welcome usa questi due
-  // passi separati (Sfoglia → posizione, poi nome + Crea) invece del
-  // prompt nativo che c'era prima.
-  const browseVaultLocation = async (): Promise<string | null> => {
-    const dir = await open({
-      directory: true,
-      multiple: false,
-      title: "Scegli la posizione del nuovo vault",
-    });
-    return typeof dir === "string" ? dir : null;
-  };
-
-  // Ritorna un messaggio di errore (o null se ok): la schermata di
-  // benvenuto non ha il toast montato (App.tsx la renderizza da sola,
-  // senza AppModals, finché non c'è un vault aperto), quindi l'errore va
-  // mostrato inline nel form invece che con `notify`.
-  const createVaultAt = async (parentDir: string, name: string): Promise<string | null> => {
-    let path: string;
-    try {
-      path = composeVaultPath(parentDir, name);
-    } catch (e) {
-      return `Nome non valido: ${String(e)}`;
-    }
-    try {
-      // Non il `createFolder` scoped sul vault corrente (qui non c'è ancora
-      // nessun vault aperto, quindi il suo `root` sarebbe "" e il controllo
-      // "resta dentro il vault" nel backend fallirebbe sempre con ENOENT
-      // provando a canonicalizzare una stringa vuota). `parentDir` invece
-      // esiste già per davvero (scelto con "Sfoglia"), quindi va bene come
-      // root per il controllo.
-      await apiCreateFolder(parentDir, path);
-      await apiWriteFile(path, `${path}/Benvenuto.md`, BENVENUTO_CONTENT);
-      switchToVault(path);
-      return null;
-    } catch (e) {
-      return `Errore nella creazione del vault: ${String(e)}`;
-    }
-  };
-
-  // On launch: reopen the last vault if `autoOpenLastVault` is on and its
-  // folder still exists. This runs after every webview reload (Cmd+R) too:
-  // the in-memory React state is wiped, but the last vault path is in
-  // localStorage. With the setting off, every launch (and reload) goes to
-  // the welcome screen instead — that's the point of the toggle.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const last = lastVault();
-      if (shouldReopenVault(last, await dirExists(last?.path ?? ""), settings.autoOpenLastVault)) {
-        if (!cancelled) switchToVault(last!.path);
-      }
-      if (!cancelled) setBootstrapped(true);
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // ---- Open a note (md or canvas) by path ----
   const openFile = useCallback(
@@ -373,41 +274,7 @@ export default function App() {
 
   // ---- Per-vault tab persistence (save on leave, restore on enter) ----
   const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openFile, setActivePath);
-  saveTabsRef.current = saveBeforeLeave;
 
-  /** Home button (ActivityBar left, fondo): salva i tab e torna al welcome. */
-  const onHome = useCallback(async () => {
-    const dirty = tabs.filter((t) => t.dirty).length;
-    if (dirty > 0) {
-      const ok = await askConfirm(
-        `Hai ${dirty} ${dirty === 1 ? "nota non salvata" : "note non salvate"}. ` +
-          `Tornare al menu comunque? Le modifiche restano in FoxNote finché non riapri il vault.`
-      );
-      if (!ok) return;
-    }
-    saveBeforeLeave();
-    setVault(null);
-  }, [tabs, askConfirm, saveBeforeLeave]);
-
-  /**
-   * VaultSwitcher callback: cambia vault. Se ci sono tab dirty, chiede
-   * conferma prima (i tab non salvati verrebbero persi al reset).
-   */
-  const onSwitchVault = useCallback(
-    async (path: string) => {
-      if (path === vault) return;
-      const dirty = tabs.filter((t) => t.dirty).length;
-      if (dirty > 0) {
-        const ok = await askConfirm(
-          `Hai ${dirty} ${dirty === 1 ? "nota non salvata" : "note non salvate"} ` +
-            `nel vault corrente. Cambiarlo comunque?`
-        );
-        if (!ok) return;
-      }
-      switchToVault(path);
-    },
-    [vault, tabs, askConfirm, switchToVault]
-  );
 
   // ---- File operations (daily note, canvas, templates, export, ...) ----
   const fileOps = useFileOps({
@@ -610,7 +477,7 @@ export default function App() {
         onBrowseLocation={browseVaultLocation}
         onCreateVaultAt={createVaultAt}
         onPickVault={pickVault}
-        onForgetVault={(p) => setVaults(forgetVault(p))}
+        onForgetVault={forgetVaultEntry}
         onToggleAutoOpen={(v) => setSettings({ ...settings, autoOpenLastVault: v })}
       />
     );
