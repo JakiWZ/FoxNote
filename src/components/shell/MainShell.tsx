@@ -121,7 +121,6 @@ export interface MainShellProps {
   setTermH: (n: number) => void;
 }
 
-// Generic horizontal/vertical drag-resize helper.
 // Deferred: the count scans the whole note, and typing must not wait for it.
 function NoteStats({ content }: { content: string }) {
   const text = useDeferredValue(content);
@@ -133,6 +132,7 @@ function NoteStats({ content }: { content: string }) {
   );
 }
 
+// Generic horizontal/vertical drag-resize helper.
 function startDrag(
   e: React.MouseEvent,
   axis: "x" | "y",
