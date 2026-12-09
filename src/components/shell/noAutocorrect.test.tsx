@@ -12,22 +12,22 @@ function expectNoAutocorrect(el: HTMLElement) {
 }
 
 describe("text fields that hold names, not prose", () => {
-  it.fails("the rename/new-note dialog", () => {
+  it("the rename/new-note dialog", () => {
     render(<InputDialog kind="input" title="Nome" initial="nota" onCancel={() => {}} onConfirm={() => {}} />);
     expectNoAutocorrect(screen.getByDisplayValue("nota"));
   });
 
-  it.fails("the embed dialog", () => {
+  it("the embed dialog", () => {
     render(<EmbedDialog onCancel={() => {}} onConfirm={() => {}} />);
     expectNoAutocorrect(screen.getByPlaceholderText(/https:/));
   });
 
-  it.fails("the command palette", () => {
+  it("the command palette", () => {
     render(<CommandPalette files={[]} onPick={() => {}} onClose={() => {}} />);
     expectNoAutocorrect(screen.getByPlaceholderText(/Apri nota/));
   });
 
-  it.fails("the vault search", () => {
+  it("the vault search", () => {
     const props = { id: "search", search: "", setSearch: () => {}, hits: [] } as unknown as PanelHostProps;
     render(<PanelHost {...props} />);
     expectNoAutocorrect(screen.getByPlaceholderText("Cerca…"));

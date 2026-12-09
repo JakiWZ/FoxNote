@@ -193,6 +193,9 @@ export default function PanelHost(props: PanelHostProps) {
           <span>Cerca nel vault</span>
         </div>
         <input
+          spellCheck={false}
+          autoCorrect="off"
+          autoCapitalize="off"
           className="search-input"
           placeholder="Cerca…"
           autoFocus
