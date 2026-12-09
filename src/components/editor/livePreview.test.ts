@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { syntaxTree } from "@codemirror/language";
 import { noteLanguage } from "./noteLanguage";
 import { cellOffset, livePreview } from "./livePreview";
 import { PROVIDER_SANDBOX } from "../../lib/embeds";
@@ -425,13 +426,14 @@ describe("livePreview: tabelle dopo modifiche e spostamenti del cursore", () => 
       seed = (seed * 1103515245 + 12345) % 2147483648;
       return seed % n;
     };
-    const pieces = ["| a | b |\n", "| --- | --- |\n", "| 1 | 2 |", "\n", "\n\n", "x", "> ", "- ", "**c**"];
+    const pieces = ["| a | b |\n", "| --- | --- |\n", "| 1 | 2 |", "\n", "\n\n", "x", "> ", "- ", "**c**", "```\n", "~~~\n", "<div>\n", "---\n", "    ", "|"];
     const start = "Testo\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n> | q |\n> | - |\n> | r |\n\nfine";
     const view = mountMd(start, 0);
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 300; i++) {
       const len = view.state.doc.length;
       const a = rnd(len + 1);
-      const kind = rnd(3);
+      // Past ~300 characters jsdom draws only part of the note: shrink it instead.
+      const kind = len > 300 ? 1 : rnd(3);
       if (kind === 0) view.dispatch({ changes: { from: a, insert: pieces[rnd(pieces.length)] } });
       else if (kind === 1 && len > 0) view.dispatch({ changes: { from: a, to: Math.min(len, a + rnd(5)) } });
       else view.dispatch({ selection: { anchor: a, head: Math.min(len, a + rnd(3)) } });
@@ -441,6 +443,21 @@ describe("livePreview: tabelle dopo modifiche e spostamenti del cursore", () => 
       expect(tables(view), `step ${i}: ${JSON.stringify(view.state.doc.toString())}`).toEqual(tables(fresh));
       fresh.destroy();
     }
+    view.destroy();
+  });
+
+  it.fails("typing away from tables does not walk the whole note", () => {
+    const filler = Array.from({ length: 40 }, (_, k) => `riga ${k}`).join("\n");
+    const view = mountMd(`| a |\n| - |\n| 1 |\n\n${filler}`, 30);
+    // Tree.prototype, without importing @lezer/common, which is not a direct dependency.
+    const walk = vi.spyOn(Object.getPrototypeOf(syntaxTree(view.state)), "iterate");
+    const at = view.state.doc.length;
+    view.dispatch({ changes: { from: at, insert: "x" }, selection: { anchor: at + 1 } });
+    view.dispatch({ changes: { from: 25, insert: "y" }, selection: { anchor: 26 } });
+    const whole = walk.mock.calls.filter(([spec]) => (spec as { from?: number }).from === undefined);
+    expect(whole).toHaveLength(0);
+    expect(tables(view)).toHaveLength(1);
+    walk.mockRestore();
     view.destroy();
   });
 });
