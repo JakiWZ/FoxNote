@@ -253,3 +253,32 @@ describe("reloadFromDisk: cosa conta come modifica esterna", () => {
     expect(result.current.tabs[0]).toMatchObject({ content: "Vedi [[A2]]", dirty: false });
   });
 });
+
+describe("salvataggio automatico", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+  });
+
+  it.fails("saves 1.8 s after the last edit, even if the app re-renders meanwhile", async () => {
+    // Like App: fresh options on every render.
+    const hook = renderHook(() => useTabs("/v", { notify: () => {} }));
+    await act(async () => {
+      await hook.result.current.openFile(NOTE);
+    });
+    vi.useFakeTimers();
+    try {
+      act(() => hook.result.current.updateContent(NOTE, "uno due"));
+      for (let i = 0; i < 4; i++) {
+        act(() => vi.advanceTimersByTime(500));
+        hook.rerender();
+      }
+      await act(async () => {});
+      expect(writeFile).toHaveBeenCalledWith(NOTE, "uno due");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
