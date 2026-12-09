@@ -129,6 +129,40 @@ describe("useVaultSession: aprire e cambiare vault", () => {
   });
 });
 
+describe("useVaultSession: modifiche non ancora salvate", () => {
+  // The autosave waits 1.8 s: leaving right after typing must write first, not
+  // ask, since encrypted notes keep no draft to bring the text back.
+  function typedJustNow() {
+    let dirty = 1;
+    const saveAll = vi.fn(async () => {
+      dirty = 0;
+    });
+    return { saveAll, dirtyCount: () => dirty };
+  }
+
+  it.fails("switching vault writes the edits first and then switches without asking", async () => {
+    rememberVault(A);
+    const { saveAll, dirtyCount } = typedJustNow();
+    const { result, deps } = setup({ dirtyCount, ...({ saveAll } as unknown as Partial<VaultSessionDeps>) });
+    await waitFor(() => expect(result.current.vault).toBe(A));
+    await act(() => result.current.switchVault(B));
+    expect(saveAll).toHaveBeenCalledTimes(1);
+    expect(deps.askConfirm).not.toHaveBeenCalled();
+    expect(result.current.vault).toBe(B);
+  });
+
+  it.fails("going home writes the edits first and then leaves without asking", async () => {
+    rememberVault(A);
+    const { saveAll, dirtyCount } = typedJustNow();
+    const { result, deps } = setup({ dirtyCount, ...({ saveAll } as unknown as Partial<VaultSessionDeps>) });
+    await waitFor(() => expect(result.current.vault).toBe(A));
+    await act(() => result.current.goHome());
+    expect(saveAll).toHaveBeenCalledTimes(1);
+    expect(deps.askConfirm).not.toHaveBeenCalled();
+    expect(result.current.vault).toBeNull();
+  });
+});
+
 describe("useVaultSession: Home e creazione", () => {
   it("going home with unsaved notes asks, and only leaves on yes", async () => {
     rememberVault(A);
