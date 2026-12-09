@@ -29,7 +29,7 @@ async function setup() {
 }
 
 describe("useVaultTree — nuova scansione", () => {
-  it.fails("an unchanged vault keeps the same tree, notes and encrypted set", async () => {
+  it("an unchanged vault keeps the same tree, notes and encrypted set", async () => {
     const { result } = await setup();
     const before = result.current;
     vi.mocked(scanVault).mockResolvedValue(scan());
