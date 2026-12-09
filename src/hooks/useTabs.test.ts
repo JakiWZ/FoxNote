@@ -438,3 +438,34 @@ describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
     expect(result.current.tabs.map((t) => t.path)).toEqual([OTHER]);
   });
 });
+
+describe("saveAll, prima di uscire dall'app", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+  });
+
+  // Called through a cast until it exists.
+  const saveAll = (r: unknown) => (r as { saveAll: () => Promise<void> }).saveAll();
+
+  it.fails("writes every edited tab and the right pane, even if one write fails", async () => {
+    const { result } = renderHook(() => useTabs("/v", opts));
+    await act(async () => {
+      await result.current.openFile(NOTE);
+      await result.current.openFile("/v/Altra.md");
+      await result.current.openFile("/v/Pulita.md");
+    });
+    act(() => result.current.updateContent(NOTE, "uno A"));
+    act(() => result.current.updateContent("/v/Altra.md", "uno B"));
+    act(() => result.current.openInRightPane(result.current.tabs[2]));
+    act(() => result.current.updateRight("uno C"));
+    vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
+    await act(async () => saveAll(result.current));
+    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno A");
+    expect(writeFile).toHaveBeenCalledWith("/v", "/v/Altra.md", "uno B");
+    expect(writeFile).toHaveBeenCalledWith("/v", "/v/Pulita.md", "uno C");
+    expect(writeFile).toHaveBeenCalledTimes(3);
+  });
+});
