@@ -3,7 +3,7 @@
 // area centrale (CenterView o editor + tabbar), terminale opzionale,
 // sidepanel destro, ActivityBar di deistra. App.tsx passa le props già
 // preparate; MainShell non possiede stato.
-import { Suspense, lazy, useDeferredValue, useMemo, useState } from "react";
+import { Suspense, lazy, useDeferredValue, useMemo, useState, type MutableRefObject } from "react";
 import type { TerminalRequest } from "../terminal/TerminalPanel";
 import ActivityBar from "../panels/ActivityBar";
 import PanelHost, { type PanelHostProps } from "../panels/PanelHost";
@@ -75,6 +75,7 @@ export interface MainShellProps {
   canvasKey: number;
   canvasData: CanvasData;
   saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<void>;
+  canvasFlush: MutableRefObject<(() => void | Promise<void>) | null>;
   mdFiles: [string, string][];
   vault: string;
   // Tabs / editor
@@ -160,7 +161,7 @@ export default function MainShell(props: MainShellProps) {
     dark, toggleTheme, setShowTerminal, setShowTrash, setShowSettings, setShowHelp,
     onHome, vaults, onSwitchVault, onOpenPalette,
     center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
-    onFitReady, onFit, canvasPath, canvasKey, canvasData, saveCanvas,
+    onFitReady, onFit, canvasPath, canvasKey, canvasData, saveCanvas, canvasFlush,
     mdFiles, vault,
     tabs, activePath, activeTab, pinned, canGoBack, canGoForward,
     setActivePath, setPinned, closeTab, onNavBack, onNavForward, openFile,
@@ -246,6 +247,7 @@ export default function MainShell(props: MainShellProps) {
               canvasKey={canvasKey}
               canvasData={canvasData}
               saveCanvas={saveCanvas}
+              canvasFlush={canvasFlush}
               mdFiles={mdFiles}
               vault={vault}
               activeTab={activeTab}

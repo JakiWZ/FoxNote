@@ -292,12 +292,14 @@ export default function App() {
     if (p) openFile(p, true);
   };
 
+  const canvasFlush = useRef<(() => void | Promise<void>) | null>(null);
   // Quitting (Cmd+Q, closing the window) waits for this: the autosave may not
   // have written the last typing yet, and encrypted notes keep no draft.
   useEffect(() => {
     let off: (() => void) | undefined;
     let gone = false;
     listen("quit-requested", async () => {
+      await canvasFlush.current?.();
       await saveAll();
       await quitApp();
     }).then((u) => (gone ? u() : (off = u)));
@@ -563,6 +565,7 @@ export default function App() {
         canvasKey={canvasKey}
         canvasData={canvasData}
         saveCanvas={saveCanvas}
+        canvasFlush={canvasFlush}
         mdFiles={mdFiles}
         vault={vault}
         tabs={tabs}

@@ -26,7 +26,7 @@ describe("Canvas — salvataggio", () => {
     expect(onSave.mock.calls[0][0].nodes).toHaveLength(2);
   });
 
-  it.fails("saves an edit when the board closes before the wait is over", () => {
+  it("saves an edit when the board closes before the wait is over", () => {
     const onSave = vi.fn();
     const { unmount } = show(onSave);
     fireEvent.click(screen.getByTitle("Aggiungi scheda di testo"));
@@ -34,6 +34,17 @@ describe("Canvas — salvataggio", () => {
     unmount();
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave.mock.calls[0][0].nodes).toHaveLength(2);
+  });
+
+  it("writes the waiting edit at once through flushRef, and only once", () => {
+    const onSave = vi.fn();
+    const flushRef: { current: (() => void | Promise<void>) | null } = { current: null };
+    render(<Canvas data={board()} dark noteNames={[]} onSave={onSave} onOpenNote={() => {}} flushRef={flushRef} />);
+    fireEvent.click(screen.getByTitle("Aggiungi scheda di testo"));
+    act(() => void flushRef.current?.());
+    expect(onSave).toHaveBeenCalledTimes(1);
+    act(() => vi.advanceTimersByTime(600));
+    expect(onSave).toHaveBeenCalledTimes(1);
   });
 
   it("does not save on close when nothing changed", () => {
