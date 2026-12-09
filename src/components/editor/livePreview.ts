@@ -28,6 +28,32 @@ const MARK_NODES = new Set([
 ]);
 
 const hideMark = Decoration.replace({});
+
+/** A "[ ]" / "[x]" task marker drawn as a checkbox; a click flips it in the text. */
+class TaskWidget extends WidgetType {
+  constructor(readonly checked: boolean) {
+    super();
+  }
+  eq(other: TaskWidget) {
+    return other.checked === this.checked;
+  }
+  ignoreEvent() {
+    return true;
+  }
+  toDOM(view: EditorView) {
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.className = "cm-task";
+    box.checked = this.checked;
+    box.addEventListener("mousedown", (event) => {
+      event.preventDefault(); // keep the cursor where it is
+      const at = view.posAtDOM(box) + 1; // the character between the brackets
+      const ticked = /[xX]/.test(view.state.sliceDoc(at, at + 1));
+      view.dispatch({ changes: { from: at, to: at + 1, insert: ticked ? " " : "x" } });
+    });
+    return box;
+  }
+}
 const hrLine = Decoration.line({ class: "cm-hr" });
 
 const hideMarksPlugin = ViewPlugin.fromClass(
@@ -51,10 +77,16 @@ const hideMarksPlugin = ViewPlugin.fromClass(
           to,
           enter: (node) => {
             const isHr = node.name === "HorizontalRule";
-            if (!isHr && !MARK_NODES.has(node.name)) return;
+            const isTask = node.name === "TaskMarker";
+            if (!isHr && !isTask && !MARK_NODES.has(node.name)) return;
             // Keep markers visible on the active line so editing feels natural.
             const line = doc.lineAt(node.from);
             if (line.number === cursorLine) return;
+            if (isTask) {
+              const checked = /[xX]/.test(doc.sliceString(node.from + 1, node.from + 2));
+              builder.add(node.from, node.to, Decoration.replace({ widget: new TaskWidget(checked) }));
+              return;
+            }
             if (isHr) builder.add(line.from, line.from, hrLine);
             let end = node.to;
             // "# Title": hide the space too, or the title starts indented.
