@@ -141,7 +141,7 @@ describe("BaseBoard con molte carte", () => {
   const pointer = (type: string, x: number, y: number) =>
     new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 });
 
-  it.fails("draws the first 60 cards of a cell and shows the rest on request", () => {
+  it("draws the first 60 cards of a cell and shows the rest on request", () => {
     const { container, getByRole } = render(<BaseBoard result={many(150)} onMove={vi.fn()} onOpenNote={vi.fn()} />);
     expect(container.querySelectorAll(".board-card")).toHaveLength(60);
     fireEvent.click(getByRole("button", { name: "Mostra altre 60 (90 nascoste)" }));
@@ -151,7 +151,7 @@ describe("BaseBoard con molte carte", () => {
     expect(container.querySelector(".board-more")).toBeNull();
   });
 
-  it.fails("moving a dragged card does not redraw the board", () => {
+  it("moving a dragged card does not redraw the board", () => {
     let commits = 0;
     const { container } = render(
       <Profiler id="b" onRender={() => commits++}>

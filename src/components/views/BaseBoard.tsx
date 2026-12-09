@@ -11,6 +11,9 @@ interface Props {
   onOpenNote: (path: string) => void;
 }
 
+/** Cards drawn per cell at first: a board of 10k notes took ~2 s to draw. */
+const CELL_PAGE = 60;
+
 /** Una proprietà sulla carta: pillola per le opzioni, testo per il resto. */
 function CardValue({ column, value }: { column: BaseColumn; value: unknown }) {
   if (value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) {
@@ -41,7 +44,20 @@ export default function BaseBoard({ result, onMove, onOpenNote }: Props) {
   const [over, setOver] = useState<string | null>(null);
   // Il trascinamento usa i pointer events, non il drag HTML5: questo non è affidabile
   // nelle webview (su Windows Tauri lo disattiva) e non si può simulare nei test.
-  const [ghost, setGhost] = useState<{ row: BaseRow; x: number; y: number } | null>(null);
+  // The ghost follows the pointer through its own style, not through state:
+  // a state update per move redrew every card of the board.
+  const [dragged, setDragged] = useState<BaseRow | null>(null);
+  const ghostAt = useRef({ x: 0, y: 0 });
+  const ghostRef = useRef<HTMLDivElement | null>(null);
+  const placeGhost = (el: HTMLDivElement | null) => {
+    ghostRef.current = el;
+    if (el) {
+      el.style.left = `${ghostAt.current.x + 10}px`;
+      el.style.top = `${ghostAt.current.y + 10}px`;
+    }
+  };
+  // Cards drawn per cell; the rest wait for "Mostra altre".
+  const [shown, setShown] = useState<Map<string, number>>(new Map());
   const press = useRef<{ row: BaseRow; sx: number; sy: number; active: boolean } | null>(null);
   const target = useRef<{ key: string; col: BoardGroup; lane: BoardGroup | null } | null>(null);
   const justDragged = useRef(false);
@@ -56,8 +72,13 @@ export default function BaseBoard({ result, onMove, onOpenNote }: Props) {
     const move = (e: MouseEvent) => {
       const p = press.current;
       if (!p) return;
-      if (!p.active && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) > 5) p.active = true;
-      if (p.active) setGhost({ row: p.row, x: e.clientX, y: e.clientY });
+      if (!p.active && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) > 5) {
+        p.active = true;
+        setDragged(p.row);
+      }
+      if (!p.active) return;
+      ghostAt.current = { x: e.clientX, y: e.clientY };
+      placeGhost(ghostRef.current);
     };
     const up = () => {
       const p = press.current;
@@ -69,7 +90,7 @@ export default function BaseBoard({ result, onMove, onOpenNote }: Props) {
         const updates = moveUpdates(boardRef.current, p.row, t.col, t.lane);
         if (Object.keys(updates).length > 0) onMoveRef.current(p.row, updates);
       }
-      setGhost(null);
+      setDragged(null);
       setOver(null);
       setPressed(false);
     };
@@ -144,6 +165,9 @@ export default function BaseBoard({ result, onMove, onOpenNote }: Props) {
               <div className="board-row">
                 {board.columns.map((col) => {
                   const key = `${col.id}|${laneId}`;
+                  const rows = board.cell(col, lane);
+                  const limit = shown.get(key) ?? CELL_PAGE;
+                  const hidden = rows.length - limit;
                   return (
                     <div
                       key={key}
@@ -151,10 +175,10 @@ export default function BaseBoard({ result, onMove, onOpenNote }: Props) {
                       onPointerMove={() => hover(key, col, lane)}
                       onPointerLeave={() => leave(key)}
                     >
-                      {board.cell(col, lane).map((r) => (
+                      {rows.slice(0, limit).map((r) => (
                         <div
                           key={r.path}
-                          className={`board-card${ghost?.row.path === r.path ? " board-dragging" : ""}`}
+                          className={`board-card${dragged?.path === r.path ? " board-dragging" : ""}`}
                           onPointerDown={(e) => {
                             if (e.button !== 0) return;
                             press.current = { row: r, sx: e.clientX, sy: e.clientY, active: false };
@@ -174,6 +198,14 @@ export default function BaseBoard({ result, onMove, onOpenNote }: Props) {
                           </div>
                         </div>
                       ))}
+                      {hidden > 0 && (
+                        <button
+                          className="board-more"
+                          onClick={() => setShown((m) => new Map(m).set(key, limit + CELL_PAGE))}
+                        >
+                          Mostra altre {Math.min(CELL_PAGE, hidden)} ({hidden} nascoste)
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -182,9 +214,9 @@ export default function BaseBoard({ result, onMove, onOpenNote }: Props) {
           </section>
         );
       })}
-      {ghost && (
-        <div className="board-ghost" style={{ left: ghost.x + 10, top: ghost.y + 10 }}>
-          {ghost.row.name}
+      {dragged && (
+        <div ref={placeGhost} className="board-ghost">
+          {dragged.name}
         </div>
       )}
     </div>

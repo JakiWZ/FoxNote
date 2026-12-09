@@ -1643,6 +1643,16 @@ a.embed-load, .preview a.embed-load { display: inline-block; color: #fff; text-d
 }
 .board-card:hover { border-color: var(--accent); }
 .board-dragging { opacity: 0.4; }
+.board-more {
+  padding: 6px;
+  background: none;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.board-more:hover { color: var(--text); border-color: var(--accent); }
 .board-ghost {
   position: fixed;
   z-index: 70;
