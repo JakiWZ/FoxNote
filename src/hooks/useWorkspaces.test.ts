@@ -28,7 +28,7 @@ describe("useWorkspaces", () => {
     expect(Object.keys(result.current.workspaces)).toEqual(["Lavoro"]);
   });
 
-  it.fails("keeps the same name saved in two vaults apart", () => {
+  it("keeps the same name saved in two vaults apart", () => {
     const { result, rerender } = render(A);
     act(() => result.current.save("Lavoro", [`${A}/a.md`]));
     rerender({ v: B });
