@@ -18,7 +18,6 @@ use serde::Serialize;
 use serde_json::Value as Yaml;
 use serde_json::{Map, Value};
 use tauri::State;
-use walkdir::WalkDir;
 
 use crate::crypto::{CryptoState, KeySet};
 
@@ -652,17 +651,8 @@ pub fn query_base_view_keyed(
 /// I file `.base` del vault, per il selettore del pannello Base.
 #[tauri::command]
 pub fn list_bases(root: String) -> Result<Vec<String>, String> {
-    let mut out: Vec<String> = WalkDir::new(&root)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-        .map(|e| e.into_path())
-        .filter(|p| {
-            p.extension().and_then(|e| e.to_str()) == Some("base")
-                && !p
-                    .components()
-                    .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        })
+    let mut out: Vec<String> = super::visible_files(&root)
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("base"))
         .map(|p| p.to_string_lossy().to_string())
         .collect();
     out.sort();

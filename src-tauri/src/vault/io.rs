@@ -194,20 +194,8 @@ fn rewrite_folder_path_links(
         Ok(re) => re,
         Err(_) => return (unresolved_links, skipped_locked_notes),
     };
-    for entry in walkdir::WalkDir::new(root)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
-        if path
-            .components()
-            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        {
-            continue;
-        }
-        if path.extension().and_then(|e| e.to_str()) != Some("md") {
-            continue;
-        }
+    for path in super::notes_under(root) {
+        let path = path.as_path();
         match read_note(path, keys) {
             Some((content, note_state_val)) => {
                 let replaced = re.replace_all(&content, format!("${{1}}{new_rel}/"));
@@ -351,20 +339,8 @@ pub(crate) fn rename_note_keyed(
     // happens to link to the renamed one.
     let mut unresolved_links = Vec::new();
     let mut skipped_locked_notes = 0usize;
-    for entry in walkdir::WalkDir::new(root)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
-        if path
-            .components()
-            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        {
-            continue;
-        }
-        if path.extension().and_then(|e| e.to_str()) != Some("md") {
-            continue;
-        }
+    for path in super::notes_under(root) {
+        let path = path.as_path();
         match read_note(path, keys) {
             Some((content, state)) => {
                 let replaced = re.replace_all(&content, format!("${{1}}{new_stem}${{2}}"));
@@ -442,20 +418,8 @@ pub(crate) fn rename_file_keyed(
         .map_err(|e| e.to_string())?;
     let mut unresolved_links = Vec::new();
     let mut skipped_locked_notes = 0usize;
-    for entry in walkdir::WalkDir::new(root)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
-        if path
-            .components()
-            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        {
-            continue;
-        }
-        if path.extension().and_then(|e| e.to_str()) != Some("md") {
-            continue;
-        }
+    for path in super::notes_under(root) {
+        let path = path.as_path();
         match read_note(path, keys) {
             Some((content, state)) => {
                 let step1 = embed_re.replace_all(&content, format!("${{1}}{new_name}${{2}}"));

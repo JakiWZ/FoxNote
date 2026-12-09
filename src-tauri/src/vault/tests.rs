@@ -229,7 +229,7 @@ fn a_vault_inside_a_hidden_folder_still_has_its_notes() {
     fs::create_dir_all(root.join(".git")).unwrap();
     fs::write(root.join("a.md"), "ciao").unwrap();
     fs::write(root.join(".git").join("x.md"), "no").unwrap();
-    let found = index::note_files(&root.to_string_lossy());
+    let found = notes_under(&root);
     assert_eq!(
         found,
         vec![root.join("a.md")],
@@ -238,7 +238,6 @@ fn a_vault_inside_a_hidden_folder_still_has_its_notes() {
 }
 
 #[test]
-#[should_panic(expected = "hidden parent")]
 fn every_vault_walk_sees_the_notes_of_a_vault_inside_a_hidden_folder() {
     let base = tempdir("hidden_parent_walks");
     let root = base.join(".nascosta").join("Vault");

@@ -8,7 +8,6 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::State;
-use walkdir::WalkDir;
 
 use crate::crypto::{self, CryptoState, KeySet};
 
@@ -191,22 +190,13 @@ pub fn scan_vault(root: String) -> Result<VaultScan, String> {
 #[tauri::command]
 pub fn list_markdown_files(root: String) -> Result<Vec<(String, String)>, String> {
     let mut files = Vec::new();
-    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
-        let path = entry.path();
-        if path
-            .components()
-            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        {
-            continue;
-        }
-        if path.extension().and_then(|e| e.to_str()) == Some("md") {
-            let stem = path
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string();
-            files.push((stem, path.to_string_lossy().to_string()));
-        }
+    for path in super::notes_under(&root) {
+        let stem = path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        files.push((stem, path.to_string_lossy().to_string()));
     }
     Ok(files)
 }
@@ -220,19 +210,9 @@ pub fn list_markdown_files(root: String) -> Result<Vec<(String, String)>, String
 pub fn list_encrypted_notes(root: String) -> Result<Vec<String>, String> {
     use std::io::Read;
     let mut out = Vec::new();
-    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
-        let path = entry.path();
-        if path
-            .components()
-            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        {
-            continue;
-        }
-        if path.extension().and_then(|e| e.to_str()) != Some("md") {
-            continue;
-        }
+    for path in super::notes_under(&root) {
         let mut head = [0u8; 7];
-        if let Ok(mut f) = fs::File::open(path) {
+        if let Ok(mut f) = fs::File::open(&path) {
             if f.read_exact(&mut head).is_ok() && crypto::is_encrypted(&head) {
                 out.push(path.to_string_lossy().to_string());
             }
@@ -312,7 +292,7 @@ pub fn collect_tags_keyed(root: &str, keys: &KeySet) -> Result<Vec<(String, usiz
                 encrypted
             }
         }
-        None => index::note_files(root),
+        None => super::notes_under(root),
     };
     for path in live {
         if let Some((content, _)) = read_note(&path, keys) {
@@ -343,7 +323,7 @@ pub(crate) fn graph_links_keyed(root: &str, keys: &KeySet) -> Vec<(String, Strin
             .to_string_lossy()
             .to_lowercase()
     };
-    let files = index::note_files(root);
+    let files = super::notes_under(root);
     let names: std::collections::HashSet<String> = files.iter().map(|p| stem(p)).collect();
     let mut links = std::collections::BTreeSet::new();
     for path in &files {

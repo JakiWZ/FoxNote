@@ -25,7 +25,6 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
-use walkdir::WalkDir;
 
 use crate::crypto::{self, lock_or_recover};
 
@@ -50,19 +49,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
 
 fn is_md(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()) == Some("md")
-}
-
-/// Tutte le note del vault: i `.md` fuori dalle sue cartelle nascoste (`.git`,
-/// `.trash`, ...), che non si visitano nemmeno. Conta solo ciò che sta sotto
-/// `root`: un vault dentro una cartella nascosta (`~/.notes/Vault`) ha le sue note.
-pub(crate) fn note_files(root: &str) -> Vec<PathBuf> {
-    WalkDir::new(root)
-        .into_iter()
-        .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'))
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file() && is_md(e.path()))
-        .map(|e| e.into_path())
-        .collect()
 }
 
 /// Conteggio dei `#tag` di una nota (le intestazioni `# Titolo` non contano).
@@ -250,7 +236,7 @@ fn take_dirty(root: &str) -> Option<Dirty> {
 /// Allinea l'indice al disco: reindicizza le note nuove o cambiate, toglie
 /// quelle sparite.
 fn refresh(conn: &mut Connection, root: &str) -> rusqlite::Result<()> {
-    refresh_scope(conn, note_files(root), |_| true)
+    refresh_scope(conn, super::notes_under(root), |_| true)
 }
 
 /// As `refresh`, for some files and folders only.
@@ -258,7 +244,7 @@ fn refresh_paths(conn: &mut Connection, paths: &HashSet<PathBuf>) -> rusqlite::R
     let mut files = Vec::new();
     for p in paths {
         if p.is_dir() {
-            files.extend(note_files(&p.to_string_lossy()));
+            files.extend(super::notes_under(p));
         } else if p.is_file() && is_md(p) {
             // `mark` already left out paths in hidden folders.
             files.push(p.clone());
@@ -398,7 +384,7 @@ pub(crate) fn candidates(root: &str, needle_lc: &str, include_encrypted: bool) -
         }
         Some(out)
     };
-    from_index().unwrap_or_else(|| note_files(root))
+    from_index().unwrap_or_else(|| super::notes_under(root))
 }
 
 type CachedTags = (Vec<(String, usize)>, Vec<PathBuf>);

@@ -113,7 +113,7 @@ fn a_note_that_cannot_be_decrypted_is_skipped_not_destroyed() {
     let prima = fs::read(&estranea).unwrap();
 
     let mut fatte = 0;
-    for p in crate::vault::notes_under(&dir.to_string_lossy()) {
+    for p in crate::vault::notes_under(&dir) {
         let b = fs::read(&p).unwrap();
         if !is_encrypted(&b) {
             continue;
