@@ -322,6 +322,8 @@ export function useTabs(
   }, []);
 
   const reset = useCallback(() => {
+    // An open in the same tick must not find the old tabs before the next render.
+    tabsRef.current = [];
     setTabs([]);
     setActivePath(null);
     setRightTab(null);

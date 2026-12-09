@@ -121,10 +121,9 @@ describe("testo scritto mentre un salvataggio è in corso", () => {
 });
 
 describe("reset seguito subito da un'apertura", () => {
-  // Bug: Home, then reopening the same vault, lost its tabs. The restore
-  // opened the saved note in the same tick as reset(), saw it among the old
-  // tabs, only re-activated it, and then the reset emptied the list.
-  it.fails("reopens a note that was open before the reset", async () => {
+  // Home, then reopening the same vault, used to lose its tabs: the restore
+  // ran in the same tick as reset() and still saw the old ones.
+  it("reopens a note that was open before the reset", async () => {
     const { result } = await openNote();
     await act(async () => {
       result.current.reset();
