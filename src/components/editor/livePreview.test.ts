@@ -415,6 +415,36 @@ describe("livePreview: tabelle", () => {
   });
 });
 
+describe("livePreview: tabelle dopo modifiche e spostamenti del cursore", () => {
+  const tables = (view: EditorView) =>
+    [...view.contentDOM.querySelectorAll(".cm-md-table")].map((t) => t.textContent);
+
+  it("draw the same tables as a freshly opened note", () => {
+    let seed = 7;
+    const rnd = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    const pieces = ["| a | b |\n", "| --- | --- |\n", "| 1 | 2 |", "\n", "\n\n", "x", "> ", "- ", "**c**"];
+    const start = "Testo\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n> | q |\n> | - |\n> | r |\n\nfine";
+    const view = mountMd(start, 0);
+    for (let i = 0; i < 150; i++) {
+      const len = view.state.doc.length;
+      const a = rnd(len + 1);
+      const kind = rnd(3);
+      if (kind === 0) view.dispatch({ changes: { from: a, insert: pieces[rnd(pieces.length)] } });
+      else if (kind === 1 && len > 0) view.dispatch({ changes: { from: a, to: Math.min(len, a + rnd(5)) } });
+      else view.dispatch({ selection: { anchor: a, head: Math.min(len, a + rnd(3)) } });
+      const sel = view.state.selection.main;
+      const fresh = mountMd(view.state.doc.toString(), 0);
+      fresh.dispatch({ selection: { anchor: sel.anchor, head: sel.head } });
+      expect(tables(view), `step ${i}: ${JSON.stringify(view.state.doc.toString())}`).toEqual(tables(fresh));
+      fresh.destroy();
+    }
+    view.destroy();
+  });
+});
+
 describe("cellOffset", () => {
   it("finds each cell after a leading pipe", () => {
     const row = "| ab | cd | ef |";
