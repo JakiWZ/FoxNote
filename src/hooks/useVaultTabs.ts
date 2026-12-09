@@ -1,0 +1,117 @@
+// useVaultTabs: salva su localStorage i tab aperti per ogni vault, e li
+// ripristina quando l'utente ci torna (dopo cambio vault, Cmd+R, o click su
+// Home + riapertura). Solo i path vengono salvati: il contenuto si rilegge
+// dal vault al ritorno, così se la nota è cambiata fuori da FoxNote non si
+// vede testo vecchio.
+import { useCallback, useEffect, useRef } from "react";
+import type { Tab } from "./useTabs";
+
+const PREFIX = "foxnote.tabs.";
+
+interface StoredTabs {
+  paths: string[];
+  active: string | null;
+}
+
+/** Restituisce i path salvati per `vault` e quale fosse il tab attivo, o [] se mai aperto. */
+export function loadVaultTabs(vault: string): StoredTabs {
+  try {
+    const raw = localStorage.getItem(PREFIX + vault);
+    if (!raw) return { paths: [], active: null };
+    const parsed = JSON.parse(raw);
+    // Formato legacy: solo l'array di path, senza attivo salvato.
+    if (Array.isArray(parsed)) {
+      const paths = parsed.filter((p) => typeof p === "string");
+      return { paths, active: paths[paths.length - 1] ?? null };
+    }
+    if (parsed && Array.isArray(parsed.paths)) {
+      const paths = parsed.paths.filter((p: unknown) => typeof p === "string");
+      const active = typeof parsed.active === "string" ? parsed.active : null;
+      return { paths, active };
+    }
+    return { paths: [], active: null };
+  } catch {
+    return { paths: [], active: null };
+  }
+}
+
+export function saveVaultTabs(vault: string, paths: string[], active: string | null): void {
+  try {
+    localStorage.setItem(PREFIX + vault, JSON.stringify({ paths, active }));
+  } catch {
+    /* best-effort */
+  }
+}
+
+export function clearVaultTabs(vault: string): void {
+  try {
+    localStorage.removeItem(PREFIX + vault);
+  } catch {
+    /* best-effort */
+  }
+}
+
+/**
+ * Hook che gestisce save e restore dei tab per-vault.
+ *
+ * - `saveBeforeLeave()` va chiamato PRIMA di cambiare vault o tornare al menu:
+ *   salva i path dei tab correnti (e quale fosse attivo) nel localStorage del
+ *   vault che sta per essere lasciato.
+ * - L'useEffect ripristina i tab quando `vault` diventa non-null: apre i path
+ *   salvati in sequenza e poi riattiva esplicitamente quello che l'utente
+ *   aveva a fuoco.
+ *
+ * Il restore è one-shot per cambio vault: una volta ripristinati, i tab
+ * vivono di vita loro e un nuovo salvataggio avverrà solo al prossimo leave.
+ */
+export function useVaultTabs(
+  vault: string | null,
+  tabs: Tab[],
+  activePath: string | null,
+  openFile: (path: string) => void | Promise<void>,
+  setActivePath: (path: string) => void
+) {
+  // Traccia l'ultimo vault per cui abbiamo fatto restore, così non reidratiamo
+  // i tab a ogni render.
+  const lastRestoredRef = useRef<string | null>(null);
+
+  // Salva i path dei tab del vault corrente. Va chiamato esplicitamente prima
+  // di lasciare il vault (cambio via switcher, Home, chiusura app…).
+  const saveBeforeLeave = useCallback(() => {
+    if (!vault) return;
+    saveVaultTabs(vault, tabs.map((t) => t.path), activePath);
+  }, [vault, tabs, activePath]);
+
+  // Restore: quando si entra in un vault (nuovo o di ritorno), apre i tab
+  // che aveva quando l'abbiamo lasciato.
+  useEffect(() => {
+    if (!vault) {
+      lastRestoredRef.current = null;
+      return;
+    }
+    if (lastRestoredRef.current === vault) return;
+    lastRestoredRef.current = vault;
+    const { paths, active } = loadVaultTabs(vault);
+    // Se non c'è nulla di salvato, non facciamo nulla: l'utente parte da
+    // una sessione pulita. Se c'è, riapriamo gli stessi path.
+    if (paths.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      // Apertura sequenziale, non "fire and forget": altrimenti il tab che
+      // risulta attivo è quello la cui lettura da disco finisce per ultima,
+      // non necessariamente quello che l'utente aveva a fuoco quando ha
+      // lasciato il vault (bug fix).
+      for (const p of paths) {
+        if (cancelled) return;
+        await openFile(p);
+      }
+      if (!cancelled && active) setActivePath(active);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vault]);
+
+  return { saveBeforeLeave };
+}

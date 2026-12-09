@@ -1,0 +1,57 @@
+name: Test end-to-end
+
+# I test in `src/` girano in jsdom con l'IPC simulato: non possono dire nulla su
+# come si comportano insieme backend Rust, IPC e interfaccia. Quelli qui avviano
+# il binario vero. Non girano su macOS — Apple non fornisce un WebDriver per
+# WKWebView — quindi senza questo workflow non li eseguirebbe nessuno, ed è
+# esattamente quello che stava succedendo.
+# Manual only (Actions → Run workflow): the same checks run locally in the
+# git hooks (.githooks), and the private repo's Actions minutes are kept for
+# releases.
+on:
+  workflow_dispatch:
+
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Dipendenze di sistema per Tauri e WebDriver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+            webkitgtk-webdriver xvfb
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+
+      - name: Cache di cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: ${{ runner.os }}-cargo-e2e-${{ hashFiles('src-tauri/Cargo.lock') }}
+
+      - run: npm ci
+
+      # Anche il typecheck degli e2e, che il tsconfig principale non copre.
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Installa tauri-driver
+        run: cargo install tauri-driver --locked
+
+      - name: Compila l'app
+        run: npm run tauri build -- --no-bundle
+
+      # Xvfb serve perché l'app apre una finestra vera.
+      - name: Test end-to-end
+        run: xvfb-run --auto-servernum npm run test:e2e

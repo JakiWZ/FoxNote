@@ -1,0 +1,21 @@
+[package]
+name = "foxnote-crypto"
+version = "0.2.0"
+edition = "2021"
+publish = false
+
+# Nessuna dipendenza da Tauri, di proposito. La cifratura è la parte che deve
+# poter essere verificata da sola — dai test di proprietà, da cargo-fuzz e da
+# chiunque voglia controllare la specifica in `docs/FORMATO-CIFRATURA.md` — e
+# un crate che trascina l'interfaccia grafica non lo permette.
+[dependencies]
+argon2 = "0.5"
+chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
+getrandom = "0.4"
+zeroize = { version = "1", features = ["zeroize_derive"] }
+base64 = { version = "0.23", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+proptest = "1"

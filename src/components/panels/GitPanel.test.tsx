@@ -1,0 +1,133 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
+import GitPanel from "./GitPanel";
+
+/** Stand in for the Rust side: `handlers` maps command name → return value. */
+function mockGit(handlers: Record<string, unknown>) {
+  const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+    if (cmd in handlers) {
+      const v = handlers[cmd];
+      if (v instanceof Error) throw v;
+      return v;
+    }
+    return null;
+  });
+  return calls;
+}
+
+const AVAILABLE = { available: true, version: "git version 2.55.0", path: "/opt/homebrew/bin/git" };
+const BRANCH = { name: "main", ahead: 0, behind: 0, upstream: null };
+
+afterEach(() => clearMocks());
+
+describe("GitPanel — git non disponibile", () => {
+  it("says git is missing and suggests how to install it", async () => {
+    mockGit({ git_available: { available: false, version: "", path: "" } });
+    render(<GitPanel vault="/v" onNotify={() => {}} />);
+    expect(await screen.findByText(/git non trovato/i)).toBeTruthy();
+    expect(screen.getByText(/brew install git/)).toBeTruthy();
+  });
+});
+
+describe("GitPanel — cartella senza repository", () => {
+  it("offers to initialise instead of doing it on its own", async () => {
+    mockGit({ git_available: AVAILABLE, git_is_repo: false });
+    render(<GitPanel vault="/v" onNotify={() => {}} />);
+    expect(await screen.findByText(/non è un repository/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /inizializza/i })).toBeTruthy();
+  });
+
+  it("does not initialise anything before the button is pressed", async () => {
+    const calls = mockGit({ git_available: AVAILABLE, git_is_repo: false });
+    render(<GitPanel vault="/v" onNotify={() => {}} />);
+    await screen.findByRole("button", { name: /inizializza/i });
+    expect(calls.some((c) => c.cmd === "git_init")).toBe(false);
+  });
+
+  it("runs git_init on the right folder when pressed", async () => {
+    const calls = mockGit({ git_available: AVAILABLE, git_is_repo: false, git_init: "ok" });
+    render(<GitPanel vault="/mio/vault" onNotify={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: /inizializza/i }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "git_init")).toBe(true));
+    expect(calls.find((c) => c.cmd === "git_init")!.args.root).toBe("/mio/vault");
+  });
+});
+
+describe("GitPanel — repository con modifiche", () => {
+  const withChanges = (files: unknown[]) => ({
+    git_available: AVAILABLE,
+    git_is_repo: true,
+    git_branch: BRANCH,
+    git_status: files,
+  });
+  const file = (path: string, staged = " ", unstaged = "M") => ({
+    path,
+    staged,
+    unstaged,
+    untracked: staged === "?",
+    original: null,
+  });
+
+  it("lists changed files, including names with spaces", async () => {
+    mockGit(withChanges([file("cartella senza nome 3/nota.md")]));
+    render(<GitPanel vault="/v" onNotify={() => {}} />);
+    expect(await screen.findByText("nota.md")).toBeTruthy();
+  });
+
+  it("shows the current branch", async () => {
+    mockGit(withChanges([]));
+    render(<GitPanel vault="/v" onNotify={() => {}} />);
+    expect(await screen.findByText("main")).toBeTruthy();
+  });
+
+  it("keeps commit disabled with nothing staged", async () => {
+    mockGit(withChanges([file("a.md")]));
+    render(<GitPanel vault="/v" onNotify={() => {}} />);
+    const commit = (await screen.findByRole("button", { name: /^Commit$/ })) as HTMLButtonElement;
+    expect(commit.disabled).toBe(true);
+  });
+
+  it("keeps commit disabled while the message is empty", async () => {
+    mockGit(withChanges([file("a.md", "M", " ")]));
+    render(<GitPanel vault="/v" onNotify={() => {}} />);
+    const commit = (await screen.findByRole("button", { name: /^Commit$/ })) as HTMLButtonElement;
+    expect(commit.disabled).toBe(true);
+  });
+
+  it("commits with the typed message once something is staged", async () => {
+    const calls = mockGit({ ...withChanges([file("a.md", "M", " ")]), git_commit: "ok" });
+    render(<GitPanel vault="/v" onNotify={() => {}} />);
+    const box = await screen.findByPlaceholderText(/messaggio di commit/i);
+    fireEvent.change(box, { target: { value: "prova" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Commit$/ }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "git_commit")).toBe(true));
+    expect(calls.find((c) => c.cmd === "git_commit")!.args.message).toBe("prova");
+  });
+
+  it("does not push unless the user asks for it", async () => {
+    const calls = mockGit({ ...withChanges([file("a.md", "M", " ")]), git_commit: "ok" });
+    render(<GitPanel vault="/v" onNotify={() => {}} />);
+    const box = await screen.findByPlaceholderText(/messaggio di commit/i);
+    fireEvent.change(box, { target: { value: "prova" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Commit$/ }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "git_commit")).toBe(true));
+    expect(calls.some((c) => c.cmd === "git_push")).toBe(false);
+  });
+
+  it("reports a failure instead of swallowing it", async () => {
+    const notify = vi.fn();
+    mockGit({
+      git_available: AVAILABLE,
+      git_is_repo: true,
+      git_branch: BRANCH,
+      git_status: [],
+      git_pull: new Error("conflitto"),
+    });
+    render(<GitPanel vault="/v" onNotify={notify} />);
+    fireEvent.click(await screen.findByTitle("Pull"));
+    await waitFor(() => expect(notify).toHaveBeenCalled());
+  });
+});

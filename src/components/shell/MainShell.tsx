@@ -1,0 +1,378 @@
+// MainShell: la struttura fissa dell'app una volta scelto il vault.
+// ribbon-row (ActivityBar di sinistra + extras), sidepanel sinistro,
+// area centrale (CenterView o editor + tabbar), terminale opzionale,
+// sidepanel destro, ActivityBar di deistra. App.tsx passa le props già
+// preparate; MainShell non possiede stato.
+import { Suspense, lazy, useState } from "react";
+import type { TerminalRequest } from "../terminal/TerminalPanel";
+import ActivityBar from "../panels/ActivityBar";
+import PanelHost, { type PanelHostProps } from "../panels/PanelHost";
+import VaultSwitcher from "../panels/VaultSwitcher";
+import TabBar from "./TabBar";
+import CenterView from "../views/CenterView";
+import EditorArea from "../editor/EditorArea";
+import Icon from "./Icon";
+import type { PanelLayout } from "../../lib/panels";
+import { movePanel, togglePanel } from "../../lib/panels";
+import type { Tab } from "../../hooks/useTabs";
+import type { EditorHandle } from "../editor/Editor";
+import type { GraphNode, GraphLink } from "../views/GraphView";
+import type { CanvasData } from "../views/Canvas";
+import type { Backlink } from "../../hooks/useBacklinks";
+import type { SearchHit } from "../../lib/api";
+import type { Settings } from "../../lib/settings";
+import type { RecentVault } from "../../lib/vaults";
+
+const TerminalPanel = lazy(() => import("../terminal/TerminalPanel"));
+
+function Lazy({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<div className="lazy-fallback">Caricamento…</div>}>
+      {children}
+    </Suspense>
+  );
+}
+
+type EditorMode = "live" | "source" | "preview" | "split";
+type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
+type GraphMode = "global" | "local";
+
+export interface MainShellProps {
+  // Layout / sidebars
+  layout: PanelLayout;
+  applyLayout: (l: PanelLayout) => void;
+  panelHostProps: Omit<PanelHostProps, "id">;
+  // Sidebar drag
+  sidebarW: number;
+  setSidebarW: (n: number) => void;
+  rightSidebarW: number;
+  setRightSidebarW: (n: number) => void;
+  // Top-left extras
+  dark: boolean;
+  toggleTheme: () => void;
+  setShowTerminal: (updater: (v: boolean) => boolean) => void;
+  setShowTrash: (v: boolean) => void;
+  setShowSettings: (v: boolean) => void;
+  setShowHelp: (v: boolean) => void;
+  // Home button (ActivityBar left, fondo)
+  onHome: () => void;
+  // Status bar (in fondo alla finestra)
+  vaults: RecentVault[];
+  onSwitchVault: (path: string) => void;
+  onOpenPalette: () => void;
+  // Center
+  center: CenterViewKind;
+  graph: { nodes: GraphNode[]; links: GraphLink[] };
+  graphMode: GraphMode;
+  graphScope: string | null;
+  setGraphMode: (m: GraphMode) => void;
+  buildGraph: (folder?: string) => Promise<void>;
+  buildLocalGraph: (name: string | undefined) => Promise<void>;
+  onFitReady: (fit: () => void) => void;
+  onFit: () => void;
+  canvasPath: string | null;
+  canvasData: CanvasData;
+  saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<void>;
+  mdFiles: [string, string][];
+  vault: string;
+  // Tabs / editor
+  tabs: Tab[];
+  activePath: string | null;
+  activeTab: Tab | null;
+  pinned: Set<string>;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  setActivePath: (p: string) => void;
+  setPinned: (updater: (p: Set<string>) => Set<string>) => void;
+  closeTab: (path: string) => void;
+  onNavBack: () => void;
+  onNavForward: () => void;
+  openFile: (path: string) => void | Promise<void>;
+  recent: string[];
+  openDailyNote: () => void;
+  mode: EditorMode;
+  setMode: (m: EditorMode) => void;
+  editorRef: React.RefObject<EditorHandle | null>;
+  toolbarMenu: boolean;
+  setToolbarMenu: (updater: (v: boolean) => boolean) => void;
+  setCenter: (v: CenterViewKind) => void;
+  openInRightPane: (tab: Tab) => void;
+  exportNote: (fmt: "html" | "pdf", activeTab: Tab) => Promise<void>;
+  saveTab: (path?: string) => Promise<void>;
+  settings: Settings;
+  updateContent: (path: string, content: string) => void;
+  notify: (msg: string) => void;
+  knownNotes: Set<string>;
+  resolveNote: (name: string) => Promise<string | null>;
+  openWiki: (name: string) => Promise<void>;
+  openPanel: (id: import("../../lib/panels").PanelId) => void;
+  setSearch: (s: string) => void;
+  toggleTask: (path: string, index: number) => Promise<void>;
+  backlinks: Backlink[];
+  unlinked: SearchHit[];
+  rightTab: Tab | null;
+  setRightTab: (t: Tab | null) => void;
+  saveRight: () => Promise<void>;
+  updateRight: (content: string) => void;
+  // Terminal
+  showTerminal: boolean;
+  termH: number;
+  setTermH: (n: number) => void;
+}
+
+// Generic horizontal/vertical drag-resize helper.
+function startDrag(
+  e: React.MouseEvent,
+  axis: "x" | "y",
+  set: (v: number) => void,
+  invert = false
+) {
+  e.preventDefault();
+  const move = (ev: MouseEvent) => {
+    const v = axis === "x" ? ev.clientX : ev.clientY;
+    set(invert ? window.innerHeight - v : v);
+  };
+  const up = () => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", up);
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", up);
+}
+
+export default function MainShell(props: MainShellProps) {
+  const {
+    layout, applyLayout, panelHostProps,
+    sidebarW, setSidebarW, rightSidebarW, setRightSidebarW,
+    dark, toggleTheme, setShowTerminal, setShowTrash, setShowSettings, setShowHelp,
+    onHome, vaults, onSwitchVault, onOpenPalette,
+    center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
+    onFitReady, onFit, canvasPath, canvasData, saveCanvas,
+    mdFiles, vault,
+    tabs, activePath, activeTab, pinned, canGoBack, canGoForward,
+    setActivePath, setPinned, closeTab, onNavBack, onNavForward, openFile,
+    recent, openDailyNote,
+    mode, setMode, editorRef, toolbarMenu, setToolbarMenu, setCenter,
+    openInRightPane, exportNote, saveTab, settings, updateContent, notify,
+    knownNotes, resolveNote, openWiki, openPanel, setSearch, toggleTask,
+    backlinks, unlinked, rightTab, setRightTab, saveRight, updateRight,
+    showTerminal, termH, setTermH,
+  } = props;
+  const [terminalAt, setTerminalAt] = useState<TerminalRequest | null>(null);
+  const openTerminalAt = (dir: string) => {
+    setTerminalAt((prev) => ({ dir, seq: (prev?.seq ?? 0) + 1 }));
+    setShowTerminal(() => true);
+  };
+
+  return (
+    <div className="app">
+      <div className="ribbon-row">
+        <ActivityBar
+          side="left"
+          layout={layout}
+          onToggle={(id) => applyLayout(togglePanel(layout, id))}
+          onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
+          extras={
+            <>
+              <div className="spacer" />
+              <button title="Cambia tema" onClick={toggleTheme}>
+                <Icon name={dark ? "sun" : "moon"} />
+              </button>
+              <button onClick={() => setShowTerminal((v) => !v)} title="Terminale">
+                <Icon name="terminal" />
+              </button>
+              <button onClick={() => setShowTrash(true)} title="Cestino">
+                <Icon name="trash" />
+              </button>
+              <button onClick={() => setShowSettings(true)} title="Impostazioni">
+                <Icon name="settings" />
+              </button>
+              <button onClick={() => setShowHelp(true)} title="Aiuto">
+                <Icon name="command" />
+              </button>
+              {/* Home in fondo assoluto: secondo spacer + bottone volpe. */}
+              <div className="spacer" />
+              <button
+                className="home-btn"
+                onClick={onHome}
+                title="Torna al menu principale"
+              >
+                <Icon name="fox" />
+              </button>
+            </>
+          }
+        />
+        {layout.activeLeft && (
+          <>
+            <div className="sidepanel" style={{ width: sidebarW }}>
+              <PanelHost id={layout.activeLeft} {...panelHostProps} />
+            </div>
+            <div
+              className="resizer-v"
+              onMouseDown={(e) =>
+                startDrag(e, "x", (v) => setSidebarW(Math.max(160, Math.min(500, v - 46))))
+              }
+            />
+          </>
+        )}
+
+        {/* Main area */}
+        <div className="main">
+          <Lazy>
+            <CenterView
+              center={center}
+              graph={graph}
+              graphMode={graphMode}
+              graphScope={graphScope}
+              setGraphMode={setGraphMode}
+              buildGraph={buildGraph}
+              buildLocalGraph={buildLocalGraph}
+              onFitReady={onFitReady}
+              onFit={onFit}
+              canvasPath={canvasPath}
+              canvasData={canvasData}
+              saveCanvas={saveCanvas}
+              mdFiles={mdFiles}
+              vault={vault}
+              activeTab={activeTab}
+              openFile={openFile}
+              recent={recent}
+              openDailyNote={openDailyNote}
+              openTerminal={() => setShowTerminal(() => true)}
+              repoFolders={settings.repoFolders}
+              lifeProps={settings.lifeProps}
+              lifeDays={settings.lifeDays}
+              openTerminalAt={openTerminalAt}
+              setCenter={setCenter}
+              updateContent={updateContent}
+              writeFile={async (p, c) => {
+                const m = await import("../../lib/api");
+                await m.writeFile(vault, p, c);
+              }}
+              notify={notify}
+              dark={dark}
+            />
+            {(center === "editor" || (center === "kanban" && !activeTab)) && (
+              <>
+                <TabBar
+                  tabs={tabs}
+                  activePath={activePath}
+                  pinned={pinned}
+                  canGoBack={canGoBack}
+                  canGoForward={canGoForward}
+                  setActivePath={setActivePath}
+                  setPinned={setPinned}
+                  closeTab={closeTab}
+                  onNavBack={onNavBack}
+                  onNavForward={onNavForward}
+                />
+
+                {activeTab ? (
+                  <EditorArea
+                    activeTab={activeTab}
+                    mode={mode}
+                    setMode={setMode}
+                    editorRef={editorRef}
+                    toolbarMenu={toolbarMenu}
+                    setToolbarMenu={setToolbarMenu}
+                    setCenter={setCenter}
+                    openInRightPane={openInRightPane}
+                    exportNote={exportNote}
+                    saveTab={saveTab}
+                    vault={vault}
+                    dark={dark}
+                    settings={settings}
+                    mdFiles={mdFiles}
+                    updateContent={updateContent}
+                    notify={notify}
+                    knownNotes={knownNotes}
+                    resolveNote={resolveNote}
+                    openWiki={openWiki}
+                    openPanel={openPanel}
+                    setSearch={setSearch}
+                    toggleTask={toggleTask}
+                    backlinks={backlinks}
+                    unlinked={unlinked}
+                    openFile={openFile}
+                    rightTab={rightTab}
+                    setRightTab={setRightTab}
+                    saveRight={saveRight}
+                    updateRight={updateRight}
+                  />
+                ) : (
+                  <div className="empty-state">
+                    <h2>Nessuna nota aperta</h2>
+                    <p>Seleziona una nota dalla barra laterale.</p>
+                  </div>
+                )}
+              </>
+            )}
+          </Lazy>
+
+          {showTerminal && (
+            <Lazy>
+              <div
+                className="resizer-h"
+                onMouseDown={(e) =>
+                  startDrag(
+                    e,
+                    "y",
+                    (v) => setTermH(Math.max(120, Math.min(600, v + 24))),
+                    true
+                  )
+                }
+              />
+              <div style={{ height: termH, flexShrink: 0 }}>
+                <TerminalPanel cwd={vault} openAt={terminalAt} onHide={() => setShowTerminal(() => false)} />
+              </div>
+            </Lazy>
+          )}
+        </div>
+        {layout.activeRight && (
+          <>
+            <div
+              className="resizer-v"
+              onMouseDown={(e) =>
+                startDrag(e, "x", (v) =>
+                  setRightSidebarW(
+                    Math.max(180, Math.min(560, window.innerWidth - v - 46))
+                  )
+                )
+              }
+            />
+            <div className="sidepanel sidepanel-right" style={{ width: rightSidebarW }}>
+              <PanelHost id={layout.activeRight} {...panelHostProps} />
+            </div>
+          </>
+        )}
+
+        <ActivityBar
+          side="right"
+          layout={layout}
+          onToggle={(id) => applyLayout(togglePanel(layout, id))}
+          onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
+        />
+      </div>
+      <div className="statusbar">
+        <VaultSwitcher current={vault} vaults={vaults} onSwitch={onSwitchVault} onManage={onHome} />
+        <span>{mdFiles.length} note</span>
+        {activeTab && (
+          <span>
+            {activeTab.content.length} caratteri ·{" "}
+            {activeTab.content.split(/\s+/).filter(Boolean).length} parole
+          </span>
+        )}
+        <span className="spacer" style={{ flex: 1 }} />
+        <span className="clickable statusitem" onClick={onOpenPalette}>
+          <Icon name="command" size={12} /> Apri nota
+        </span>
+        <span
+          className="clickable statusitem"
+          onClick={() => setShowTerminal((v) => !v)}
+        >
+          <Icon name="terminal" size={12} /> Terminale
+        </span>
+      </div>
+    </div>
+  );
+}

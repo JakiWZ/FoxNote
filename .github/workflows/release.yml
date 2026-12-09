@@ -1,0 +1,108 @@
+name: Release
+
+# Builds signed-less installers for macOS, Linux and Windows and attaches them
+# to a GitHub Release whenever a version tag (v*) is pushed.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # One dmg for every Mac: users need not pick their architecture.
+          - platform: macos-latest
+            target: universal-apple-darwin
+            args: "--target universal-apple-darwin"
+          - platform: ubuntu-22.04
+            args: ""
+          - platform: windows-latest
+            args: ""
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          targets: ${{ contains(matrix.platform, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Build and release
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the updater bundles; without it no .sig and no latest.json.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Toglie i percorsi assoluti della macchina di compilazione dal
+          # binario pubblicato: senza, ci finiscono dentro il nome utente del
+          # runner e l'albero del suo filesystem. `trim-paths` di Cargo farebbe
+          # lo stesso ma non è ancora stabilizzato.
+          RUSTFLAGS: >-
+            --remap-path-prefix=${{ github.workspace }}=.
+            --remap-path-prefix=${{ env.HOME }}/.cargo=cargo
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "FoxNote ${{ github.ref_name }}"
+          releaseBody: "Vedi il changelog. Installer generati automaticamente."
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
+
+      # La firma dell'updater copre l'aggiornamento automatico, non chi scarica
+      # il pacchetto a mano dalla pagina della release: per quello serve un
+      # checksum pubblicato accanto agli artefatti.
+      # With --target the bundles land in target/<triple>/release/bundle. The
+      # Windows runner's bash has sha256sum but no shasum; older macOS only shasum.
+      - name: Checksum degli artefatti
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Through env, not inline: a tag name can hold shell syntax.
+          TAG: ${{ github.ref_name }}
+        run: |
+          sum=sha256sum
+          command -v sha256sum >/dev/null || sum="shasum -a 256"
+          sums="$RUNNER_TEMP/SHA256SUMS-${{ matrix.target || matrix.platform }}.txt"
+          (cd "src-tauri/target/${{ matrix.target }}/release/bundle" \
+            && find . -type f \( -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \
+              -o -name '*.AppImage' -o -name '*.msi' -o -name '*.exe' \) -print0 \
+            | xargs -0 -r $sum > "$sums")
+          cat "$sums"
+          gh release upload "$TAG" "$sums" --clobber
+
+      - name: Upload Linux bundles as build artifact
+        if: matrix.platform == 'ubuntu-22.04'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: foxnote-linux-bundles
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+            src-tauri/target/release/bundle/appimage/*.AppImage

@@ -1,0 +1,24 @@
+{
+  "v": 2,
+  "kdf": "argon2id",
+  "m": 19456,
+  "t": 2,
+  "p": 1,
+  "active": "0dbbf94f58f4d0835b6de783c9090534",
+  "keys": [
+    {
+      "id": "2685dfbbb32fb75454019eb00516faee",
+      "created": "1785088886",
+      "salt": "oUG6/UJEhA01WNyD9HSq9A==",
+      "nonce": "plT8MfVHLmEE3DFlGFV2QHI5gEvc/85B",
+      "wrapped": "YUoJIHs3y+GjT/PkMT/awvI8GD8UwVovrS0H8babcSq0bj1YPtndonjKQ3LFsAGs"
+    },
+    {
+      "id": "0dbbf94f58f4d0835b6de783c9090534",
+      "created": "1785088887",
+      "salt": "2YyHPmxkaL4itEp7t38ZAw==",
+      "nonce": "Yg1b7Am7FZ4qM7oUEnLtJ+vuQ3tlxD2b",
+      "wrapped": "Xcz5aofGCAxokC4FTbj9i6MCmf6I8XKXQEWxPdLgD1lIe+SpjhlhZ5N5W8DtLo49"
+    }
+  ]
+}
