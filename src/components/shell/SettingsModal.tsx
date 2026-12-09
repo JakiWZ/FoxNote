@@ -187,7 +187,6 @@ export default function SettingsModal({
             ) : cat === "crittografia" ? (
               <>
                 <CryptoSettings vault={vault} onChanged={onCryptoChanged} />
-                <div className="settings-group-label">Blocco automatico</div>
                 {renderSlice(
                   allSettings.filter((s) => s.cat === "crittografia")
                 )}
