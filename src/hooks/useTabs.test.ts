@@ -401,7 +401,7 @@ describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
     return hook;
   }
 
-  it.fails("saves a note edited just before switching to another tab", async () => {
+  it("saves a note edited just before switching to another tab", async () => {
     const { result } = await twoNotes();
     vi.useFakeTimers();
     try {
@@ -415,10 +415,26 @@ describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
     }
   });
 
-  it.fails("saves a note edited just before its tab is closed", async () => {
+  it("saves a note edited just before its tab is closed", async () => {
     const { result } = await twoNotes();
     act(() => result.current.updateContent(NOTE, "uno due"));
     await act(async () => result.current.closeTab(NOTE));
     expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due");
+  });
+
+  it("keeps the tab open when that save fails", async () => {
+    const { result } = await twoNotes();
+    act(() => result.current.updateContent(NOTE, "uno due"));
+    vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
+    await act(async () => result.current.closeTab(NOTE));
+    expect(result.current.tabs.map((t) => t.path)).toContain(NOTE);
+    expect(localStorage.getItem(draftKey(NOTE))).toBe("uno due");
+  });
+
+  it("closes a saved tab without writing", async () => {
+    const { result } = await twoNotes();
+    await act(async () => result.current.closeTab(NOTE));
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(result.current.tabs.map((t) => t.path)).toEqual([OTHER]);
   });
 });

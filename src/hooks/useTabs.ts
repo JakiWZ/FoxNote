@@ -223,14 +223,25 @@ export function useTabs(
     historyRef.current = historyRef.current.map((p) => moved(p) ?? p);
   }, []);
 
-  const closeTab = useCallback((path: string) => {
+  const closeTab = useCallback(async (path: string) => {
+    // Typing not yet autosaved goes to disk first; if that fails the tab stays
+    // open, with its draft. A recovered note is never saved on its own.
+    const tab = tabsRef.current.find((t) => t.path === path);
+    if (tab?.dirty && !tab.recovered) {
+      try {
+        await apiWriteFile(vaultRef.current ?? "", path, tab.content);
+      } catch (e) {
+        opts.notify(`Errore nel salvataggio: ${String(e)}`);
+        return;
+      }
+    }
     // Bug fix: setActivePath was previously queued from inside the setTabs
     // updater — an impure updater that React may run twice in concurrent mode,
-    // picking the wrong active path. Compute the next active path from the
-    // closure `tabs` and call the two setStates separately. Also drop any
-    // crash-recovery draft left for this path so reopening the note doesn't
-    // prompt "restore unsaved draft?" for a tab the user closed deliberately.
-    const remaining = tabs.filter((t) => t.path !== path);
+    // picking the wrong active path. Also drop any crash-recovery draft left
+    // for this path so reopening the note doesn't prompt "restore unsaved
+    // draft?" for a tab the user closed deliberately.
+    const remaining = tabsRef.current.filter((t) => t.path !== path);
+    tabsRef.current = remaining;
     setTabs(remaining);
     setActivePath((cur) =>
       cur === path ? (remaining.length ? remaining[remaining.length - 1].path : null) : cur
@@ -240,7 +251,7 @@ export function useTabs(
     } catch {
       /* best-effort */
     }
-  }, [tabs]);
+  }, [opts]);
 
   const updateContent = useCallback((path: string, content: string) => {
     setTabs((ts) =>
@@ -327,14 +338,17 @@ export function useTabs(
   // a ref, or any re-render restarts the wait and the note is not saved.
   const saveTabRef = useRef(saveTab);
   saveTabRef.current = saveTab;
+  // Every edited tab, not only the active one: switching tabs within the wait
+  // used to cancel the save of the one just left.
+  const unsaved = tabs.filter((t) => t.dirty && !t.recovered).map((t) => t.path).join("\n");
   useEffect(() => {
-    if (!activeTab?.dirty || activeTab.recovered) return;
+    if (!unsaved) return;
     clearTimeout(autosaveTimer.current);
     autosaveTimer.current = window.setTimeout(() => {
-      void saveTabRef.current(activeTab.path);
+      for (const p of unsaved.split("\n")) void saveTabRef.current(p);
     }, 1800);
     return () => clearTimeout(autosaveTimer.current);
-  }, [activeTab?.content, activeTab?.dirty, activeTab?.recovered, activeTab?.path]);
+  }, [unsaved, activeTab?.content]);
 
   // Right pane (split view) — independent autosave.
   const rightAutosaveTimer = useRef<number | undefined>(undefined);
