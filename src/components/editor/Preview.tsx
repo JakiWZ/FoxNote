@@ -125,8 +125,8 @@ function sliceBlock(src: string, blockId: string): string {
       // Include the contiguous paragraph the block belongs to.
       let start = i;
       while (start > 0 && lines[start - 1].trim() !== "") start--;
-      const para = lines.slice(start, i + 1).join("\n");
-      return para.replace(new RegExp("\\s*\\^" + blockId.trim() + "\\s*$"), "");
+      const para = lines.slice(start, i + 1).join("\n").trimEnd();
+      return para.slice(0, -marker.length).trimEnd();
     }
   }
   return src;

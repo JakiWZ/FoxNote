@@ -735,3 +735,24 @@ describe("Preview — link che andrebbero a capo", () => {
     expect([...container.querySelectorAll("a.wikilink")].map((a) => a.textContent)).toEqual(["vai", "Altra"]);
   });
 });
+
+describe("Preview — block embeds", () => {
+  const embed = (content: string, note: string) =>
+    render(<Preview {...base} resolveNote={async () => note} content={content} />);
+
+  it("shows the tagged paragraph without its ^id", async () => {
+    const { container } = embed("![[Nota#^abc]]", "prima\n\nriga uno\nriga due ^abc\n\ndopo");
+    await waitFor(() => expect(container.querySelector(".transclusion")).toBeTruthy());
+    expect(container.textContent).toContain("riga due");
+    expect(container.textContent).not.toContain("^abc");
+    expect(container.textContent).not.toContain("dopo");
+  });
+
+  // The id went into a RegExp as typed: "(" made it throw and the preview never updated.
+  it("embeds a block whose id has regex characters", async () => {
+    const { container } = embed("![[Nota#^x(1]]", "testo ^x(1");
+    await waitFor(() => expect(container.querySelector(".transclusion")).toBeTruthy());
+    expect(container.textContent).toContain("testo");
+    expect(container.textContent).not.toContain("^x(1");
+  });
+});
