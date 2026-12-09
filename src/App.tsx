@@ -249,6 +249,12 @@ export default function App() {
     [openTab, rememberRecent, setNeedsUnlock, openCanvas]
   );
 
+  // Once locked, rescan: search hits, tags and mentions must drop the text
+  // they took from encrypted notes, which the locked backend no longer reads.
+  useEffect(() => {
+    if (needsUnlock && vault) void refreshTree(vault);
+  }, [needsUnlock, vault, refreshTree]);
+
   sealOnLock.current = async () => {
     const closed = await sealTabs(encrypted);
     sealedPaths.current = [...new Set([...sealedPaths.current, ...closed])];
