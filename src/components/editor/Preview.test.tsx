@@ -676,3 +676,17 @@ describe("Preview e toggleTaskAt vedono gli stessi task", () => {
     expect(toggleTaskAt(note, boxes.length)).toBeNull();
   });
 });
+
+describe("Preview — digitazione veloce", () => {
+  it.fails("rebuilds once the typing pauses, not on every key", async () => {
+    const resolveNote = vi.fn(async () => "testo incluso");
+    const props = { ...base, resolveNote };
+    const { container, rerender } = render(<Preview {...props} content={"![[A]]\n\nx"} />);
+    await waitFor(() => expect(resolveNote).toHaveBeenCalledTimes(1));
+    for (const tail of ["xy", "xyz", "xyzw", "xyzwv", "xyzwvu"]) {
+      rerender(<Preview {...props} content={"![[A]]\n\n" + tail} />);
+    }
+    await waitFor(() => expect(container.textContent).toContain("xyzwvu"));
+    expect(resolveNote).toHaveBeenCalledTimes(2);
+  });
+});
