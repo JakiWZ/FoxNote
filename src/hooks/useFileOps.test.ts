@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { useFileOps, type FileOpsDeps } from "./useFileOps";
 
@@ -21,6 +21,8 @@ function setup() {
     refreshTree: vi.fn(async () => {}),
     notify: vi.fn(),
     openFile: vi.fn(),
+    askInput: vi.fn(async () => "Nota"),
+    readFile: vi.fn(async () => "{{date}} {{title}}"),
   } as unknown as FileOpsDeps;
   const { result } = renderHook(() => useFileOps(deps));
   return { ops: result.current, deps, createFile };
@@ -33,5 +35,96 @@ describe("openDay", () => {
     expect(createFile).toHaveBeenCalledTimes(1);
     expect(deps.notify).not.toHaveBeenCalled();
     expect(deps.openFile).toHaveBeenCalledWith("/v/2026-12-01.md");
+  });
+});
+
+// "Today" is the user's day, not UTC's: at 00:30 in Rome UTC is still yesterday.
+describe("dates are local", () => {
+  const tz = process.env.TZ;
+  beforeEach(() => {
+    process.env.TZ = "Europe/Rome";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-08T23:30:00Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    process.env.TZ = tz;
+  });
+
+  it("today's daily note is the local day", async () => {
+    const { ops, deps } = setup();
+    await ops.openDailyNote();
+    expect(deps.openFile).toHaveBeenCalledWith("/v/2026-12-09.md");
+  });
+
+  it("{{date}} in a template is the local day", async () => {
+    const { ops, deps } = setup();
+    await ops.newFromTemplate("/v/T.md");
+    expect(deps.writeFile).toHaveBeenCalledWith("/v/Nota.md", "2026-12-09 Nota");
+  });
+});
+
+describe("newFromTemplate", () => {
+  // A name typed with its extension, or pasted with a trailing space.
+  it("does not double the extension nor keep stray spaces", async () => {
+    const { ops, deps } = setup();
+    vi.mocked(deps.askInput).mockResolvedValueOnce(" Riunione.md ");
+    await ops.newFromTemplate("/v/T.md");
+    expect(deps.openFile).toHaveBeenCalledWith("/v/Riunione.md");
+    expect(deps.writeFile).toHaveBeenCalledWith("/v/Riunione.md", expect.stringContaining(" Riunione"));
+  });
+});
+
+describe("createNoteRoot", () => {
+  it("keeps a dot in the name", async () => {
+    const { ops, deps } = setup();
+    vi.mocked(deps.askInput).mockResolvedValueOnce("Dr. Rossi");
+    await ops.createNoteRoot();
+    expect(deps.openFile).toHaveBeenCalledWith("/v/Dr. Rossi.md");
+  });
+});
+
+describe("toggleTask", () => {
+  // `index` is the n-th checkbox Preview shows: marked's GFM task list items.
+  async function toggle(content: string, index: number) {
+    let tabs = [{ path: "/v/n.md", content, dirty: true }];
+    const deps = {
+      vault: "/v",
+      settings: { dailyFolder: "", templateFolder: "" },
+      writeFile: vi.fn(async () => {}),
+      notify: vi.fn(),
+      setTabs: (f: (t: typeof tabs) => typeof tabs) => (tabs = f(tabs)),
+    } as unknown as FileOpsDeps;
+    const { result } = renderHook(() => useFileOps(deps));
+    await result.current.toggleTask("/v/n.md", index);
+    return { content: tabs[0].content, deps };
+  }
+
+  it("flips the n-th task and saves the note", async () => {
+    const { content, deps } = await toggle("- [ ] uno\n- [x] due\n", 1);
+    expect(content).toBe("- [ ] uno\n- [ ] due\n");
+    expect(deps.writeFile).toHaveBeenCalledWith("/v/n.md", "- [ ] uno\n- [ ] due\n");
+  });
+
+  it("skips `- [ ]` inside a code block, which Preview shows as code", async () => {
+    const note = "```md\n- [ ] in codice\n```\n\n- [ ] vero\n";
+    expect((await toggle(note, 0)).content).toBe("```md\n- [ ] in codice\n```\n\n- [x] vero\n");
+  });
+
+  it("counts tasks written with *, + and numbers, and inside quotes", async () => {
+    const note = "* [ ] stella\n+ [ ] più\n1. [ ] uno\n> - [ ] citato\n- [ ] trattino\n";
+    expect((await toggle(note, 4)).content).toBe(note.replace("- [ ] trattino", "- [x] trattino"));
+    expect((await toggle(note, 3)).content).toBe(note.replace("> - [ ] citato", "> - [x] citato"));
+  });
+
+  it("skips the front matter, which Preview shows as a table", async () => {
+    const note = "---\nlist:\n- [ ] yaml\n---\n- [ ] vero\n";
+    expect((await toggle(note, 0)).content).toBe("---\nlist:\n- [ ] yaml\n---\n- [x] vero\n");
+  });
+
+  it("an index past the last task changes nothing", async () => {
+    const { content, deps } = await toggle("- [ ] uno\n", 3);
+    expect(content).toBe("- [ ] uno\n");
+    expect(deps.writeFile).not.toHaveBeenCalled();
   });
 });

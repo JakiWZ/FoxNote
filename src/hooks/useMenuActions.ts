@@ -34,6 +34,9 @@ export interface MenuOpsDeps {
   askInput: (title: string, initial?: string) => Promise<string | null>;
   askConfirm: (title: string) => Promise<boolean>;
   closeTab: (path: string) => void;
+  saveTab: (path: string) => Promise<void>;
+  /** Move or close the open tabs of a renamed or deleted note or folder (see useTabs). */
+  followPath: (from: string, to: string | null) => void;
   openFile: (path: string) => void | Promise<void>;
   createFile: (path: string) => Promise<void>;
   createFolder: (path: string) => Promise<void>;
@@ -44,12 +47,12 @@ export interface MenuOpsDeps {
 export function useMenuActions(deps: MenuOpsDeps) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const {
-    vault, refreshTree, notify, askInput, askConfirm, closeTab, openFile,
+    vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, followPath, openFile,
     createFile, createFolder, toggleStar, renamePath,
   } = deps;
 
   const ensureExt = (name: string) =>
-    `${name.trim().replace(/\.[^./\\]+$/, "")}.md`;
+    `${name.trim().replace(/\.md$/i, "")}.md`;
 
   const runMenuAction = useCallback(async (action: string) => {
     // Bug fix: link rewrite failures during a rename used to be discarded
@@ -97,9 +100,11 @@ export function useMenuActions(deps: MenuOpsDeps) {
         if (node.is_dir) {
           const name = await askInput("Rinomina cartella:", cur);
           if (name && name !== cur) {
-            const result = await renamePath(vault, node.path, `${dir}/${name.trim()}`);
+            // `dir` is the folder itself here: the new name goes in its parent.
+            const parent = node.path.slice(0, node.path.lastIndexOf("/"));
+            const result = await renamePath(vault, node.path, `${parent}/${name.trim()}`);
             warnIfLinksUnresolved(result);
-            closeTab(node.path);
+            followPath(node.path, result.path);
             await refreshTree(vault);
           }
         } else if (cur.endsWith(".md")) {
@@ -110,7 +115,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
           );
           if (name && name !== curStem) {
             const result = await renameNote(vault, node.path, name.trim());
-            closeTab(node.path);
+            followPath(node.path, result.path);
             await refreshTree(vault);
             openFile(result.path);
             warnIfLinksUnresolved(result);
@@ -122,6 +127,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
           );
           if (name && name !== cur) {
             const result = await renameFile(vault, node.path, name.trim());
+            followPath(node.path, result.path);
             await refreshTree(vault);
             warnIfLinksUnresolved(result);
           }
@@ -152,34 +158,29 @@ export function useMenuActions(deps: MenuOpsDeps) {
         await refreshTree(vault);
       } else if (action === "crypt") {
         const already = await cryptoNoteEncrypted(node.path);
-        if (already) {
-          if (
-            await askConfirm(
-              `Togliere la cifratura da "${node.name}"? Il contenuto tornerà leggibile sul disco.`
-            )
-          ) {
-            await cryptoDecryptNote(vault, node.path);
-          }
-        } else if (
-          await askConfirm(
-            `Cifrare "${node.name}"? Senza la password del vault non sarà più recuperabile, nemmeno da te.`
-          )
-        ) {
-          await cryptoEncryptNote(vault, node.path);
+        const ok = await askConfirm(
+          already
+            ? `Togliere la cifratura da "${node.name}"? Il contenuto tornerà leggibile sul disco.`
+            : `Cifrare "${node.name}"? Senza la password del vault non sarà più recuperabile, nemmeno da te.`
+        );
+        if (ok) {
+          // The backend converts the text on disk: unsaved edits must get there first.
+          await saveTab(node.path);
+          await (already ? cryptoDecryptNote : cryptoEncryptNote)(vault, node.path);
+          closeTab(node.path);
+          await refreshTree(vault);
         }
-        closeTab(node.path);
-        await refreshTree(vault);
       } else if (action === "delete") {
         if (await askConfirm(`Spostare "${node.name}" nel cestino (.trash)?`)) {
           await deletePath(vault, node.path);
-          closeTab(node.path);
+          followPath(node.path, null);
           await refreshTree(vault);
         }
       }
     } catch (e) {
       notify(String(e));
     }
-  }, [menu, vault, refreshTree, notify, askInput, askConfirm, closeTab, openFile, createFile, createFolder, toggleStar, renamePath]);
+  }, [menu, vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, followPath, openFile, createFile, createFolder, toggleStar, renamePath]);
 
   return { menu, setMenu, runMenuAction };
 }

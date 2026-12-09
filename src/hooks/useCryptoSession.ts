@@ -7,16 +7,21 @@
 // duplicates `useVaultTree`, and the two could briefly disagree right after a
 // note was encrypted (bug fix / dead-code removal). App.tsx reads the
 // authoritative `encrypted` Set from useVaultTree and passes it down.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cryptoLock, cryptoStatus } from "../lib/api";
 
 export function useCryptoSession(
   vault: string | null,
   autoLockMinutes: number,
   autoLockOnBlur: boolean,
-  notify: (msg: string) => void
+  notify: (msg: string) => void,
+  /** Runs while the key is still there: save and close the decrypted notes. */
+  beforeLock: () => Promise<void> = async () => {}
 ) {
   const [needsUnlock, setNeedsUnlock] = useState(false);
+  // Read when a timer fires; App passes a fresh function on every render.
+  const beforeLockRef = useRef(beforeLock);
+  beforeLockRef.current = beforeLock;
 
   // Auto-lock: after N minutes without activity the master key is dropped.
   // Without this, encryption protects a powered-off disk but not a laptop
@@ -38,6 +43,7 @@ export function useCryptoSession(
         // unlock screen would pop up on vaults without encryption.
         const stato = await cryptoStatus(vault).catch(() => null);
         if (!stato?.has_keyfile || !stato.unlocked) return;
+        await beforeLockRef.current().catch(() => {});
         await cryptoLock().catch(() => {});
         setNeedsUnlock(true);
         notify("Vault bloccato per inattività.");
@@ -66,6 +72,7 @@ export function useCryptoSession(
       timer = window.setTimeout(async () => {
         const stato = await cryptoStatus(vault).catch(() => null);
         if (!stato?.has_keyfile || !stato.unlocked) return;
+        await beforeLockRef.current().catch(() => {});
         await cryptoLock().catch(() => {});
         setNeedsUnlock(true);
         notify("Vault bloccato: la finestra non è più in primo piano.");

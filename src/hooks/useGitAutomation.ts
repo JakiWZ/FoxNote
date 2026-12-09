@@ -1,7 +1,7 @@
 // Git automation: optional auto-commit (periodic or on idle), pull at
 // startup. Every action here is opt-in because they all write history and,
 // with push enabled, send notes to a remote.
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import {
   gitCommit,
   gitIsRepo,
@@ -26,8 +26,14 @@ export function useGitAutomation(
   /** Bumped after an automated commit so panels can refresh. */
   onGitChanged: () => void
 ) {
+  // Callers pass fresh callbacks on every render: read them from a ref, or the
+  // timers below restart on each keystroke and the periodic commit never fires.
+  const callbacks = useRef({ notify, onGitChanged });
+  callbacks.current = { notify, onGitChanged };
+
   const autoCommit = useCallback(async () => {
     if (!vault) return;
+    const { notify, onGitChanged } = callbacks.current;
     try {
       if (!(await gitIsRepo(vault))) return;
       const changed = await gitStatus(vault);
@@ -48,7 +54,7 @@ export function useGitAutomation(
     } catch (e) {
       notify(`Git: ${String(e)}`);
     }
-  }, [vault, settings.gitCommitMessage, settings.gitPushAfterCommit, notify, onGitChanged]);
+  }, [vault, settings.gitCommitMessage, settings.gitPushAfterCommit]);
 
   // Periodic commit.
   useEffect(() => {
@@ -58,26 +64,9 @@ export function useGitAutomation(
     return () => window.clearInterval(id);
   }, [vault, settings.gitAutoCommitMinutes, autoCommit]);
 
-  // Cheap non-cryptographic hash (djb2) so the idle-timer fingerprint below
-  // changes on every keystroke, not just ones that change the text length —
-  // a length-only fingerprint misses in-place edits (character substitution,
-  // find/replace of equal-length text), letting the timer fire mid-edit.
-  const hashContent = (s: string) => {
-    let h = 5381;
-    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
-    return h;
-  };
-
-  // Commit once the document has been left alone for a while.
-  // Bug fix: previously the timer depended only on the *count* of dirty tabs,
-  // so once a note was dirty, further edits to it did not change the count and
-  // the timer was not rearmed — firing mid-edit. We now key the effect on a
-  // fingerprint of the dirty content (paths + a content hash), which changes
-  // on every keystroke and reliably resets the idle window.
-  const dirtyFingerprint = tabs
-    .filter((t) => t.dirty)
-    .map((t) => `${t.path}:${hashContent(t.content)}`)
-    .join("|");
+  // Commit once the notes have been left alone for a while. Every edit
+  // replaces the `tabs` array, so it restarts the wait; hashing every dirty
+  // note on each render (as before) cost a full pass over the text per key.
   useEffect(() => {
     if (!vault || !settings.gitCommitOnIdle) return;
     const id = window.setTimeout(
@@ -85,7 +74,7 @@ export function useGitAutomation(
       settings.gitIdleSeconds * 1000
     );
     return () => window.clearTimeout(id);
-  }, [vault, settings.gitCommitOnIdle, settings.gitIdleSeconds, dirtyFingerprint, autoCommit]);
+  }, [vault, settings.gitCommitOnIdle, settings.gitIdleSeconds, tabs, autoCommit]);
 
   // Pull once when a vault is opened.
   useEffect(() => {

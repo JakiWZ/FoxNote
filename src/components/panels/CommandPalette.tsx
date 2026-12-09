@@ -137,6 +137,9 @@ export default function CommandPalette({
       >
         <input
           ref={inputRef}
+          spellCheck={false}
+          autoCorrect="off"
+          autoCapitalize="off"
           value={query}
           placeholder="Apri nota…  ( > per i comandi )"
           onChange={(e) => setQuery(e.target.value)}

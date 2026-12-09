@@ -191,6 +191,95 @@ fn trashing_two_items_with_the_same_name_nests_the_second_and_restores_both() {
     );
 }
 
+#[test]
+fn restoring_one_item_keeps_a_shared_collision_folder_listed() {
+    let root = tempdir("trash_shared_dup");
+    let r = root.to_string_lossy().to_string();
+    let trash_twice = |name: &str| {
+        for text in ["uno", "due"] {
+            let f = root.join(name);
+            fs::write(&f, text).unwrap();
+            delete_path(r.clone(), f.to_string_lossy().to_string()).unwrap();
+        }
+    };
+    // Both second copies land in the same _dup1/.
+    trash_twice("a.md");
+    trash_twice("b.md");
+    restore_trash(r.clone(), "_dup1/a.md".to_string()).unwrap();
+
+    let names: Vec<String> = list_trash(r.clone())
+        .unwrap()
+        .into_iter()
+        .map(|i| i.name)
+        .collect();
+    assert!(
+        names.contains(&"_dup1/b.md".to_string()),
+        "b.md still listed on its own: {names:?}"
+    );
+
+    // Once its last item leaves, the collision folder goes too.
+    delete_trash_item(r.clone(), "_dup1/b.md".to_string()).unwrap();
+    assert!(!root.join(".trash/_dup1").exists());
+}
+
+#[test]
+fn a_vault_inside_a_hidden_folder_still_has_its_notes() {
+    let base = tempdir("hidden_parent");
+    let root = base.join(".nascosta").join("Vault");
+    fs::create_dir_all(root.join(".git")).unwrap();
+    fs::write(root.join("a.md"), "ciao").unwrap();
+    fs::write(root.join(".git").join("x.md"), "no").unwrap();
+    let found = notes_under(&root);
+    assert_eq!(
+        found,
+        vec![root.join("a.md")],
+        "a vault inside a hidden folder has notes"
+    );
+}
+
+#[test]
+fn every_vault_walk_sees_the_notes_of_a_vault_inside_a_hidden_folder() {
+    let base = tempdir("hidden_parent_walks");
+    let root = base.join(".nascosta").join("Vault");
+    fs::create_dir_all(root.join(".trash")).unwrap();
+    fs::write(root.join("a.md"), "ciao").unwrap();
+    fs::write(root.join("t.base"), "").unwrap();
+    fs::write(root.join(".trash").join("x.md"), "no").unwrap();
+    let r = root.to_string_lossy().to_string();
+    let a = root.join("a.md");
+    assert_eq!(
+        notes_under(&r),
+        vec![a.clone()],
+        "hidden parent: notes_under"
+    );
+    let listed: Vec<String> = list_markdown_files(r.clone())
+        .unwrap()
+        .into_iter()
+        .map(|f| f.1)
+        .collect();
+    assert_eq!(
+        listed,
+        vec![a.to_string_lossy().to_string()],
+        "hidden parent: quick open"
+    );
+    assert_eq!(list_bases(r).unwrap().len(), 1, "hidden parent: bases");
+}
+
+#[test]
+fn a_note_saved_with_a_bom_keeps_one_frontmatter() {
+    let text = "\u{feff}---\nstato: bozza\n---\ncorpo\n";
+    assert_eq!(
+        frontmatter::parse(text).get("stato"),
+        Some(&serde_json::json!("bozza")),
+        "BOM: parse"
+    );
+    let out = frontmatter::set(text, "stato", &serde_json::json!("fatto")).unwrap();
+    assert_eq!(out, "\u{feff}---\nstato: fatto\n---\ncorpo\n", "BOM: set");
+    // No frontmatter yet: the new one goes after the BOM, not before it.
+    let fresh = frontmatter::set("\u{feff}corpo", "a", &serde_json::json!(1)).unwrap();
+    assert_eq!(fresh, "\u{feff}---\na: 1\n---\ncorpo");
+}
+
 // ---- Data integrity: the user's notes must survive every operation ----
 
 /// Content that would break naive handling: accents, emoji, CRLF, trailing
@@ -2696,4 +2785,96 @@ fn frontmatter_alias_bomb_is_refused_but_small_aliases_work() {
 
     let ok = crate::vault::frontmatter::parse("---\ntags: &t [lavoro, casa]\naltri: *t\n---\n");
     assert_eq!(ok["altri"], serde_json::json!(["lavoro", "casa"]));
+}
+
+// Editor and Preview never read a link across lines: backlinks and the graph
+// must not count one either.
+#[test]
+fn links_never_span_lines() {
+    let root = tempdir("links_lines");
+    fs::write(root.join("Fox.md"), "fox").unwrap();
+    fs::write(root.join("B.md"), "b").unwrap();
+    fs::write(root.join("open.md"), "an open [[\nFox]] and [[b|al\nias]]").unwrap();
+    let keys = crate::crypto::KeySet::new();
+    let r = root.to_str().unwrap();
+    assert!(
+        backlinks_keyed(r, "Fox", "", &keys).unwrap().is_empty()
+            && graph_links_keyed(r, &keys).is_empty(),
+        "links across lines"
+    );
+}
+
+/// The names in `dir`, as the disk spells them.
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+        .collect();
+    v.sort();
+    v
+}
+
+// macOS and Windows disks ignore case: "Alfa.md" already "exists" when the
+// note is "alfa.md", and the rename used to be refused.
+#[test]
+fn a_note_can_be_renamed_by_changing_only_its_case() {
+    let dir = tempdir("rename_case_note");
+    let file = dir.join("alfa.md");
+    fs::write(&file, "testo").unwrap();
+    rename_note_keyed(
+        &dir.to_string_lossy(),
+        &file.to_string_lossy(),
+        "Alfa",
+        &no_keys(),
+    )
+    .unwrap();
+    assert_eq!(names_in(&dir), ["Alfa.md"]);
+    assert_eq!(fs::read_to_string(dir.join("Alfa.md")).unwrap(), "testo");
+}
+
+#[test]
+fn a_file_can_be_renamed_by_changing_only_its_case() {
+    let dir = tempdir("rename_case_file");
+    let file = dir.join("foto.png");
+    fs::write(&file, "png").unwrap();
+    rename_file_keyed(
+        &dir.to_string_lossy(),
+        &file.to_string_lossy(),
+        "Foto.png",
+        &no_keys(),
+    )
+    .unwrap();
+    assert_eq!(names_in(&dir), ["Foto.png"]);
+}
+
+#[test]
+fn a_folder_can_be_renamed_by_changing_only_its_case() {
+    let dir = tempdir("rename_case_dir");
+    fs::create_dir_all(dir.join("lavoro")).unwrap();
+    fs::write(dir.join("lavoro/n.md"), "x").unwrap();
+    rename_path_keyed(
+        &dir.to_string_lossy(),
+        &dir.join("lavoro").to_string_lossy(),
+        &dir.join("Lavoro").to_string_lossy(),
+        &no_keys(),
+    )
+    .unwrap();
+    assert_eq!(names_in(&dir), ["Lavoro"]);
+    assert_eq!(fs::read_to_string(dir.join("Lavoro/n.md")).unwrap(), "x");
+}
+
+#[test]
+fn renaming_onto_another_note_is_still_refused() {
+    let dir = tempdir("rename_onto_other");
+    fs::write(dir.join("a.md"), "A").unwrap();
+    fs::write(dir.join("b.md"), "B").unwrap();
+    let err = rename_note_keyed(
+        &dir.to_string_lossy(),
+        &dir.join("a.md").to_string_lossy(),
+        "b",
+        &no_keys(),
+    )
+    .unwrap_err();
+    assert!(err.contains("Esiste già"), "{err}");
+    assert_eq!(fs::read_to_string(dir.join("b.md")).unwrap(), "B");
 }

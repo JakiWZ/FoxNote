@@ -24,6 +24,9 @@ interface Props {
   memorySaver?: boolean;
 }
 
+// Edits closer than this to the last rebuild count as typing.
+const TYPING_GAP_MS = 300;
+
 const CALLOUT_ICON: Record<string, string> = {
   note: "✎", info: "i", tip: "★", warning: "!", danger: "‼",
   success: "✓", question: "?", quote: "❝",
@@ -157,7 +160,7 @@ function transformCallouts(src: string): string {
 }
 
 function replaceImageEmbeds(src: string, vault: string): string {
-  return src.replace(/!\[\[([^\]|#]+\.(?:png|jpe?g|gif|svg|webp|bmp))(?:\|([^\]]+))?\]\]/gi, (_m, name, alias) => {
+  return src.replace(/!\[\[([^\]|#\n]+\.(?:png|jpe?g|gif|svg|webp|bmp))(?:\|([^\]\n]+))?\]\]/gi, (_m, name, alias) => {
     const url = convertFileSrc(`${vault}/${String(name).trim()}`, "vault");
     const w = alias ? ` width="${alias}"` : "";
     return `<img class="embed-img" src="${url}"${w} alt="${name}" />`;
@@ -238,7 +241,7 @@ function replaceEmbedBlocks(src: string, vault: string, nonce: string, embeds: E
 }
 
 function replaceWikilinks(src: string): string {
-  return src.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target, alias) => {
+  return src.replace(/\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g, (_m, target, alias) => {
     const name = String(target).trim().replace(/#.*$/, "");
     const label = (alias ? String(alias) : String(target)).trim();
     return `<a class="wikilink" data-wiki="${encodeURIComponent(name)}" href="#">${label}</a>`;
@@ -388,15 +391,17 @@ export default function Preview({
   // DOM, and these come back loaded while every other embed stays a placeholder.
   const loadedEmbeds = useRef(new Set<string>());
   const hoverTimer = useRef<number | undefined>(undefined);
+  const lastBuild = useRef(-Infinity);
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    const build = async () => {
+      lastBuild.current = performance.now();
       const [props, body0] = extractFrontMatter(content);
       let src = body0;
 
       // Resolve note transclusions ![[note]] / ![[note#heading]] (1 level).
-      const embedRe = /!\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|[^\]]+)?\]\]/g;
+      const embedRe = /!\[\[([^\]|#\n]+)(?:#([^\]|\n]+))?(?:\|[^\]\n]+)?\]\]/g;
       const targets = new Map<string, string>();
       let m: RegExpExecArray | null;
       while ((m = embedRe.exec(src))) {
@@ -453,14 +458,18 @@ export default function Preview({
       // (or one appearing before the task list) offset the indices and clicks
       // toggled the wrong item. Now we only number GFM task-list checkboxes,
       // which marked marks with the `disabled` attribute; plain checkboxes are
-      // left untouched and consume no index.
+      // left untouched and consume no index. The index is the one toggleTaskAt
+      // counts in this note, so tasks of an embedded note stay disabled, unnumbered.
+      const doc = document.createElement("template");
+      doc.innerHTML = raw;
       let taskIdx = 0;
-      raw = raw.replace(/<input([^>]*?)type="checkbox"([^>]*?)>/g, (m, a, b) => {
-        const attrs = a + b;
-        if (!/\bdisabled/.test(attrs)) return m;
-        const checked = /checked/.test(attrs) ? " checked" : "";
-        return `<input type="checkbox" class="task-cb" data-task="${taskIdx++}"${checked}>`;
-      });
+      for (const cb of doc.content.querySelectorAll<HTMLInputElement>('input[type="checkbox"][disabled]')) {
+        if (cb.closest(".transclusion")) continue;
+        cb.removeAttribute("disabled");
+        cb.className = "task-cb";
+        cb.setAttribute("data-task", String(taskIdx++));
+      }
+      raw = doc.innerHTML;
 
       // Front-matter properties table.
       const keys = Object.keys(props);
@@ -489,9 +498,15 @@ export default function Preview({
         embedsRef.current = embeds;
         setHtml(clean);
       }
-    })();
+    };
+    // A rebuild parses the whole note and rereads its transclusions: while the
+    // user types, wait for a pause; a first render or a new note goes at once.
+    const typing = performance.now() - lastBuild.current < TYPING_GAP_MS;
+    const timer = typing ? window.setTimeout(build, TYPING_GAP_MS / 2) : undefined;
+    if (!typing) void build();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [content, vault, resolveNote]);
 

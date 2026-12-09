@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import Preview from "./Preview";
 import { resetCardCache } from "./embedCards";
+import { toggleTaskAt } from "../../lib/tasks";
 
 // Like the real command offline: a rejection, never undefined.
 const api = vi.hoisted(() => ({
@@ -162,7 +163,12 @@ describe("Preview — modifica della nota con embed già caricati", () => {
     await waitFor(() => expect(container.querySelector("iframe")).toBeTruthy());
     const frame = container.querySelector("iframe");
     rerender(<Preview {...base} content={"```embed\nhttps://vimeo.com/1\n```"} />);
-    await waitFor(() => expect(container.querySelector("iframe")).not.toBe(frame));
+    // Not just "the old one is gone": between the two renders there is no iframe at all.
+    await waitFor(() => {
+      const now = container.querySelector("iframe");
+      expect(now).toBeTruthy();
+      expect(now).not.toBe(frame);
+    });
     expect(container.querySelectorAll("iframe")).toHaveLength(1);
     expect(container.querySelector("iframe")?.getAttribute("src")).toContain("/1");
   });
@@ -616,5 +622,110 @@ describe("Preview — librerie pesanti caricate solo se servono", () => {
     await showFresh("```mermaid\nflowchart TD\n  A --> B\n```");
     await waitFor(() => expect(mermaidCalls.log.map(([n]) => n)).toEqual(["initialize", "run"]));
     expect(mermaidCalls.log[0][1]).toMatchObject({ securityLevel: "strict" });
+  });
+});
+
+describe("Preview — caselle dei task", () => {
+  it("a task of an embedded note is not clickable and takes no index", async () => {
+    const toggled: number[] = [];
+    const { container } = render(
+      <Preview
+        {...base}
+        resolveNote={async () => "- [ ] altrove"}
+        onToggleTask={(i) => toggled.push(i)}
+        content={"![[Altra]]\n\n- [ ] qui\n"}
+      />
+    );
+    await waitFor(() => expect(container.querySelectorAll("input[type=checkbox]")).toHaveLength(2));
+    const [embedded, own] = container.querySelectorAll<HTMLInputElement>("input[type=checkbox]");
+    fireEvent.click(embedded);
+    fireEvent.click(own);
+    expect(embedded.disabled).toBe(true);
+    expect(toggled).toEqual([0]);
+  });
+});
+
+describe("Preview e toggleTaskAt vedono gli stessi task", () => {
+  const notes = [
+    "- [ ] a\n  - [x] nested\n    1. [ ] deeper\n- [X] upper\n",
+    "* [ ] star\n+ [ ] plus\n1) [ ] paren\n10. [x] ten\n",
+    "> - [ ] quoted\n>\n> > * [x] twice\n\n> [!note] Callout\n> - [ ] in callout\n",
+    "```\n- [ ] code\n```\n~~~~\n- [ ] tilde\n~~~\n- [ ] still code\n~~~~\n- [ ] after\n",
+    "> ```\n> - [ ] quoted code\n> ```\n- [ ] real\n",
+    "---\ntags: [x]\n---\n- [ ] after front matter\n",
+    "- [ ]\n- [] no\n-[ ] no\n- [ ] yes\n- [y] no\n",
+    "- [ ] tab\tinside\n\t- [ ] tab indent\n- [ ] 🦊 emoji\n",
+    "- [ ] crlf one\r\n- [x] crlf two\r\n",
+    "Text\n- [ ] right after a paragraph\n\n| a |\n|---|\n| - [ ] cell |\n",
+    "- [ ] top\n\n    - [ ] nested after blank\n- [ ] last\n",
+    "1. [ ] one\n\n        code in item\n- [ ] two\n",
+  ];
+  // Cases the line scan got wrong: they must count the same way as Preview.
+  const hard = [
+    "Intro\n\n    - [ ] indented code\n\n- [ ] real\n",
+    "\t- [ ] tab code\n\n- [ ] real\n",
+    "<div>\n- [ ] raw html\n</div>\n\n- [ ] real\n",
+    "<!--\n- [ ] commented\n-->\n- [ ] real\n",
+  ];
+
+  const check = async (note: string) => {
+    const { container, unmount } = show(note);
+    await waitFor(() => expect(container.querySelector("input.task-cb")).not.toBeNull());
+    const boxes = [...container.querySelectorAll<HTMLInputElement>("input.task-cb")];
+    const expected = boxes.map((b) => !b.checked);
+    unmount();
+    for (const [i, checked] of expected.entries()) {
+      const next = toggleTaskAt(note, i);
+      expect(next, `task ${i}`).not.toBeNull();
+      // Rendering the toggled note flips exactly that box.
+      const after = show(next!);
+      const cbs = () => after.container.querySelectorAll<HTMLInputElement>("input.task-cb");
+      await waitFor(() => expect(cbs()).toHaveLength(boxes.length));
+      const states = [...cbs()].map((b) => b.checked);
+      expect(states[i], `task ${i}`).toBe(checked);
+      expect(states.filter((_, j) => j !== i)).toEqual(boxes.filter((_, j) => j !== i).map((b) => b.checked));
+      after.unmount();
+    }
+    expect(toggleTaskAt(note, boxes.length)).toBeNull();
+  };
+  // Two renders per task, with code highlighting: slow when the whole suite runs at once.
+  it.each(notes)("%j", { timeout: 30_000 }, check);
+  it.each(hard)("%j", { timeout: 30_000 }, check);
+});
+
+describe("Preview — digitazione veloce", () => {
+  it("rebuilds once the typing pauses, not on every key", async () => {
+    const resolveNote = vi.fn(async () => "testo incluso");
+    const props = { ...base, resolveNote };
+    const { container, rerender } = render(<Preview {...props} content={"![[A]]\n\nx"} />);
+    await waitFor(() => expect(resolveNote).toHaveBeenCalledTimes(1));
+    for (const tail of ["xy", "xyz", "xyzw", "xyzwv", "xyzwvu"]) {
+      rerender(<Preview {...props} content={"![[A]]\n\n" + tail} />);
+    }
+    await waitFor(() => expect(container.textContent).toContain("xyzwvu"));
+    expect(resolveNote).toHaveBeenCalledTimes(2);
+  });
+});
+
+// The editor never draws a link across lines; Preview must agree, or an
+// unclosed "[[" swallows everything up to the next "]]" lines below.
+describe("Preview — link che andrebbero a capo", () => {
+  it("an unclosed [[ does not turn the following lines into a link", async () => {
+    const { container } = show("Apri [[ mai chiuso\n\naltro testo ]] e [[Vera]]");
+    await waitFor(() => expect(container.textContent).toContain("altro testo"));
+    const links = [...container.querySelectorAll("a.wikilink")].map((a) => a.textContent);
+    expect(links).toEqual(["Vera"]);
+  });
+
+  it("an alias cannot continue on the next line either", async () => {
+    const { container } = show("[[Nota|inizio\nfine]] e [[Altra|ok]]");
+    await waitFor(() => expect(container.textContent).toContain("fine"));
+    expect([...container.querySelectorAll("a.wikilink")].map((a) => a.textContent)).toEqual(["ok"]);
+  });
+
+  it("links on one line still work, alias and heading included", async () => {
+    const { container } = show("[[Nota#Titolo|vai]] e [[ Altra ]]");
+    await waitFor(() => expect(container.querySelectorAll("a.wikilink")).toHaveLength(2));
+    expect([...container.querySelectorAll("a.wikilink")].map((a) => a.textContent)).toEqual(["vai", "Altra"]);
   });
 });

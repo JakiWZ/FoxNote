@@ -2,6 +2,7 @@
 // resolution, task toggling, drag-and-drop moves. Estratto da App.tsx per
 // ridurre la responsabilità del componente radice.
 import { useCallback, useRef } from "react";
+import { flushSync } from "react-dom";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
   movePath,
@@ -9,6 +10,7 @@ import {
 import type { CanvasData } from "../components/views/Canvas";
 import type { Tab } from "./useTabs";
 import { draftKey } from "./useTabs";
+import { toggleTaskAt } from "../lib/tasks";
 
 export interface FileOpsDeps {
   vault: string | null;
@@ -18,7 +20,8 @@ export interface FileOpsDeps {
   activePath: string | null;
   tabs: Tab[];
   setTabs: (updater: (ts: Tab[]) => Tab[]) => void;
-  setActivePath: (updater: (p: string | null) => string | null) => void;
+  /** Move the open tabs of a renamed/moved note or folder (see useTabs). */
+  followPath: (from: string, to: string | null) => void;
   setMode: (m: "live" | "source" | "preview" | "split") => void;
   refreshTree: (root: string) => Promise<void>;
   notify: (msg: string) => void;
@@ -31,13 +34,13 @@ export interface FileOpsDeps {
 
 export function useFileOps(deps: FileOpsDeps) {
   const {
-    vault, settings, resolveNotePath, activePath, setTabs, setActivePath,
+    vault, settings, resolveNotePath, activePath, setTabs, followPath,
     setMode, refreshTree, notify,
     askInput, readFile, writeFile, createFile, openFile,
   } = deps;
 
   const ensureExt = (name: string) =>
-    `${name.trim().replace(/\.[^./\\]+$/, "")}.md`;
+    `${name.trim().replace(/\.md$/i, "")}.md`;
 
   // A double click must not create the same daily note twice: the second call waits for the first.
   const dayInflight = useRef<Map<string, Promise<void>>>(new Map());
@@ -72,7 +75,7 @@ export function useFileOps(deps: FileOpsDeps) {
   }, [vault, settings.dailyFolder, resolveNotePath, activePath, createFile, writeFile, refreshTree, notify, openFile]);
 
   const openDailyNote = useCallback(() =>
-    openDay(new Date().toISOString().slice(0, 10)), [openDay]);
+    openDay(new Date().toLocaleDateString("sv-SE")), [openDay]);
 
   // Persist the current canvas to its .canvas file (JSON Canvas format).
   const saveCanvas = useCallback(async (data: CanvasData, canvasPath: string | null) => {
@@ -120,9 +123,12 @@ export function useFileOps(deps: FileOpsDeps) {
     const name = await askInput("Nome della nuova nota:");
     if (!name) return;
     const tpl = await readFile(templatePath);
-    const today = new Date().toISOString().slice(0, 10);
-    const content = tpl.replace(/\{\{date\}\}/g, today).replace(/\{\{title\}\}/g, name);
-    const path = `${vault}/${name}.md`;
+    const today = new Date().toLocaleDateString("sv-SE"); // AAAA-MM-GG, local day
+    const file = ensureExt(name);
+    const content = tpl
+      .replace(/\{\{date\}\}/g, today)
+      .replace(/\{\{title\}\}/g, file.slice(0, -".md".length));
+    const path = `${vault}/${file}`;
     try {
       await createFile(path);
       await writeFile(path, content);
@@ -196,21 +202,22 @@ export function useFileOps(deps: FileOpsDeps) {
     // on the latest state, not a `tabs` closure that can go stale when two
     // toggles (or a toggle and an autosave) race each other. (Bug fix.)
     let next: string | null = null;
-    setTabs((ts) =>
-      ts.map((t) => {
-        if (t.path !== path) return t;
-        let n = -1;
-        const content = t.content.replace(/- \[( |x|X)\]/g, (m, mark) => {
-          n++;
-          if (n !== index) return m;
-          return mark.trim() === "" ? "- [x]" : "- [ ]";
-        });
-        next = content;
-        // We persist immediately, so clear dirty. The CodeMirror editor is
-        // reconciled by its external-content effect (Editor.tsx) on the new
-        // `content` prop.
-        return { ...t, content, dirty: false };
-      })
+    // flushSync: React may defer an updater to the next render (it does when
+    // other updates are pending, e.g. a keystroke in the same batch). Then
+    // `next` was still null here and the tab showed "saved" with nothing on disk.
+    flushSync(() =>
+      setTabs((ts) =>
+        ts.map((t) => {
+          if (t.path !== path) return t;
+          const content = toggleTaskAt(t.content, index);
+          if (content === null) return t;
+          next = content;
+          // We persist immediately, so clear dirty. The CodeMirror editor is
+          // reconciled by its external-content effect (Editor.tsx) on the new
+          // `content` prop.
+          return { ...t, content, saved: content, dirty: false };
+        })
+      )
     );
     if (next === null) return;
     try {
@@ -225,14 +232,12 @@ export function useFileOps(deps: FileOpsDeps) {
   const moveNode = useCallback(async (from: string, toDir: string) => {
     if (!vault) return;
     try {
-      const newPath = await movePath(vault, from, toDir);
-      setTabs((ts) => ts.map((t) => (t.path === from ? { ...t, path: newPath } : t)));
-      setActivePath((p) => (p === from ? newPath : p));
+      followPath(from, await movePath(vault, from, toDir));
       await refreshTree(vault);
     } catch (e) {
       notify(`Errore: ${String(e)}`);
     }
-  }, [vault, setTabs, setActivePath, refreshTree, notify]);
+  }, [vault, followPath, refreshTree, notify]);
 
   return {
     openDay, openDailyNote, saveCanvas, createCanvas, createNoteRoot,

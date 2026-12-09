@@ -1,0 +1,106 @@
+import { describe, expect, it, vi } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { useMenuActions, type MenuNode, type MenuOpsDeps } from "./useMenuActions";
+
+const order: string[] = [];
+
+vi.mock("../lib/api", () => ({
+  deletePath: vi.fn(async () => {}),
+  cryptoNoteEncrypted: vi.fn(async () => false),
+  cryptoEncryptNote: vi.fn(async () => {
+    order.push("encrypt");
+  }),
+  renameFile: vi.fn(async (_root: string, from: string, name: string) => ({
+    path: `${from.slice(0, from.lastIndexOf("/"))}/${name}`,
+    unresolved_links: [],
+    skipped_locked_notes: 0,
+  })),
+  renameNote: vi.fn(async (_root: string, from: string, name: string) => ({
+    path: `${from.slice(0, from.lastIndexOf("/"))}/${name}.md`,
+    unresolved_links: [],
+    skipped_locked_notes: 0,
+  })),
+}));
+
+function setup(node: MenuNode, answer: string, confirm = true) {
+  const deps = {
+    vault: "/v",
+    refreshTree: vi.fn(async () => {}),
+    notify: vi.fn(),
+    askInput: vi.fn(async () => answer),
+    askConfirm: vi.fn(async () => confirm),
+    saveTab: vi.fn(async () => {
+      order.push("save");
+    }),
+    closeTab: vi.fn(),
+    followPath: vi.fn(),
+    openFile: vi.fn(),
+    createFile: vi.fn(async () => {}),
+    createFolder: vi.fn(async () => {}),
+    renamePath: vi.fn(async (_root: string, _from: string, to: string) => ({
+      path: to,
+      unresolved_links: [],
+      skipped_locked_notes: 0,
+    })),
+  };
+  const { result } = renderHook(() => useMenuActions(deps as unknown as MenuOpsDeps));
+  act(() => result.current.setMenu({ node, x: 0, y: 0 }));
+  return { deps, run: (action: string) => act(() => result.current.runMenuAction(action)) };
+}
+
+describe("menu del file tree", () => {
+  it("renaming a folder keeps it where it is and moves its open notes", async () => {
+    const { deps, run } = setup({ name: "Progetti", path: "/v/Progetti", is_dir: true }, "Lavoro");
+    await run("rename");
+    expect(deps.notify).not.toHaveBeenCalled();
+    expect(deps.renamePath).toHaveBeenCalledWith("/v", "/v/Progetti", "/v/Lavoro");
+    expect(deps.followPath).toHaveBeenCalledWith("/v/Progetti", "/v/Lavoro");
+  });
+
+  it("a renamed note keeps its open tab, under the new path", async () => {
+    const { deps, run } = setup({ name: "Idea.md", path: "/v/a/Idea.md", is_dir: false }, "Piano");
+    await run("rename");
+    expect(deps.followPath).toHaveBeenCalledWith("/v/a/Idea.md", "/v/a/Piano.md");
+    expect(deps.openFile).toHaveBeenCalledWith("/v/a/Piano.md");
+  });
+
+  // An open board follows its file: otherwise its autosave writes the old path back.
+  it("a renamed board or file is followed, like a note", async () => {
+    const { deps, run } = setup({ name: "Mappa.canvas", path: "/v/Mappa.canvas", is_dir: false }, "Piano.canvas");
+    await run("rename");
+    expect(deps.followPath).toHaveBeenCalledWith("/v/Mappa.canvas", "/v/Piano.canvas");
+  });
+
+  // Only ".md" is an extension here: "3.5" or "Dr. Rossi" are part of the name.
+  it("a new note keeps a dot in its name", async () => {
+    const { deps, run } = setup({ name: "v", path: "/v", is_dir: true }, "Verbale 3.5");
+    await run("new-note");
+    expect(deps.openFile).toHaveBeenCalledWith("/v/Verbale 3.5.md");
+  });
+
+  it("a new note typed with .md, in any case, gets it once", async () => {
+    const { deps, run } = setup({ name: "v", path: "/v", is_dir: true }, " Idea.MD ");
+    await run("new-note");
+    expect(deps.openFile).toHaveBeenCalledWith("/v/Idea.md");
+  });
+
+  it("a deleted folder closes its open notes", async () => {
+    const { deps, run } = setup({ name: "Progetti", path: "/v/Progetti", is_dir: true }, "");
+    await run("delete");
+    expect(deps.followPath).toHaveBeenCalledWith("/v/Progetti", null);
+  });
+
+  it("cancelling encryption leaves the note open", async () => {
+    const { deps, run } = setup({ name: "Idea.md", path: "/v/Idea.md", is_dir: false }, "", false);
+    await run("crypt");
+    expect(deps.closeTab).not.toHaveBeenCalled();
+  });
+
+  it("unsaved edits are saved before the note is encrypted", async () => {
+    order.length = 0;
+    const { deps, run } = setup({ name: "Idea.md", path: "/v/Idea.md", is_dir: false }, "");
+    await run("crypt");
+    expect(order).toEqual(["save", "encrypt"]);
+    expect(deps.closeTab).toHaveBeenCalledWith("/v/Idea.md");
+  });
+});

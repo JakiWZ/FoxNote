@@ -128,3 +128,63 @@ describe("useVaultTabs — restore al boot", () => {
     expect(order).toEqual(["/a/x.md", "/a/y.md"]);
   });
 });
+
+// Quitting the app (Cmd+Q) never calls saveBeforeLeave: the list must already
+// be stored by then.
+describe("useVaultTabs — salvataggio continuo", () => {
+  const tab = (path: string) => ({ path, name: path, content: "", dirty: false });
+  const render = (vault: string, tabs: ReturnType<typeof tab>[], active: string | null, openFile = vi.fn().mockResolvedValue(undefined)) =>
+    renderHook(
+      ({ vault, tabs, active }) => useVaultTabs(vault, tabs, active, openFile, () => {}),
+      { initialProps: { vault, tabs, active } }
+    );
+
+  it("stores the open tabs as they change, without leaving the vault", async () => {
+    const h = render(VAULT_A, [], null);
+    h.rerender({ vault: VAULT_A, tabs: [tab(`${VAULT_A}/n1.md`)], active: `${VAULT_A}/n1.md` });
+    await waitFor(() =>
+      expect(loadVaultTabs(VAULT_A)).toEqual({ paths: [`${VAULT_A}/n1.md`], active: `${VAULT_A}/n1.md` })
+    );
+  });
+
+  it("does not wipe the stored tabs before they are restored", async () => {
+    saveVaultTabs(VAULT_A, [`${VAULT_A}/x.md`], `${VAULT_A}/x.md`);
+    let finish!: () => void;
+    const openFile = vi.fn(() => new Promise<void>((r) => (finish = r)));
+    render(VAULT_A, [], null, openFile);
+    await waitFor(() => expect(openFile).toHaveBeenCalled());
+    expect(loadVaultTabs(VAULT_A).paths).toEqual([`${VAULT_A}/x.md`]);
+    finish();
+  });
+
+  it("never stores the previous vault's tabs under the new one", async () => {
+    const h = render(VAULT_A, [tab(`${VAULT_A}/n1.md`)], `${VAULT_A}/n1.md`);
+    h.rerender({ vault: VAULT_B, tabs: [tab(`${VAULT_A}/n1.md`)], active: `${VAULT_A}/n1.md` });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(loadVaultTabs(VAULT_B).paths).not.toContain(`${VAULT_A}/n1.md`);
+  });
+});
+
+// A note deleted while the app was closed: its tab cannot come back, and
+// making it the active one left the editor blank beside the restored tabs.
+describe("useVaultTabs — nota sparita al ripristino", () => {
+  it("does not activate a saved tab that failed to open", async () => {
+    saveVaultTabs(VAULT_A, ["/a/x.md", "/a/gone.md"], "/a/gone.md");
+    const openFile = vi.fn(async (p: string) => (p === "/a/gone.md" ? "error" : "note"));
+    const setActivePath = vi.fn();
+    renderHook(() => useVaultTabs(VAULT_A, [], null, openFile, setActivePath));
+    await waitFor(() => expect(openFile).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(setActivePath).not.toHaveBeenCalledWith("/a/gone.md");
+  });
+
+  it("does not activate a stored active path that is not among the saved tabs", async () => {
+    saveVaultTabs(VAULT_A, ["/a/x.md"], "/a/stale.md");
+    const openFile = vi.fn(async () => "note");
+    const setActivePath = vi.fn();
+    renderHook(() => useVaultTabs(VAULT_A, [], null, openFile, setActivePath));
+    await waitFor(() => expect(openFile).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(setActivePath).not.toHaveBeenCalledWith("/a/stale.md");
+  });
+});

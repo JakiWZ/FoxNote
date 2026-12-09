@@ -107,6 +107,30 @@ pub fn create_folder(root: String, path: String) -> Result<(), String> {
     fs::create_dir_all(&path).map_err(|e| e.to_string())
 }
 
+/// `to` holds something other than `from`. On a disk that ignores case (macOS,
+/// Windows) "Alfa.md" "exists" when the note is "alfa.md": that is the same
+/// entry, and renaming it to change only the case must be allowed.
+fn taken(from: &Path, to: &Path) -> bool {
+    match (fs::symlink_metadata(from), fs::symlink_metadata(to)) {
+        (_, Err(_)) => false,
+        (Ok(a), Ok(b)) => !same_entry(from, &a, to, &b),
+        (Err(_), Ok(_)) => true,
+    }
+}
+
+#[cfg(unix)]
+fn same_entry(_: &Path, a: &fs::Metadata, _: &Path, b: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+// shortcut: Windows has no stable file id in std; its disks ignore case, so
+// two paths that differ only in case are the same entry.
+#[cfg(not(unix))]
+fn same_entry(from: &Path, _: &fs::Metadata, to: &Path, _: &fs::Metadata) -> bool {
+    from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase()
+}
+
 /// Rename a file or folder. For a folder, also rewrites any Markdown link
 /// (`](old/rel/path/...)`) that pointed at something inside it, the same way
 /// `rename_file` does for a single file. `[[wikilink]]`s are unaffected —
@@ -140,7 +164,7 @@ pub(crate) fn rename_path_keyed(
             .and_then(|s| s.to_str())
             .unwrap_or(""),
     )?;
-    if Path::new(to).exists() {
+    if taken(Path::new(from), Path::new(to)) {
         return Err("Esiste già un elemento con questo nome".into());
     }
     let was_dir = Path::new(from).is_dir();
@@ -194,20 +218,8 @@ fn rewrite_folder_path_links(
         Ok(re) => re,
         Err(_) => return (unresolved_links, skipped_locked_notes),
     };
-    for entry in walkdir::WalkDir::new(root)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
-        if path
-            .components()
-            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        {
-            continue;
-        }
-        if path.extension().and_then(|e| e.to_str()) != Some("md") {
-            continue;
-        }
+    for path in super::notes_under(root) {
+        let path = path.as_path();
         match read_note(path, keys) {
             Some((content, note_state_val)) => {
                 let replaced = re.replace_all(&content, format!("${{1}}{new_rel}/"));
@@ -335,7 +347,7 @@ pub(crate) fn rename_note_keyed(
         .parent()
         .ok_or("La nota non ha una cartella superiore")?;
     let to_path = parent.join(format!("{new_stem}.md"));
-    if to_path.exists() {
+    if taken(from_path, &to_path) {
         return Err("Esiste già un elemento con questo nome".into());
     }
     fs::rename(from_path, &to_path).map_err(|e| e.to_string())?;
@@ -351,20 +363,8 @@ pub(crate) fn rename_note_keyed(
     // happens to link to the renamed one.
     let mut unresolved_links = Vec::new();
     let mut skipped_locked_notes = 0usize;
-    for entry in walkdir::WalkDir::new(root)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
-        if path
-            .components()
-            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        {
-            continue;
-        }
-        if path.extension().and_then(|e| e.to_str()) != Some("md") {
-            continue;
-        }
+    for path in super::notes_under(root) {
+        let path = path.as_path();
         match read_note(path, keys) {
             Some((content, state)) => {
                 let replaced = re.replace_all(&content, format!("${{1}}{new_stem}${{2}}"));
@@ -428,7 +428,7 @@ pub(crate) fn rename_file_keyed(
         .parent()
         .ok_or("Il file non ha una cartella superiore")?;
     let to_path = parent.join(new_name);
-    if to_path.exists() {
+    if taken(from_path, &to_path) {
         return Err("Esiste già un elemento con questo nome".into());
     }
     fs::rename(from_path, &to_path).map_err(|e| e.to_string())?;
@@ -442,20 +442,8 @@ pub(crate) fn rename_file_keyed(
         .map_err(|e| e.to_string())?;
     let mut unresolved_links = Vec::new();
     let mut skipped_locked_notes = 0usize;
-    for entry in walkdir::WalkDir::new(root)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
-        let path = entry.path();
-        if path
-            .components()
-            .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        {
-            continue;
-        }
-        if path.extension().and_then(|e| e.to_str()) != Some("md") {
-            continue;
-        }
+    for path in super::notes_under(root) {
+        let path = path.as_path();
         match read_note(path, keys) {
             Some((content, state)) => {
                 let step1 = embed_re.replace_all(&content, format!("${{1}}{new_name}${{2}}"));

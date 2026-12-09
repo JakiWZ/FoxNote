@@ -37,17 +37,48 @@ pub(crate) fn tool_binary(name: &str) -> Option<PathBuf> {
         .map(|_| PathBuf::from(name))
 }
 
+/// Variables that point git at another repository (`git rev-parse --local-env-vars`).
+/// Inherited from a parent git process (a hook, a terminal inside one), they made
+/// commands act on that repository instead of the vault: from a pre-commit hook,
+/// the tests wrote into FoxNote's own index and pushed to its remote.
+const REPO_ENV: [&str; 15] = [
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+    "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+];
+
+/// A git command that only sees the repository it runs in.
+pub(crate) fn command(bin: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut cmd = Command::new(bin);
+    for var in REPO_ENV {
+        cmd.env_remove(var);
+    }
+    // A GUI app has no terminal to answer a login prompt: fail instead of hanging.
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    cmd
+}
+
 /// Run a git subcommand inside `root`, returning stdout on success.
 pub(crate) fn run(root: &str, args: &[&str]) -> Result<String, String> {
     let bin = git_binary().ok_or_else(|| {
         "git non trovato. Installalo (per esempio con `brew install git`) e riapri FoxNote."
             .to_string()
     })?;
-    let out = Command::new(bin)
+    let out = command(bin)
         .args(args)
         .current_dir(root)
-        // A GUI app has no terminal to answer a login prompt: fail instead of hanging.
-        .env("GIT_TERMINAL_PROMPT", "0")
         .output()
         .map_err(|e| format!("Impossibile eseguire git: {e}"))?;
     if out.status.success() {
@@ -476,6 +507,23 @@ pub fn git_set_remote(root: String, url: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_commands_drop_variables_that_point_at_another_repository() {
+        let cmd = command("git");
+        let envs: Vec<_> = cmd.get_envs().collect();
+        for var in [
+            "GIT_DIR",
+            "GIT_INDEX_FILE",
+            "GIT_WORK_TREE",
+            "GIT_COMMON_DIR",
+        ] {
+            assert!(
+                envs.contains(&(std::ffi::OsStr::new(var), None)),
+                "{var} is inherited"
+            );
+        }
+    }
 
     #[test]
     fn parses_changed_files_with_renames() {

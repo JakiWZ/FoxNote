@@ -5,6 +5,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { scanVault, watchVault, type FileNode } from "../lib/api";
 
+function sameTree(a: FileNode[], b: FileNode[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((x, i) => {
+      const y = b[i];
+      return x.path === y.path && x.name === y.name && x.is_dir === y.is_dir && sameTree(x.children, y.children);
+    })
+  );
+}
+
+function sameNotes(a: [string, string][], b: [string, string][]): boolean {
+  return a.length === b.length && a.every(([n, p], i) => n === b[i][0] && p === b[i][1]);
+}
+
 export function useVaultTree(vault: string | null) {
   const [tree, setTree] = useState<FileNode[]>([]);
   const [mdFiles, setMdFiles] = useState<[string, string][]>([]);
@@ -16,9 +30,15 @@ export function useVaultTree(vault: string | null) {
 
   const refresh = useCallback(async (root: string) => {
     const scan = await scanVault(root);
-    setTree(scan.tree);
-    setMdFiles(scan.notes);
-    setEncrypted(new Set(scan.encrypted));
+    // Most watcher events edit a note's text, not the file list: keeping the
+    // old objects then spares every index built on them (names, links, tree).
+    setTree((t) => (sameTree(t, scan.tree) ? t : scan.tree));
+    setMdFiles((n) => (sameNotes(n, scan.notes) ? n : scan.notes));
+    setEncrypted((e) =>
+      e.size === scan.encrypted.length && scan.encrypted.every((p) => e.has(p))
+        ? e
+        : new Set(scan.encrypted)
+    );
     setRefreshKey((k) => k + 1);
   }, []);
 

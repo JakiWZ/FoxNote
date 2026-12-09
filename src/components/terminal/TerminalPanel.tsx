@@ -25,6 +25,12 @@ export interface TerminalRequest {
   seq: number;
 }
 
+// Each mount gets its own PTY session id: a cleanup that runs before or after
+// the shell starts (StrictMode remounts, a quick close) must only ever end its
+// own shell. Tab id → the session id of its current mount.
+const sessionOf = new Map<string, string>();
+let sessionSeq = 0;
+
 // One xterm instance mounted per tab; hidden tabs stay alive in the background.
 function TermInstance({
   id,
@@ -38,6 +44,7 @@ function TermInstance({
   const hostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
+  const sidRef = useRef("");
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -54,26 +61,37 @@ function TermInstance({
     termRef.current = term;
     fitRef.current = fit;
 
+    const sid = `${id}.${++sessionSeq}`;
+    sidRef.current = sid;
+    sessionOf.set(id, sid);
     let unlistenOut: UnlistenFn | undefined;
     let unlistenExit: UnlistenFn | undefined;
     let disposed = false;
 
     (async () => {
       fit.fit();
-      await terminalCreate(id, term.cols, term.rows, cwd);
+      // Listen first: the shell starts printing before terminalCreate returns.
       unlistenOut = await listen<{ id: string; data: string }>(
         "terminal_output",
         (e) => {
-          if (e.payload.id === id && !disposed) term.write(e.payload.data);
+          if (e.payload.id === sid && !disposed) term.write(e.payload.data);
         }
       );
       unlistenExit = await listen<{ id: string }>("terminal_exit", (e) => {
-        if (e.payload.id === id && !disposed)
+        if (e.payload.id === sid && !disposed)
           term.write("\r\n\x1b[90m[processo terminato]\x1b[0m\r\n");
       });
+      if (disposed) {
+        unlistenOut();
+        unlistenExit();
+        return;
+      }
+      await terminalCreate(sid, term.cols, term.rows, cwd);
+      // Closed while starting: the cleanup's close found no session yet.
+      if (disposed) terminalClose(sid);
     })();
 
-    const onData = term.onData((data) => terminalWrite(id, data));
+    const onData = term.onData((data) => terminalWrite(sid, data));
 
     // Refit whenever the terminal's box changes — not only on window resize.
     // Bug fix: previously the only listener was window.resize, so dragging the
@@ -86,7 +104,7 @@ function TermInstance({
       const prevRows = term.rows;
       fit.fit();
       if (term.cols !== prevCols || term.rows !== prevRows) {
-        terminalResize(id, term.cols, term.rows);
+        terminalResize(sid, term.cols, term.rows);
       }
     };
     window.addEventListener("resize", onResize);
@@ -102,7 +120,8 @@ function TermInstance({
       onData.dispose();
       unlistenOut?.();
       unlistenExit?.();
-      terminalClose(id);
+      terminalClose(sid);
+      if (sessionOf.get(id) === sid) sessionOf.delete(id);
       term.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -113,7 +132,7 @@ function TermInstance({
     if (active && fitRef.current && termRef.current) {
       requestAnimationFrame(() => {
         fitRef.current!.fit();
-        terminalResize(id, termRef.current!.cols, termRef.current!.rows);
+        terminalResize(sidRef.current, termRef.current!.cols, termRef.current!.rows);
         termRef.current!.focus();
       });
     }
@@ -166,7 +185,8 @@ export default function TerminalPanel({
         // must die now, right when the user closes it — otherwise a closing
         // animation or a panel the parent keeps around leaves an orphaned
         // shell running for that whole window (bug fix).
-        terminalClose(id);
+        const sid = sessionOf.get(id);
+        if (sid) terminalClose(sid);
         onHide();
         return ts; // panel is being hidden; keep until unmount
       }

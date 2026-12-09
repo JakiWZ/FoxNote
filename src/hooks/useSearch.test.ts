@@ -67,4 +67,17 @@ describe("ricerca", () => {
     await type(noVault.result, "idea");
     expect(searchVault).not.toHaveBeenCalled();
   });
+
+  it("a rescan of the vault runs the search again, even with the same files", async () => {
+    const hook = renderHook(({ k }: { k: number }) => useSearch("/v", files, true, k), {
+      initialProps: { k: 1 },
+    });
+    await type(hook.result, "volpe");
+    expect(searchVault).toHaveBeenCalledTimes(1);
+    hook.rerender({ k: 2 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(220);
+    });
+    expect(searchVault).toHaveBeenCalledTimes(2);
+  });
 });

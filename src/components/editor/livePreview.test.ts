@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { syntaxTree } from "@codemirror/language";
 import { noteLanguage } from "./noteLanguage";
 import { cellOffset, livePreview } from "./livePreview";
 import { PROVIDER_SANDBOX } from "../../lib/embeds";
@@ -415,6 +416,52 @@ describe("livePreview: tabelle", () => {
   });
 });
 
+describe("livePreview: tabelle dopo modifiche e spostamenti del cursore", () => {
+  const tables = (view: EditorView) =>
+    [...view.contentDOM.querySelectorAll(".cm-md-table")].map((t) => t.textContent);
+
+  it("draw the same tables as a freshly opened note", () => {
+    let seed = 7;
+    const rnd = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    const pieces = ["| a | b |\n", "| --- | --- |\n", "| 1 | 2 |", "\n", "\n\n", "x", "> ", "- ", "**c**", "```\n", "~~~\n", "<div>\n", "---\n", "    ", "|"];
+    const start = "Testo\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n> | q |\n> | - |\n> | r |\n\nfine";
+    const view = mountMd(start, 0);
+    for (let i = 0; i < 300; i++) {
+      const len = view.state.doc.length;
+      const a = rnd(len + 1);
+      // Past ~300 characters jsdom draws only part of the note: shrink it instead.
+      const kind = len > 300 ? 1 : rnd(3);
+      if (kind === 0) view.dispatch({ changes: { from: a, insert: pieces[rnd(pieces.length)] } });
+      else if (kind === 1 && len > 0) view.dispatch({ changes: { from: a, to: Math.min(len, a + rnd(5)) } });
+      else view.dispatch({ selection: { anchor: a, head: Math.min(len, a + rnd(3)) } });
+      const sel = view.state.selection.main;
+      const fresh = mountMd(view.state.doc.toString(), 0);
+      fresh.dispatch({ selection: { anchor: sel.anchor, head: sel.head } });
+      expect(tables(view), `step ${i}: ${JSON.stringify(view.state.doc.toString())}`).toEqual(tables(fresh));
+      fresh.destroy();
+    }
+    view.destroy();
+  });
+
+  it("typing away from tables does not walk the whole note", () => {
+    const filler = Array.from({ length: 40 }, (_, k) => `riga ${k}`).join("\n");
+    const view = mountMd(`| a |\n| - |\n| 1 |\n\n${filler}`, 30);
+    // Tree.prototype, without importing @lezer/common, which is not a direct dependency.
+    const walk = vi.spyOn(Object.getPrototypeOf(syntaxTree(view.state)), "iterate");
+    const at = view.state.doc.length;
+    view.dispatch({ changes: { from: at, insert: "x" }, selection: { anchor: at + 1 } });
+    view.dispatch({ changes: { from: 25, insert: "y" }, selection: { anchor: 26 } });
+    const whole = walk.mock.calls.filter(([spec]) => (spec as { from?: number }).from === undefined);
+    expect(whole).toHaveLength(0);
+    expect(tables(view)).toHaveLength(1);
+    walk.mockRestore();
+    view.destroy();
+  });
+});
+
 describe("cellOffset", () => {
   it("finds each cell after a leading pipe", () => {
     const row = "| ab | cd | ef |";
@@ -484,6 +531,88 @@ describe("livePreview: clic su una cella", () => {
     // The table is now source text: the second press hits a detached cell.
     expect(() => click(0)).not.toThrow();
     expect(view.state.selection.main.head).toBe(DOC.indexOf("`cp a b`"));
+    view.destroy();
+  });
+});
+
+describe("livePreview: task checkboxes", () => {
+  const DOC = "- [ ] uno\n- [x] due\n- [X] tre\n\nfine";
+  const boxes = (view: EditorView) =>
+    Array.from(view.contentDOM.querySelectorAll<HTMLInputElement>("input.cm-task"));
+
+  it("draws a checkbox for each task off the cursor line, ticked as in the text", () => {
+    const view = mountMd(DOC);
+    expect(boxes(view).map((b) => b.checked)).toEqual([false, true, true]);
+    view.destroy();
+  });
+
+  it("a click ticks the task in the text, and a second click unticks it", () => {
+    const view = mountMd(DOC);
+    boxes(view)[0].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    expect(view.state.doc.line(1).text).toBe("- [x] uno");
+    boxes(view)[0].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    expect(view.state.doc.line(1).text).toBe("- [ ] uno");
+    // The capital X counts as ticked too, and unticking writes a space.
+    boxes(view)[2].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    expect(view.state.doc.line(3).text).toBe("- [ ] tre");
+    view.destroy();
+  });
+
+  it("the cursor's line keeps the brackets so they can be edited", () => {
+    const view = mountMd(DOC, 3);
+    expect(boxes(view)).toHaveLength(2);
+    expect(lines(view)[0].textContent).toBe("- [ ] uno");
+    view.destroy();
+  });
+
+  it("brackets that are not a task stay text", () => {
+    const view = mountMd("testo [ ] qui\n\n`- [ ] codice`\n\nfine");
+    expect(boxes(view)).toHaveLength(0);
+    view.destroy();
+  });
+});
+
+describe("livePreview: embed dopo modifiche e spostamenti del cursore", () => {
+  const embeds = (view: EditorView) =>
+    [...view.contentDOM.querySelectorAll<HTMLElement>(":scope > [class*='embed']")].map(
+      (e) => `${e.className}|${e.querySelector("iframe")?.getAttribute("src") ?? e.textContent}`
+    );
+
+  it("draw the same embeds as a freshly opened note", () => {
+    let seed = 11;
+    const rnd = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    const pieces = ["```embed\n", "https://www.figma.com/design/abc/X\n", "```\n", "```", "\n", "x", "html\n", "embed"];
+    const start = "Testo\n\n```embed\nhttps://www.figma.com/design/abc/Uno\n```\n\nmezzo\n\n```embed\nnon un url\n```\nfine";
+    const { view } = mount(start);
+    for (let i = 0; i < 300; i++) {
+      const len = view.state.doc.length;
+      const a = rnd(len + 1);
+      // Past ~300 characters jsdom draws only part of the note: shrink it instead.
+      const kind = len > 300 ? 1 : rnd(3);
+      if (kind === 0) view.dispatch({ changes: { from: a, insert: pieces[rnd(pieces.length)] } });
+      else if (kind === 1 && len > 0) view.dispatch({ changes: { from: a, to: Math.min(len, a + rnd(6)) } });
+      else view.dispatch({ selection: { anchor: a } });
+      const fresh = mount(view.state.doc.toString()).view;
+      fresh.dispatch({ selection: { anchor: view.state.selection.main.head } });
+      expect(embeds(view), `step ${i}: ${JSON.stringify(view.state.doc.toString())}`).toEqual(embeds(fresh));
+      fresh.destroy();
+    }
+    view.destroy();
+  });
+
+  it("a cursor move does not read the whole note again", () => {
+    const { view } = mount(NOTE + "\n\naltro\n\npiù sotto");
+    const read = vi.spyOn(view.state.doc, "toString");
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    view.dispatch({ selection: { anchor: view.state.doc.length - 3 } });
+    view.dispatch({ selection: { anchor: NOTE.indexOf("https://") } }); // into the block: source shows
+    expect(embeds(view)).toEqual([]);
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(embeds(view)).toHaveLength(1);
+    expect(read).not.toHaveBeenCalled();
     view.destroy();
   });
 });

@@ -24,9 +24,15 @@ export interface Tab {
    * backup. Il salvataggio resta possibile, ma solo se lo chiede l'utente.
    */
   recovered?: boolean;
+  /**
+   * The note's text on disk as this tab last read or wrote it. Disk text other
+   * than this is an external change; `content` may also hold unsaved typing.
+   */
+  saved?: string;
 }
 
 export const draftKey = (path: string) => `foxnote.draft.${path}`;
+const noteName = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
 
 interface OpenOptions {
   /** Show the recovery prompt for a corrupted note instead of failing silently. */
@@ -144,7 +150,7 @@ export function useTabs(
             return { kind: "error" as const };
           }
         }
-        const name = path.split("/").pop()!.replace(/\.md$/, "");
+        const name = noteName(path);
         let finalContent = content;
         let dirty = false;
         try {
@@ -167,7 +173,7 @@ export function useTabs(
         // completed while we were awaiting.
         setTabs((ts) => {
           if (ts.some((t) => t.path === path)) return ts;
-          return [...ts, { path, name, content: finalContent, dirty, recovered: recuperata }];
+          return [...ts, { path, name, content: finalContent, dirty, recovered: recuperata, saved: content }];
         });
         setActivePath(path);
         return { kind: "note" as const };
@@ -181,6 +187,41 @@ export function useTabs(
     },
     [pushHistory, opts]
   );
+
+  /**
+   * `from`, a note or a folder, was renamed or moved to `to`: its open tabs move
+   * with it, unsaved text and draft included. With `to` null (deleted) they close.
+   * Left on the old path, the next save recreated it beside the renamed copy.
+   */
+  const followPath = useCallback((from: string, to: string | null) => {
+    const moved = (p: string) =>
+      p === from || p.startsWith(`${from}/`) ? (to === null ? null : to + p.slice(from.length)) : p;
+    const next: Tab[] = [];
+    for (const t of tabsRef.current) {
+      const path = moved(t.path);
+      if (path === t.path) {
+        next.push(t);
+        continue;
+      }
+      try {
+        const draft = localStorage.getItem(draftKey(t.path));
+        localStorage.removeItem(draftKey(t.path));
+        if (path !== null && draft !== null) localStorage.setItem(draftKey(path), draft);
+      } catch {
+        /* best-effort */
+      }
+      if (path !== null) next.push({ ...t, path, name: noteName(path) });
+    }
+    tabsRef.current = next;
+    setTabs(next);
+    setActivePath((cur) => (cur === null ? null : moved(cur) ?? next.at(-1)?.path ?? null));
+    setRightTab((r) => {
+      const path = r && moved(r.path);
+      return r && path ? (path === r.path ? r : { ...r, path, name: noteName(path) }) : null;
+    });
+    setPinned((ps) => new Set([...ps].flatMap((p) => moved(p) ?? [])));
+    historyRef.current = historyRef.current.map((p) => moved(p) ?? p);
+  }, []);
 
   const closeTab = useCallback((path: string) => {
     // Bug fix: setActivePath was previously queued from inside the setTabs
@@ -224,7 +265,7 @@ export function useTabs(
         // Text typed while the write was in flight is still unsaved.
         setTabs((ts) =>
           ts.map((t) =>
-            t.path === p && t.content === tab.content ? { ...t, dirty: false } : t
+            t.path !== p ? t : { ...t, saved: tab.content, dirty: t.content !== tab.content }
           )
         );
         if (localStorage.getItem(draftKey(p)) === tab.content) localStorage.removeItem(draftKey(p));
@@ -235,19 +276,65 @@ export function useTabs(
     [activePath, tabs, opts]
   );
 
+  // Read by sealTabs, which runs from a timer: it must see the pane as it is now.
+  const rightRef = useRef(rightTab);
+  rightRef.current = rightTab;
+
+  /**
+   * Before the vault locks: save the open notes among `encrypted` (the key is
+   * still there), then close them, so no decrypted text stays on screen or in
+   * memory. A note whose save fails, or an edited recovered note (never saved on
+   * its own), stays open: losing typing is worse, and the unlock screen still
+   * covers it. Returns the closed paths, to reopen later.
+   */
+  const sealTabs = async (encrypted: Set<string>): Promise<string[]> => {
+    const closed: string[] = [];
+    for (const t of tabsRef.current.filter((t) => encrypted.has(t.path))) {
+      // A recovered note is never saved on its own: keep its repairs open instead.
+      if (t.dirty && t.recovered) continue;
+      try {
+        if (t.dirty) await writeFile(t.path, t.content);
+        closed.push(t.path);
+      } catch (e) {
+        opts.notify(`Errore nel salvataggio: ${String(e)}`);
+      }
+    }
+    const right = rightRef.current;
+    if (right && encrypted.has(right.path)) {
+      try {
+        if (right.dirty) await writeFile(right.path, right.content);
+        setRightTab(null);
+      } catch (e) {
+        opts.notify(`Errore nel salvataggio: ${String(e)}`);
+      }
+    }
+    if (!closed.length) return closed;
+    const gone = new Set(closed);
+    const remaining = tabsRef.current.filter((t) => !gone.has(t.path));
+    setTabs(remaining);
+    setActivePath((cur) =>
+      cur && gone.has(cur) ? (remaining.length ? remaining[remaining.length - 1].path : null) : cur
+    );
+    return closed;
+  };
+
   // Debounced autosave: save the active tab ~1.8s after the last edit.
   // Skipped for recovered tabs: their content has holes and must not replace
   // the original until the user explicitly asks.
   const autosaveTimer = useRef<number | undefined>(undefined);
   const activeTab = tabs.find((t) => t.path === activePath) ?? null;
+  // saveTab changes on every render (callers pass fresh options): read it from
+  // a ref, or any re-render restarts the wait and the note is not saved.
+  const saveTabRef = useRef(saveTab);
+  saveTabRef.current = saveTab;
   useEffect(() => {
     if (!activeTab?.dirty || activeTab.recovered) return;
     clearTimeout(autosaveTimer.current);
     autosaveTimer.current = window.setTimeout(() => {
-      void saveTab(activeTab.path);
+      void saveTabRef.current(activeTab.path);
     }, 1800);
     return () => clearTimeout(autosaveTimer.current);
-  }, [activeTab?.content, activeTab?.dirty, activeTab?.recovered, activeTab?.path, saveTab]);
+  }, [activeTab?.content, activeTab?.dirty, activeTab?.recovered, activeTab?.path]);
 
   // Right pane (split view) — independent autosave.
   const rightAutosaveTimer = useRef<number | undefined>(undefined);
@@ -282,9 +369,11 @@ export function useTabs(
       // unless it has unsaved edits of its own: those stay, still unsaved.
       setTabs((ts) =>
         ts.map((t) =>
-          t.path === rightTab.path && !t.dirty
-            ? { ...t, content: rightTab.content, dirty: false }
-            : t
+          t.path !== rightTab.path
+            ? t
+            : t.dirty
+              ? { ...t, saved: rightTab.content }
+              : { ...t, content: rightTab.content, saved: rightTab.content, dirty: false }
         )
       );
     } catch (e) {
@@ -359,10 +448,11 @@ export function useTabs(
       } catch {
         return "gone";
       }
-      if (disk === tab.content) return "no-change";
+      // Unsaved typing alone is no external change: the disk still holds what the tab saw.
+      if (disk === tab.content || disk === tab.saved) return "no-change";
       if (tab.dirty) return "dirty";
       setTabs((ts) =>
-        ts.map((t) => (t.path === path ? { ...t, content: disk } : t))
+        ts.map((t) => (t.path === path ? { ...t, content: disk, saved: disk } : t))
       );
       return "clean-reloaded";
     },
@@ -379,7 +469,7 @@ export function useTabs(
       return;
     }
     setTabs((ts) =>
-      ts.map((t) => (t.path === path ? { ...t, content: disk, dirty: false } : t))
+      ts.map((t) => (t.path === path ? { ...t, content: disk, saved: disk, dirty: false } : t))
     );
     try {
       localStorage.removeItem(draftKey(path));
@@ -400,6 +490,7 @@ export function useTabs(
     setRightTab,
     openFile,
     closeTab,
+    followPath,
     updateContent,
     saveTab,
     saveRight,
@@ -412,5 +503,6 @@ export function useTabs(
     reset,
     reloadFromDisk,
     forceReload,
+    sealTabs,
   };
 }

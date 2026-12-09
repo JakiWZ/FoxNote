@@ -114,6 +114,8 @@ interface Props {
   onSettingsSave: (s: Settings) => void;
   onSettingsClose: () => void;
   onCryptoChanged: () => void;
+  /** Before a lock from Settings: save and close the decrypted notes. */
+  onBeforeLock: () => Promise<void>;
   // Context menu
   menu: MenuState | null;
   starred: string[];
@@ -147,7 +149,7 @@ export default function AppModals(props: Props) {
     palette, paletteCmd, commands, recent, onPaletteClose, onPickFile, paletteFiles,
     templatePicker, templateFiles, onTemplatePick, onTemplateClose,
     showTrash, onTrashClose, onTrashChanged,
-    showSettings, settings, vault, onSettingsSave, onSettingsClose, onCryptoChanged,
+    showSettings, settings, vault, onSettingsSave, onSettingsClose, onCryptoChanged, onBeforeLock,
     menu, starred, onMenuAction,
     needsUnlock, onUnlocked, onSkipUnlock,
     showHelp, onHelpClose,
@@ -209,6 +211,7 @@ export default function AppModals(props: Props) {
               onClose={onSettingsClose}
               vault={vault}
               onCryptoChanged={onCryptoChanged}
+              onBeforeLock={onBeforeLock}
             />
           )}
         />

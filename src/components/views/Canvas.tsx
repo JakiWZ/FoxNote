@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../shell/Icon";
 
 // Obsidian-compatible .canvas format (JSON Canvas 1.0).
@@ -39,6 +39,8 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const COLORS = ["#e0574d", "#e0913b", "#e3c43b", "#5ac26a", "#4aa3d6", "#9a6ad6"];
 
 // Centre point of a node in canvas coordinates.
+const signature = (d: CanvasData) => JSON.stringify({ nodes: d.nodes, edges: d.edges });
+
 const centre = (n: CanvasNode) => ({ x: n.x + n.width / 2, y: n.y + n.height / 2 });
 
 export default function Canvas({ data, noteNames, onSave, onOpenNote }: Props) {
@@ -52,16 +54,22 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote }: Props) {
   const [picker, setPicker] = useState(false);
   const hostRef = useRef<HTMLDivElement>(null);
 
-  // Persist (debounced) whenever the board changes.
-  const first = useRef(true);
+  // Persist (debounced) whenever the board differs from what is on disk.
+  // Comparing with the saved text, not skipping a "first" run, keeps the
+  // user's first edit; onSave comes from a ref so a parent re-render is not a
+  // change.
+  const dataSig = useMemo(() => signature(data), [data]);
+  const savedSig = useRef(dataSig);
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    const t = setTimeout(() => onSave({ nodes, edges }), 500);
+    if (signature({ nodes, edges }) === savedSig.current) return;
+    const t = setTimeout(() => {
+      savedSig.current = signature({ nodes, edges });
+      onSaveRef.current({ nodes, edges });
+    }, 500);
     return () => clearTimeout(t);
-  }, [nodes, edges, onSave]);
+  }, [nodes, edges]);
 
   // Sync incoming `data` into local edit state. Bug fix: previously only the
   // initial value of `data` was used (the component is keyed by canvasPath in
@@ -69,13 +77,12 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote }: Props) {
   // it is mounted, left the editor showing the stale snapshot). `onSave` does
   // not feed back into `data`, so this cannot loop. The serialised signature
   // avoids redundant updates on identity-only re-renders.
-  const dataSig = JSON.stringify(data);
   useEffect(() => {
+    // What we saved, read back after a vault change: an edit made since must stay.
+    if (dataSig === savedSig.current) return;
+    savedSig.current = dataSig;
     setNodes(data.nodes);
     setEdges(data.edges);
-    // Suppress the redundant "first edit" save that this sync would otherwise
-    // schedule right after reopening a board.
-    first.current = true;
     // Intentionally keyed on the serialised signature, not on data.nodes /
     // data.edges: we want to sync only when the payload's value changes, not
     // on every identity churn of the parent arrays.

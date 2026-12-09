@@ -1,7 +1,7 @@
 // Obsidian-style "live preview": render Markdown formatting inline while
 // editing, and hide the syntax markers (#, **, `, >) on every line except the
 // one the cursor is on.
-import { RangeSetBuilder, StateField, type EditorState } from "@codemirror/state";
+import { RangeSetBuilder, StateField, type EditorState, type Text, type Transaction } from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -28,6 +28,32 @@ const MARK_NODES = new Set([
 ]);
 
 const hideMark = Decoration.replace({});
+
+/** A "[ ]" / "[x]" task marker drawn as a checkbox; a click flips it in the text. */
+class TaskWidget extends WidgetType {
+  constructor(readonly checked: boolean) {
+    super();
+  }
+  eq(other: TaskWidget) {
+    return other.checked === this.checked;
+  }
+  ignoreEvent() {
+    return true;
+  }
+  toDOM(view: EditorView) {
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.className = "cm-task";
+    box.checked = this.checked;
+    box.addEventListener("mousedown", (event) => {
+      event.preventDefault(); // keep the cursor where it is
+      const at = view.posAtDOM(box) + 1; // the character between the brackets
+      const ticked = /[xX]/.test(view.state.sliceDoc(at, at + 1));
+      view.dispatch({ changes: { from: at, to: at + 1, insert: ticked ? " " : "x" } });
+    });
+    return box;
+  }
+}
 const hrLine = Decoration.line({ class: "cm-hr" });
 
 const hideMarksPlugin = ViewPlugin.fromClass(
@@ -51,10 +77,16 @@ const hideMarksPlugin = ViewPlugin.fromClass(
           to,
           enter: (node) => {
             const isHr = node.name === "HorizontalRule";
-            if (!isHr && !MARK_NODES.has(node.name)) return;
+            const isTask = node.name === "TaskMarker";
+            if (!isHr && !isTask && !MARK_NODES.has(node.name)) return;
             // Keep markers visible on the active line so editing feels natural.
             const line = doc.lineAt(node.from);
             if (line.number === cursorLine) return;
+            if (isTask) {
+              const checked = /[xX]/.test(doc.sliceString(node.from + 1, node.from + 2));
+              builder.add(node.from, node.to, Decoration.replace({ widget: new TaskWidget(checked) }));
+              return;
+            }
             if (isHr) builder.add(line.from, line.from, hrLine);
             let end = node.to;
             // "# Title": hide the space too, or the title starts indented.
@@ -158,31 +190,45 @@ function embedPlaceholder(provider: string, url: string, onLoad: () => void) {
 /** Match a whole ```embed fence and capture its first non-empty line. */
 const EMBED_FENCE = /^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm;
 
-function buildEmbedDecos(
-  state: EditorState,
-  toLocalSrc: (p: string) => string,
-  loaded: Set<string>,
-  memorySaver: boolean
-): DecorationSet {
-  const builder = new RangeSetBuilder<Decoration>();
+interface EmbedBlock {
+  from: number;
+  to: number;
+  /** null for a block with nothing to show; kept so edits inside it rescan. */
+  url: string | null;
+}
+
+function scanEmbeds(state: EditorState): EmbedBlock[] {
+  const blocks: EmbedBlock[] = [];
   const text = state.doc.toString();
-  const cursor = state.selection.main.head;
   EMBED_FENCE.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = EMBED_FENCE.exec(text))) {
-    const from = m.index;
-    const to = from + m[0].length;
-    // Show the source again when the cursor is inside the block.
-    if (cursor >= from && cursor <= to) continue;
     const url = m[1].split("\n").map((l) => l.trim()).find(Boolean);
-    if (!url || url.toLowerCase() === "html") continue;
-    builder.add(
-      from,
-      to,
-      Decoration.replace({ widget: new EmbedWidget(url, toLocalSrc, loaded, memorySaver), block: true })
-    );
+    const shown = url && url.toLowerCase() !== "html" ? url : null;
+    blocks.push({ from: m.index, to: m.index + m[0].length, url: shown });
   }
-  return builder.finish();
+  return blocks;
+}
+
+/** Can this edit create, end or change an embed block? Otherwise blocks only shift. */
+function touchesEmbeds(tr: Transaction, blocks: EmbedBlock[]): boolean {
+  let hit = false;
+  tr.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    if (hit) return;
+    const lines = (doc: Text, from: number, to: number) => doc.sliceString(doc.lineAt(from).from, doc.lineAt(to).to);
+    hit =
+      blocks.some((b) => fromA <= b.to && toA >= b.from) ||
+      lines(tr.startState.doc, fromA, toA).includes("```") ||
+      lines(tr.state.doc, fromB, toB).includes("```");
+  });
+  return hit;
+}
+
+interface EmbedState {
+  blocks: EmbedBlock[];
+  /** The block holding the cursor, which shows its source; -1 for none. */
+  inside: number;
+  deco: DecorationSet;
 }
 
 /**
@@ -191,14 +237,33 @@ function buildEmbedDecos(
  */
 function embedField(toLocalSrc: (p: string) => string, memorySaver: boolean) {
   const loaded = new Set<string>();
-  const field = StateField.define<DecorationSet>({
-    create: (state) => buildEmbedDecos(state, toLocalSrc, loaded, memorySaver),
-    update: (deco, tr) =>
-      tr.docChanged || tr.selection
-        ? buildEmbedDecos(tr.state, toLocalSrc, loaded, memorySaver)
-        : deco.map(tr.changes),
+  const make = (blocks: EmbedBlock[], cursor: number): EmbedState => {
+    const inside = blocks.findIndex((b) => cursor >= b.from && cursor <= b.to);
+    const builder = new RangeSetBuilder<Decoration>();
+    blocks.forEach((b, i) => {
+      if (i === inside || !b.url) return;
+      const widget = new EmbedWidget(b.url, toLocalSrc, loaded, memorySaver);
+      builder.add(b.from, b.to, Decoration.replace({ widget, block: true }));
+    });
+    return { blocks, inside, deco: builder.finish() };
+  };
+  const field = StateField.define<EmbedState>({
+    create: (state) => make(scanEmbeds(state), state.selection.main.head),
+    update: (value, tr) => {
+      const cursor = tr.state.selection.main.head;
+      if (!tr.docChanged) {
+        const inside = value.blocks.findIndex((b) => cursor >= b.from && cursor <= b.to);
+        return inside === value.inside ? value : make(value.blocks, cursor);
+      }
+      // Rescanning reads the whole note: on a big one that is most of a keystroke.
+      const blocks = touchesEmbeds(tr, value.blocks)
+        ? scanEmbeds(tr.state)
+        : value.blocks.map((b) => ({ ...b, from: tr.changes.mapPos(b.from), to: tr.changes.mapPos(b.to) }));
+      return make(blocks, cursor);
+    },
+    provide: (f) => EditorView.decorations.from(f, (v) => v.deco),
   });
-  return [field, EditorView.decorations.from(field)];
+  return field;
 }
 
 // ---- Tables rendered while editing ----
@@ -259,11 +324,37 @@ export function cellOffset(text: string, col: number): number {
   return start;
 }
 
+// Blocks that never hold a table: walking their inline nodes was half the
+// cost of a scan, paid on every key and cursor move.
+const NO_TABLES = new Set([
+  "Paragraph", "ATXHeading1", "ATXHeading2", "ATXHeading3", "ATXHeading4", "ATXHeading5",
+  "ATXHeading6", "SetextHeading1", "SetextHeading2", "FencedCode", "CodeBlock", "HTMLBlock",
+  "CommentBlock", "LinkReference", "HorizontalRule",
+]);
+
+/** Does a table overlap `from`..`to`, edges included? */
+function touchesTable(state: EditorState, from: number, to: number): boolean {
+  let hit = false;
+  syntaxTree(state).iterate({
+    from: Math.max(0, from - 1),
+    to: Math.min(state.doc.length, to + 1),
+    enter: (node) => {
+      if (hit || NO_TABLES.has(node.name)) return false;
+      if (node.name === "Table") {
+        hit = node.from <= to && node.to >= from;
+        return false;
+      }
+    },
+  });
+  return hit;
+}
+
 function buildTableDecos(state: EditorState): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const { from: selFrom, to: selTo } = state.selection.main;
   syntaxTree(state).iterate({
     enter: (node) => {
+      if (NO_TABLES.has(node.name)) return false;
       if (node.name !== "Table") return;
       // Show the source again when the cursor or selection touches the table.
       if (selFrom <= node.to && selTo >= node.from) return false;
@@ -279,14 +370,43 @@ function buildTableDecos(state: EditorState): DecorationSet {
   return builder.finish();
 }
 
+/**
+ * Can this edit make, change or swallow a table? Tables are rows with pipes;
+ * a fence, an HTML block or front matter ("---" on line 1) can swallow one.
+ * The line before and after count too: a row next to the edit may join it.
+ */
+function touchesTables(tr: Transaction): boolean {
+  let hit = false;
+  const near = (doc: Text, from: number, to: number) => {
+    const first = Math.max(1, doc.lineAt(from).number - 1);
+    const last = Math.min(doc.lines, doc.lineAt(to).number + 1);
+    return first === 1 || /[|`~<]/.test(doc.sliceString(doc.line(first).from, doc.line(last).to));
+  };
+  tr.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
+    hit ||= near(tr.startState.doc, fromA, toA) || near(tr.state.doc, fromB, toB);
+  });
+  return hit;
+}
+
 // A state field for the same reason as embedField: block decorations.
 const tableField = StateField.define<DecorationSet>({
   create: buildTableDecos,
-  update: (deco, tr) =>
+  update: (deco, tr) => {
+    // An edit away from tables only shifts them: walking the whole tree for
+    // them was a large part of every keystroke on a big note.
+    if (tr.docChanged && !touchesTables(tr)) deco = deco.map(tr.changes);
     // The tree also grows without edits, as the background parser advances.
-    tr.docChanged || tr.selection || syntaxTree(tr.startState) !== syntaxTree(tr.state)
+    else if (tr.docChanged || syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
+      return buildTableDecos(tr.state);
+    }
+    // A cursor move changes something only when it enters or leaves a table.
+    const was = tr.startState.selection.main.map(tr.changes); // in the new document
+    const is = tr.state.selection.main;
+    return tr.selection &&
+      (touchesTable(tr.state, was.from, was.to) || touchesTable(tr.state, is.from, is.to))
       ? buildTableDecos(tr.state)
-      : deco,
+      : deco;
+  },
   provide: (f) => EditorView.decorations.from(f),
 });
 

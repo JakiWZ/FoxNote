@@ -285,3 +285,16 @@ describe("UnlockPanel", () => {
     expect(skipped).toBe(true);
   });
 });
+
+describe("Impostazioni · Crittografia — Blocca", () => {
+  it("saves and closes the decrypted notes before dropping the key", async () => {
+    const order: string[] = [];
+    const calls = mockCrypto({ crypto_status: SBLOCCATO });
+    const onBeforeLock = async () => void order.push("seal:" + calls.filter((c) => c.cmd === "crypto_lock").length);
+    render(<CryptoSettings vault="/v" onBeforeLock={onBeforeLock} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Blocca" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "crypto_lock")).toBe(true));
+    // Sealed while no lock had been sent yet.
+    expect(order).toEqual(["seal:0"]);
+  });
+});

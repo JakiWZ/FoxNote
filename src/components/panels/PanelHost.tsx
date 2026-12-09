@@ -1,7 +1,7 @@
 // Hosts one of the side panels (files, search, starred, outline, tags,
 // calendar, git) inside a sidebar. App.tsx renders <PanelHost id="files" ... />
 // once per active sidebar; this switch picks the right body.
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, memo } from "react";
 import Icon from "../shell/Icon";
 import StarredPanel from "./StarredPanel";
 import FileTree from "./FileTree";
@@ -54,6 +54,33 @@ export interface PanelHostProps {
   gitRefresh: number;
   setGitRefresh: (updater: (n: number) => number) => void;
 }
+
+/** The headings of the active note. Memoized: a big note has thousands of
+ *  them, and the host re-renders on every keystroke. */
+export const OutlineList = memo(function OutlineList({ outline, mode, setMode }: {
+  outline: OutlineItem[];
+  mode: PanelHostProps["mode"];
+  setMode: PanelHostProps["setMode"];
+}) {
+  if (outline.length === 0) return <div className="tree-empty">Nessun titolo</div>;
+  return outline.map((h, i) => (
+    <div
+      key={i}
+      className="outline-item"
+      style={{ paddingLeft: 8 + (h.level - 1) * 14 }}
+      onClick={() => {
+        if (mode === "live" || mode === "source") setMode("split");
+        setTimeout(() => {
+          document
+            .getElementById("h-" + h.slug)
+            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 60);
+      }}
+    >
+      {h.text}
+    </div>
+  ));
+});
 
 function Lazy({ children }: { children: React.ReactNode }) {
   return (
@@ -166,6 +193,9 @@ export default function PanelHost(props: PanelHostProps) {
           <span>Cerca nel vault</span>
         </div>
         <input
+          spellCheck={false}
+          autoCorrect="off"
+          autoCapitalize="off"
           className="search-input"
           placeholder="Cerca…"
           autoFocus
@@ -200,27 +230,7 @@ export default function PanelHost(props: PanelHostProps) {
           <span>Struttura</span>
         </div>
         <div className="sidepanel-body">
-          {outline.length === 0 ? (
-            <div className="tree-empty">Nessun titolo</div>
-          ) : (
-            outline.map((h, i) => (
-              <div
-                key={i}
-                className="outline-item"
-                style={{ paddingLeft: 8 + (h.level - 1) * 14 }}
-                onClick={() => {
-                  if (mode === "live" || mode === "source") setMode("split");
-                  setTimeout(() => {
-                    document
-                      .getElementById("h-" + h.slug)
-                      ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }, 60);
-                }}
-              >
-                {h.text}
-              </div>
-            ))
-          )}
+          <OutlineList outline={outline} mode={mode} setMode={setMode} />
         </div>
       </>
     );

@@ -40,6 +40,7 @@ import { useVaultSession } from "./hooks/useVaultSession";
 import { useNoteIndex } from "./hooks/useNoteIndex";
 import { useSearch } from "./hooks/useSearch";
 import { useGlobalHotkeys } from "./hooks/useGlobalHotkeys";
+import { useDiskReconcile } from "./hooks/useDiskReconcile";
 import "./styles.css";
 
 type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
@@ -130,11 +131,16 @@ export default function App() {
   const { tree, mdFiles, encrypted, refreshKey, refresh: refreshTree } = useVaultTree(vault);
 
   // ---- Crypto session (auto-lock + lock state) ----
+  // Set once the tabs exist (below); the lock timers call it before dropping the key.
+  const sealOnLock = useRef(async () => {});
+  // Encrypted notes closed by the last lock, reopened after unlocking.
+  const sealedPaths = useRef<string[]>([]);
   const { needsUnlock, setNeedsUnlock } = useCryptoSession(
     vault,
     settings.autoLockMinutes,
     settings.autoLockOnBlur,
-    notify
+    notify,
+    () => sealOnLock.current()
   );
 
   // ---- Tabs (open notes, autosave, history) ----
@@ -150,6 +156,7 @@ export default function App() {
     setRightTab,
     openFile: openTab,
     closeTab,
+    followPath,
     updateContent,
     saveTab,
     saveRight,
@@ -162,6 +169,7 @@ export default function App() {
     reset: resetTabs,
     reloadFromDisk,
     forceReload,
+    sealTabs,
   } = useTabs(vault, {
     notify,
     encrypted,
@@ -185,29 +193,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vault]);
 
-  // Reconcile the active note with disk whenever the watcher reports a vault
-  // change (external editor, git pull, sync tool, another FoxNote window).
-  // Without this, the in-memory tab would survive until the next autosave and
-  // then silently overwrite the external change — a real data-loss path.
-  useEffect(() => {
-    if (!vault || !activePath) return;
-    let cancelled = false;
-    (async () => {
-      const status = await reloadFromDisk(activePath);
-      if (cancelled) return;
-      if (status === "dirty") {
-        const ok = await askConfirm(
-          "La nota attiva è stata modificata esternamente (git pull, un altro editor, " +
-            "sincronizzazione…). Ricaricarla? Le modifiche locali non salvate andranno perse."
-        );
-        if (!cancelled && ok) await forceReload(activePath);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshKey]);
+  useDiskReconcile({ vault, activePath, refreshKey, reloadFromDisk, forceReload, askConfirm });
 
   // ---- Git automation (auto-commit, idle commit, pull on startup) ----
   const { autoCommit: gitAutoCommit } = useGitAutomation(vault, settings, tabs, notify, () =>
@@ -220,7 +206,7 @@ export default function App() {
   // the other modes was work for nothing on every note change.
   const linksPath = mode === "preview" || mode === "split" ? activePath : null;
   const backlinks = useBacklinks(vault, linksPath, activeTab?.name, mdFiles, refreshKey);
-  const unlinked = useUnlinked(vault, linksPath, activeTab?.name, mdFiles);
+  const unlinked = useUnlinked(vault, linksPath, activeTab?.name, refreshKey);
   const outline = useOutline(activeTab?.content);
 
   // ---- Helpers bound to the current vault ----
@@ -246,22 +232,50 @@ export default function App() {
     (path: string) => apiCreateFolder(inVault(), path),
     [inVault]
   );
-  const { canvasPath, canvasData, openCanvas } = useCanvas(readFile, setCenter, notify);
+  const { canvasPath, canvasData, canvasKey, openCanvas, followCanvas, reloadCanvas } = useCanvas(readFile, setCenter, notify);
+  useEffect(() => {
+    void reloadCanvas();
+  }, [refreshKey, reloadCanvas]);
+  // The open board follows its file too: its autosave would write the old path back.
+  const followAll = useCallback(
+    (from: string, to: string | null) => {
+      followPath(from, to);
+      followCanvas(from, to);
+    },
+    [followPath, followCanvas]
+  );
 
   const { knownNotes, resolveNotePath } = useNoteIndex(mdFiles);
 
 
   // ---- Open a note (md or canvas) by path ----
-  const openFile = useCallback(
+  // Like openFile, but says whether the note opened: the tab restore needs it.
+  const openNote = useCallback(
     async (path: string, fromHistory = false) => {
-      if (path.endsWith(".canvas")) return openCanvas(path);
+      if (path.endsWith(".canvas")) return void (await openCanvas(path));
       setCenter("editor");
       rememberRecent(path);
       const res = await openTab(path, fromHistory);
       if (res.kind === "needs-unlock") setNeedsUnlock(true);
+      return res.kind;
     },
     [openTab, rememberRecent, setNeedsUnlock, openCanvas]
   );
+  const openFile = useCallback(
+    async (path: string, fromHistory = false) => void (await openNote(path, fromHistory)),
+    [openNote]
+  );
+
+  // Once locked, rescan: search hits, tags and mentions must drop the text
+  // they took from encrypted notes, which the locked backend no longer reads.
+  useEffect(() => {
+    if (needsUnlock && vault) void refreshTree(vault);
+  }, [needsUnlock, vault, refreshTree]);
+
+  sealOnLock.current = async () => {
+    const closed = await sealTabs(encrypted);
+    sealedPaths.current = [...new Set([...sealedPaths.current, ...closed])];
+  };
 
   const navBackClick = () => {
     const p = navBack();
@@ -273,7 +287,7 @@ export default function App() {
   };
 
   // ---- Per-vault tab persistence (save on leave, restore on enter) ----
-  const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openFile, setActivePath);
+  const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openNote, setActivePath);
 
 
   // ---- File operations (daily note, canvas, templates, export, ...) ----
@@ -284,7 +298,7 @@ export default function App() {
     activePath,
     tabs,
     setTabs,
-    setActivePath,
+    followPath: followAll,
     setMode,
     refreshTree,
     notify,
@@ -307,6 +321,8 @@ export default function App() {
     askInput,
     askConfirm,
     closeTab,
+    saveTab,
+    followPath: followAll,
     openFile,
     createFile,
     createFolder,
@@ -394,7 +410,7 @@ export default function App() {
   );
 
   // ---- Search (debounced) ----
-  const { search, setSearch, hits } = useSearch(vault, mdFiles, panelOpen("search"));
+  const { search, setSearch, hits } = useSearch(vault, mdFiles, panelOpen("search"), refreshKey);
 
   // Load tags when the tag panel opens.
   useEffect(() => {
@@ -402,7 +418,7 @@ export default function App() {
       import("./lib/api").then((m) => m.collectTags(vault)).then(setTags);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layout, vault, mdFiles]);
+  }, [layout, vault, refreshKey]);
 
   const openGraph = useCallback(() => {
     setCenter("graph");
@@ -523,6 +539,7 @@ export default function App() {
         onFitReady={(fit) => { graphFitRef.current = fit; }}
         onFit={() => graphFitRef.current?.()}
         canvasPath={canvasPath}
+        canvasKey={canvasKey}
         canvasData={canvasData}
         saveCanvas={saveCanvas}
         mdFiles={mdFiles}
@@ -590,11 +607,20 @@ export default function App() {
         onSettingsSave={(s) => setSettings(s)}
         onSettingsClose={() => setShowSettings(false)}
         onCryptoChanged={() => { setNeedsUnlock(false); void refreshTree(vault); }}
+        onBeforeLock={() => sealOnLock.current()}
         menu={menu}
         starred={starred}
         onMenuAction={runMenuAction}
         needsUnlock={needsUnlock}
-        onUnlocked={() => { setNeedsUnlock(false); void refreshTree(vault); }}
+        onUnlocked={() => {
+          setNeedsUnlock(false);
+          void refreshTree(vault);
+          const reopen = sealedPaths.current;
+          sealedPaths.current = [];
+          void (async () => {
+            for (const p of reopen) await openFile(p);
+          })();
+        }}
         onSkipUnlock={() => setNeedsUnlock(false)}
         showHelp={showHelp}
         onHelpClose={() => setShowHelp(false)}

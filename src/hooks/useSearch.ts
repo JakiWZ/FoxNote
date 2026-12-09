@@ -2,7 +2,13 @@
 import { useEffect, useState } from "react";
 import { searchVault, type SearchHit } from "../lib/api";
 
-export function useSearch(vault: string | null, mdFiles: [string, string][], open: boolean) {
+export function useSearch(
+  vault: string | null,
+  mdFiles: [string, string][],
+  open: boolean,
+  /** Bumped by every vault rescan: a note's new text can change the hits. */
+  refreshKey = 0
+) {
   const [search, setSearch] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
 
@@ -32,7 +38,7 @@ export function useSearch(vault: string | null, mdFiles: [string, string][], ope
       }
     }, 220);
     return () => clearTimeout(h);
-  }, [search, open, vault, mdFiles]);
+  }, [search, open, vault, mdFiles, refreshKey]);
 
   return { search, setSearch, hits };
 }

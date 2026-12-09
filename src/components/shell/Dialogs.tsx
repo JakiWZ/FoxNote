@@ -39,6 +39,9 @@ export function InputDialog({
         {kind === "input" && (
           <input
             ref={inputRef}
+            spellCheck={false}
+            autoCorrect="off"
+            autoCapitalize="off"
             className="dialog-input"
             value={value}
             onChange={(e) => setValue(e.target.value)}
@@ -102,6 +105,9 @@ export function EmbedDialog({
         <h2 style={{ fontSize: 15 }}>Incorpora contenuto</h2>
         <input
           ref={inputRef}
+          spellCheck={false}
+          autoCorrect="off"
+          autoCapitalize="off"
           className="dialog-input"
           placeholder="https://…  oppure  cartella/file.pdf"
           value={value}

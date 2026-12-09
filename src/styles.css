@@ -735,6 +735,7 @@ a.embed-load, .preview a.embed-load { display: inline-block; color: #fff; text-d
 }
 .preview .tag:hover { text-decoration: none; filter: brightness(1.15); }
 .preview .task-cb { margin-right: 8px; cursor: pointer; accent-color: var(--accent); }
+.cm-task { margin: 0 2px; vertical-align: middle; cursor: pointer; accent-color: var(--accent); }
 .preview li.task-list-item { list-style: none; margin-left: -1.2em; }
 .preview .embed-img { max-width: 100%; border-radius: 8px; margin: .6em 0; }
 .preview .embed-note {
@@ -1643,6 +1644,16 @@ a.embed-load, .preview a.embed-load { display: inline-block; color: #fff; text-d
 }
 .board-card:hover { border-color: var(--accent); }
 .board-dragging { opacity: 0.4; }
+.board-more {
+  padding: 6px;
+  background: none;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.board-more:hover { color: var(--text); border-color: var(--accent); }
 .board-ghost {
   position: fixed;
   z-index: 70;

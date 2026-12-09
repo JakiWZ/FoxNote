@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { Profiler } from "react";
 import { render, fireEvent } from "@testing-library/react";
 import BaseBoard from "./BaseBoard";
 import type { BaseColumn, BaseResult } from "../../lib/api";
@@ -123,5 +124,48 @@ describe("BaseBoard", () => {
   it("senza proprietà di raggruppamento non disegna niente", () => {
     const { container } = render(<BaseBoard result={{ ...result, groupBy: null }} onMove={vi.fn()} onOpenNote={vi.fn()} />);
     expect(container.querySelector(".board")).toBeNull();
+  });
+});
+
+describe("BaseBoard con molte carte", () => {
+  const many = (n: number): BaseResult => ({
+    ...result,
+    subGroupBy: null,
+    rows: Array.from({ length: n }, (_, i) => ({
+      path: `/v/n${i}.md`,
+      name: `nota ${i}`,
+      folder: "/",
+      values: { status: "Da fare" },
+    })),
+  });
+  const pointer = (type: string, x: number, y: number) =>
+    new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 });
+
+  it("draws the first 60 cards of a cell and shows the rest on request", () => {
+    const { container, getByRole } = render(<BaseBoard result={many(150)} onMove={vi.fn()} onOpenNote={vi.fn()} />);
+    expect(container.querySelectorAll(".board-card")).toHaveLength(60);
+    fireEvent.click(getByRole("button", { name: "Mostra altre 60 (90 nascoste)" }));
+    expect(container.querySelectorAll(".board-card")).toHaveLength(120);
+    fireEvent.click(getByRole("button", { name: "Mostra altre 30 (30 nascoste)" }));
+    expect(container.querySelectorAll(".board-card")).toHaveLength(150);
+    expect(container.querySelector(".board-more")).toBeNull();
+  });
+
+  it("moving a dragged card does not redraw the board", () => {
+    let commits = 0;
+    const { container } = render(
+      <Profiler id="b" onRender={() => commits++}>
+        <BaseBoard result={many(20)} onMove={vi.fn()} onOpenNote={vi.fn()} />
+      </Profiler>
+    );
+    fireEvent(card(container, "nota 0"), pointer("pointerdown", 10, 10));
+    fireEvent(window, pointer("pointermove", 60, 40));
+    const afterStart = commits;
+    for (let i = 0; i < 30; i++) fireEvent(window, pointer("pointermove", 60 + i, 40 + i));
+    expect(commits).toBe(afterStart);
+    const ghost = container.querySelector<HTMLElement>(".board-ghost")!;
+    expect([ghost.style.left, ghost.style.top]).toEqual(["99px", "79px"]);
+    fireEvent(window, pointer("pointerup", 89, 69));
+    expect(container.querySelector(".board-ghost")).toBeNull();
   });
 });

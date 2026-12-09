@@ -245,18 +245,24 @@ pub(crate) fn assert_parent_within(base: &Path, child: &Path) -> Result<(), Stri
     assert_within(base, esistente)
 }
 
-/// Tutte le note markdown sotto `dir`, ricorsivamente, saltando i nomi nascosti.
-/// Condivisa con `crypto.rs` per le operazioni su un'intera cartella.
-pub(crate) fn notes_under(dir: &str) -> Vec<PathBuf> {
+/// The files under `dir`, skipping hidden names (`.git`, `.trash`, ...) below it,
+/// which are not even walked. Only names under `dir` count: a vault inside a
+/// hidden folder (`~/.notes/Vault`) is walked like any other.
+pub(crate) fn visible_files(dir: impl AsRef<Path>) -> impl Iterator<Item = PathBuf> {
     WalkDir::new(dir)
         .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'))
         .filter_map(|e| e.ok())
-        .map(|e| e.path().to_path_buf())
-        .filter(|p| {
-            !p.components()
-                .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-                && p.extension().and_then(|e| e.to_str()) == Some("md")
-        })
+        // Not `is_file`: a symlinked note counts, as in the file tree (`build_tree`).
+        .filter(|e| !e.file_type().is_dir())
+        .map(|e| e.into_path())
+}
+
+/// Tutte le note markdown sotto `dir`, ricorsivamente, saltando i nomi nascosti.
+/// Condivisa con `crypto.rs` per le operazioni su un'intera cartella.
+pub(crate) fn notes_under(dir: impl AsRef<Path>) -> Vec<PathBuf> {
+    visible_files(dir)
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("md"))
         .collect()
 }
 

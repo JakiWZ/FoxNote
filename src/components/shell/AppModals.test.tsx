@@ -15,7 +15,7 @@ const base: React.ComponentProps<typeof AppModals> = {
   onPickFile: noop, paletteFiles: [],
   templatePicker: false, templateFiles: [], onTemplatePick: noop, onTemplateClose: noop,
   showTrash: false, onTrashClose: noop, onTrashChanged: noop,
-  showSettings: false, settings: DEFAULT_SETTINGS, vault: "/v", onSettingsSave: noop,
+  showSettings: false, settings: DEFAULT_SETTINGS, vault: "/v", onSettingsSave: noop, onBeforeLock: async () => {},
   onSettingsClose: noop, onCryptoChanged: noop,
   menu: null, starred: [], onMenuAction: noop,
   needsUnlock: false, onUnlocked: noop, onSkipUnlock: noop,

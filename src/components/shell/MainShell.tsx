@@ -3,7 +3,7 @@
 // area centrale (CenterView o editor + tabbar), terminale opzionale,
 // sidepanel destro, ActivityBar di deistra. App.tsx passa le props già
 // preparate; MainShell non possiede stato.
-import { Suspense, lazy, useState } from "react";
+import { Suspense, lazy, useDeferredValue, useMemo, useState } from "react";
 import type { TerminalRequest } from "../terminal/TerminalPanel";
 import ActivityBar from "../panels/ActivityBar";
 import PanelHost, { type PanelHostProps } from "../panels/PanelHost";
@@ -12,6 +12,7 @@ import TabBar from "./TabBar";
 import CenterView from "../views/CenterView";
 import EditorArea from "../editor/EditorArea";
 import Icon from "./Icon";
+import { countWords } from "../../lib/noteStats";
 import type { PanelLayout } from "../../lib/panels";
 import { movePanel, togglePanel } from "../../lib/panels";
 import type { Tab } from "../../hooks/useTabs";
@@ -71,6 +72,7 @@ export interface MainShellProps {
   onFitReady: (fit: () => void) => void;
   onFit: () => void;
   canvasPath: string | null;
+  canvasKey: number;
   canvasData: CanvasData;
   saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<void>;
   mdFiles: [string, string][];
@@ -120,6 +122,17 @@ export interface MainShellProps {
   setTermH: (n: number) => void;
 }
 
+// Deferred: the count scans the whole note, and typing must not wait for it.
+function NoteStats({ content }: { content: string }) {
+  const text = useDeferredValue(content);
+  const words = useMemo(() => countWords(text), [text]);
+  return (
+    <span>
+      {text.length} caratteri · {words} parole
+    </span>
+  );
+}
+
 // Generic horizontal/vertical drag-resize helper.
 function startDrag(
   e: React.MouseEvent,
@@ -147,7 +160,7 @@ export default function MainShell(props: MainShellProps) {
     dark, toggleTheme, setShowTerminal, setShowTrash, setShowSettings, setShowHelp,
     onHome, vaults, onSwitchVault, onOpenPalette,
     center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
-    onFitReady, onFit, canvasPath, canvasData, saveCanvas,
+    onFitReady, onFit, canvasPath, canvasKey, canvasData, saveCanvas,
     mdFiles, vault,
     tabs, activePath, activeTab, pinned, canGoBack, canGoForward,
     setActivePath, setPinned, closeTab, onNavBack, onNavForward, openFile,
@@ -230,6 +243,7 @@ export default function MainShell(props: MainShellProps) {
               onFitReady={onFitReady}
               onFit={onFit}
               canvasPath={canvasPath}
+              canvasKey={canvasKey}
               canvasData={canvasData}
               saveCanvas={saveCanvas}
               mdFiles={mdFiles}
@@ -356,12 +370,7 @@ export default function MainShell(props: MainShellProps) {
       <div className="statusbar">
         <VaultSwitcher current={vault} vaults={vaults} onSwitch={onSwitchVault} onManage={onHome} />
         <span>{mdFiles.length} note</span>
-        {activeTab && (
-          <span>
-            {activeTab.content.length} caratteri ·{" "}
-            {activeTab.content.split(/\s+/).filter(Boolean).length} parole
-          </span>
-        )}
+        {activeTab && <NoteStats content={activeTab.content} />}
         <span className="spacer" style={{ flex: 1 }} />
         <span className="clickable statusitem" onClick={onOpenPalette}>
           <Icon name="command" size={12} /> Apri nota
