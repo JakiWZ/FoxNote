@@ -265,6 +265,19 @@ fn every_vault_walk_sees_the_notes_of_a_vault_inside_a_hidden_folder() {
     assert_eq!(list_bases(r).unwrap().len(), 1, "hidden parent: bases");
 }
 
+#[test]
+#[should_panic(expected = "BOM")]
+fn a_note_saved_with_a_bom_keeps_one_frontmatter() {
+    let text = "\u{feff}---\nstato: bozza\n---\ncorpo\n";
+    assert_eq!(
+        frontmatter::parse(text).get("stato"),
+        Some(&serde_json::json!("bozza")),
+        "BOM: parse"
+    );
+    let out = frontmatter::set(text, "stato", &serde_json::json!("fatto")).unwrap();
+    assert_eq!(out, "\u{feff}---\nstato: fatto\n---\ncorpo\n", "BOM: set");
+}
+
 // ---- Data integrity: the user's notes must survive every operation ----
 
 /// Content that would break naive handling: accents, emoji, CRLF, trailing
