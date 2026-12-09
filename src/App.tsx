@@ -287,6 +287,7 @@ export default function App() {
     askInput,
     askConfirm,
     closeTab,
+    saveTab,
     followPath,
     openFile,
     createFile,

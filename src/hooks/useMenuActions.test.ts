@@ -63,13 +63,13 @@ describe("menu del file tree", () => {
     expect(deps.followPath).toHaveBeenCalledWith("/v/Progetti", null);
   });
 
-  it.fails("cancelling encryption leaves the note open", async () => {
+  it("cancelling encryption leaves the note open", async () => {
     const { deps, run } = setup({ name: "Idea.md", path: "/v/Idea.md", is_dir: false }, "", false);
     await run("crypt");
     expect(deps.closeTab).not.toHaveBeenCalled();
   });
 
-  it.fails("unsaved edits are saved before the note is encrypted", async () => {
+  it("unsaved edits are saved before the note is encrypted", async () => {
     order.length = 0;
     const { deps, run } = setup({ name: "Idea.md", path: "/v/Idea.md", is_dir: false }, "");
     await run("crypt");

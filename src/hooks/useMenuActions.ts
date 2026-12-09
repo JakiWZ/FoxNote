@@ -34,6 +34,7 @@ export interface MenuOpsDeps {
   askInput: (title: string, initial?: string) => Promise<string | null>;
   askConfirm: (title: string) => Promise<boolean>;
   closeTab: (path: string) => void;
+  saveTab: (path: string) => Promise<void>;
   /** Move or close the open tabs of a renamed or deleted note or folder (see useTabs). */
   followPath: (from: string, to: string | null) => void;
   openFile: (path: string) => void | Promise<void>;
@@ -46,7 +47,7 @@ export interface MenuOpsDeps {
 export function useMenuActions(deps: MenuOpsDeps) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const {
-    vault, refreshTree, notify, askInput, askConfirm, closeTab, followPath, openFile,
+    vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, followPath, openFile,
     createFile, createFolder, toggleStar, renamePath,
   } = deps;
 
@@ -156,23 +157,18 @@ export function useMenuActions(deps: MenuOpsDeps) {
         await refreshTree(vault);
       } else if (action === "crypt") {
         const already = await cryptoNoteEncrypted(node.path);
-        if (already) {
-          if (
-            await askConfirm(
-              `Togliere la cifratura da "${node.name}"? Il contenuto tornerà leggibile sul disco.`
-            )
-          ) {
-            await cryptoDecryptNote(vault, node.path);
-          }
-        } else if (
-          await askConfirm(
-            `Cifrare "${node.name}"? Senza la password del vault non sarà più recuperabile, nemmeno da te.`
-          )
-        ) {
-          await cryptoEncryptNote(vault, node.path);
+        const ok = await askConfirm(
+          already
+            ? `Togliere la cifratura da "${node.name}"? Il contenuto tornerà leggibile sul disco.`
+            : `Cifrare "${node.name}"? Senza la password del vault non sarà più recuperabile, nemmeno da te.`
+        );
+        if (ok) {
+          // The backend converts the text on disk: unsaved edits must get there first.
+          await saveTab(node.path);
+          await (already ? cryptoDecryptNote : cryptoEncryptNote)(vault, node.path);
+          closeTab(node.path);
+          await refreshTree(vault);
         }
-        closeTab(node.path);
-        await refreshTree(vault);
       } else if (action === "delete") {
         if (await askConfirm(`Spostare "${node.name}" nel cestino (.trash)?`)) {
           await deletePath(vault, node.path);
@@ -183,7 +179,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
     } catch (e) {
       notify(String(e));
     }
-  }, [menu, vault, refreshTree, notify, askInput, askConfirm, closeTab, followPath, openFile, createFile, createFolder, toggleStar, renamePath]);
+  }, [menu, vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, followPath, openFile, createFile, createFolder, toggleStar, renamePath]);
 
   return { menu, setMenu, runMenuAction };
 }
