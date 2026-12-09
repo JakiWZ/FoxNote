@@ -26,7 +26,7 @@ describe("OutlineList", () => {
     expect(screen.getByText("Nessun titolo")).toBeTruthy();
   });
 
-  it.fails("is not redrawn when the parent re-renders with the same headings", () => {
+  it("is not redrawn when the parent re-renders with the same headings", () => {
     // Count the passes over the headings: the work a redraw costs.
     const list = [...outline];
     const map = vi.spyOn(list, "map");

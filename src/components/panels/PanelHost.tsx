@@ -1,7 +1,7 @@
 // Hosts one of the side panels (files, search, starred, outline, tags,
 // calendar, git) inside a sidebar. App.tsx renders <PanelHost id="files" ... />
 // once per active sidebar; this switch picks the right body.
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, memo } from "react";
 import Icon from "../shell/Icon";
 import StarredPanel from "./StarredPanel";
 import FileTree from "./FileTree";
@@ -55,8 +55,9 @@ export interface PanelHostProps {
   setGitRefresh: (updater: (n: number) => number) => void;
 }
 
-/** The headings of the active note. */
-export function OutlineList({ outline, mode, setMode }: {
+/** The headings of the active note. Memoized: a big note has thousands of
+ *  them, and the host re-renders on every keystroke. */
+export const OutlineList = memo(function OutlineList({ outline, mode, setMode }: {
   outline: OutlineItem[];
   mode: PanelHostProps["mode"];
   setMode: PanelHostProps["setMode"];
@@ -79,7 +80,7 @@ export function OutlineList({ outline, mode, setMode }: {
       {h.text}
     </div>
   ));
-}
+});
 
 function Lazy({ children }: { children: React.ReactNode }) {
   return (
