@@ -50,7 +50,14 @@ pub fn run() {
         })
         .setup(|app| {
             unfurl::prune_cache(app.handle());
+            #[cfg(target_os = "macos")]
+            app.set_menu(menu_with_quit(app.handle())?)?;
             Ok(())
+        })
+        .on_menu_event(|app, event| {
+            if event.id() == "quit" && !start_quit(app) {
+                app.exit(0);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             // git
@@ -163,6 +170,28 @@ pub fn run() {
                 }
             }
         });
+}
+
+/// The default menu, with Quit (⌘Q) going through `start_quit`: the built-in
+/// item calls macOS `terminate:` directly, with no ExitRequested to stop it.
+#[cfg(target_os = "macos")]
+fn menu_with_quit(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem};
+    let menu = Menu::default(app)?;
+    if let Some(app_menu) = menu.items()?.first().and_then(|m| m.as_submenu().cloned()) {
+        if let Some(quit) = app_menu.items()?.last() {
+            app_menu.remove(quit)?;
+        }
+        let label = format!("Quit {}", app.package_info().name);
+        app_menu.append(&MenuItem::with_id(
+            app,
+            "quit",
+            label,
+            true,
+            Some("CmdOrCtrl+Q"),
+        )?)?;
+    }
+    Ok(menu)
 }
 
 static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
