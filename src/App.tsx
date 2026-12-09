@@ -238,15 +238,21 @@ export default function App() {
 
 
   // ---- Open a note (md or canvas) by path ----
-  const openFile = useCallback(
+  // Like openFile, but says whether the note opened: the tab restore needs it.
+  const openNote = useCallback(
     async (path: string, fromHistory = false) => {
-      if (path.endsWith(".canvas")) return openCanvas(path);
+      if (path.endsWith(".canvas")) return void (await openCanvas(path));
       setCenter("editor");
       rememberRecent(path);
       const res = await openTab(path, fromHistory);
       if (res.kind === "needs-unlock") setNeedsUnlock(true);
+      return res.kind;
     },
     [openTab, rememberRecent, setNeedsUnlock, openCanvas]
+  );
+  const openFile = useCallback(
+    async (path: string, fromHistory = false) => void (await openNote(path, fromHistory)),
+    [openNote]
   );
 
   // Once locked, rescan: search hits, tags and mentions must drop the text
@@ -270,7 +276,7 @@ export default function App() {
   };
 
   // ---- Per-vault tab persistence (save on leave, restore on enter) ----
-  const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openFile, setActivePath);
+  const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openNote, setActivePath);
 
 
   // ---- File operations (daily note, canvas, templates, export, ...) ----

@@ -68,7 +68,8 @@ export function useVaultTabs(
   vault: string | null,
   tabs: Tab[],
   activePath: string | null,
-  openFile: (path: string) => void | Promise<void>,
+  /** May report "error" or "needs-unlock" when the note could not be opened. */
+  openFile: (path: string) => unknown,
   setActivePath: (path: string) => void
 ) {
   // Traccia l'ultimo vault per cui abbiamo fatto restore, così non reidratiamo
@@ -108,12 +109,15 @@ export function useVaultTabs(
       // risulta attivo è quello la cui lettura da disco finisce per ultima,
       // non necessariamente quello che l'utente aveva a fuoco quando ha
       // lasciato il vault (bug fix).
+      const failed = new Set<string>();
       for (const p of paths) {
         if (cancelled) return;
-        await openFile(p);
+        const res = await openFile(p);
+        if (res === "error" || res === "needs-unlock") failed.add(p);
       }
       if (cancelled) return;
-      if (active) setActivePath(active);
+      // A note gone while the app was closed: the last opened tab stays active.
+      if (active && !failed.has(active)) setActivePath(active);
       liveRef.current = vault;
     })();
     return () => {

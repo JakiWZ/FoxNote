@@ -164,3 +164,17 @@ describe("useVaultTabs — salvataggio continuo", () => {
     expect(loadVaultTabs(VAULT_B).paths).not.toContain(`${VAULT_A}/n1.md`);
   });
 });
+
+// A note deleted while the app was closed: its tab cannot come back, and
+// making it the active one left the editor blank beside the restored tabs.
+describe("useVaultTabs — nota sparita al ripristino", () => {
+  it("does not activate a saved tab that failed to open", async () => {
+    saveVaultTabs(VAULT_A, ["/a/x.md", "/a/gone.md"], "/a/gone.md");
+    const openFile = vi.fn(async (p: string) => (p === "/a/gone.md" ? "error" : "note"));
+    const setActivePath = vi.fn();
+    renderHook(() => useVaultTabs(VAULT_A, [], null, openFile, setActivePath));
+    await waitFor(() => expect(openFile).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(setActivePath).not.toHaveBeenCalledWith("/a/gone.md");
+  });
+});
