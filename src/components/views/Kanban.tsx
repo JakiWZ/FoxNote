@@ -147,7 +147,13 @@ export default function Kanban({ content, onChange }: Props) {
                     className="kanban-card-text"
                     rows={1}
                     value={card.text}
-                    onChange={(e) => editCard(ci, di, e.target.value)}
+                    // A card is one Markdown line: a newline would split it or hide text in the note.
+                    onChange={(e) => editCard(ci, di, e.target.value.replace(/\s*\n\s*/g, " "))}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }}
                   />
                   <button className="kanban-x" onClick={() => dropCard(ci, di)}>
                     <Icon name="x" size={11} />

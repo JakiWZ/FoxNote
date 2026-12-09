@@ -20,7 +20,7 @@ function setup() {
 }
 
 describe("Kanban card text", () => {
-  it.fails("Enter confirms the card instead of writing a newline", () => {
+  it("Enter confirms the card instead of writing a newline", () => {
     const { file, cardText } = setup();
     cardText(0).focus();
     const typed = fireEvent.keyDown(cardText(0), { key: "Enter" });
@@ -29,7 +29,7 @@ describe("Kanban card text", () => {
     expect(file.content).toBe(NOTE);
   });
 
-  it.fails("pasted lines stay in one card, joined by spaces", () => {
+  it("pasted lines stay in one card, joined by spaces", () => {
     const { file, cards, cardText } = setup();
     fireEvent.change(cardText(0), { target: { value: "uno\r\n- nuova\n\naltro" } });
     expect(cards()).toEqual(["uno - nuova altro", "due"]);
