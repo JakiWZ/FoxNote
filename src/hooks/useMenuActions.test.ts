@@ -33,7 +33,7 @@ function setup(node: MenuNode, answer: string) {
 }
 
 describe("menu del file tree", () => {
-  it.fails("renaming a folder keeps it where it is and moves its open notes", async () => {
+  it("renaming a folder keeps it where it is and moves its open notes", async () => {
     const { deps, run } = setup({ name: "Progetti", path: "/v/Progetti", is_dir: true }, "Lavoro");
     await run("rename");
     expect(deps.notify).not.toHaveBeenCalled();

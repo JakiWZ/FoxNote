@@ -99,7 +99,9 @@ export function useMenuActions(deps: MenuOpsDeps) {
         if (node.is_dir) {
           const name = await askInput("Rinomina cartella:", cur);
           if (name && name !== cur) {
-            const result = await renamePath(vault, node.path, `${dir}/${name.trim()}`);
+            // `dir` is the folder itself here: the new name goes in its parent.
+            const parent = node.path.slice(0, node.path.lastIndexOf("/"));
+            const result = await renamePath(vault, node.path, `${parent}/${name.trim()}`);
             warnIfLinksUnresolved(result);
             followPath(node.path, result.path);
             await refreshTree(vault);
