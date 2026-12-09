@@ -29,7 +29,7 @@ describe("useOutline", () => {
     expect(outline("testo\n## Fine")).toHaveLength(1);
   });
 
-  it.fails("notes with Windows line endings have headings too", () => {
+  it("notes with Windows line endings have headings too", () => {
     expect(outline("# Uno\r\ntesto\r\n## Due\r\n")).toEqual([
       { level: 1, text: "Uno", slug: "uno" },
       { level: 2, text: "Due", slug: "due" },
