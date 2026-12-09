@@ -42,7 +42,7 @@ function buildLines(
       // The link target (alias stripped, #heading stripped) is what we navigate to.
       const target = targetRaw.trim().replace(/#.*$/, "");
       if (!target) continue;
-      const cls = knownNotes.has(target.toLowerCase()) ? "" : " missing";
+      const cls = knownNotes.has(target.toLowerCase().replace(/\.md$/, "")) ? "" : " missing";
       if (line.number === cursorLine) {
         // Raw: keep the whole `[[...]]` visible and editable.
         decos.push(raw(cls, target).range(start, end));

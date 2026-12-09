@@ -202,7 +202,7 @@ describe("Preview — modifica della nota con embed già caricati", () => {
     expect(container.querySelector("a.wikilink.missing")).toBeNull();
   });
 
-  it.fails("does not mark [[Note.md]] as missing when the note exists", async () => {
+  it("does not mark [[Note.md]] as missing when the note exists", async () => {
     const { container } = render(<Preview {...base} knownNotes={new Set(["nota"])} content={"[[Nota.md]]"} />);
     await waitFor(() => expect(container.querySelector("a.wikilink")).toBeTruthy());
     expect(container.querySelector("a.wikilink.missing")).toBeNull();

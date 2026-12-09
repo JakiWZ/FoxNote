@@ -539,7 +539,7 @@ export default function Preview({
     }
     // Mark missing wikilinks.
     hostRef.current?.querySelectorAll("a.wikilink").forEach((el) => {
-      const name = decodeURIComponent(el.getAttribute("data-wiki") || "").toLowerCase();
+      const name = decodeURIComponent(el.getAttribute("data-wiki") || "").toLowerCase().replace(/\.md$/, "");
       el.classList.toggle("missing", !knownNotes.has(name));
     });
     // With memory saver on, embeds load on click only: restore those the user

@@ -121,7 +121,7 @@ describe("wikilinkDecorations — missing tint", () => {
   });
 
   // Clicking [[Foo.md]] opens Foo: it is not a missing note.
-  it.fails("takes a target written with .md for the note", () => {
+  it("takes a target written with .md for the note", () => {
     const { marks } = decosOf("x\n[[Foo.MD|alias]]", ["foo"], 0);
     expect(marks[0].cls).not.toContain("missing");
   });
