@@ -26,6 +26,22 @@ describe("Canvas — salvataggio", () => {
     expect(onSave.mock.calls[0][0].nodes).toHaveLength(2);
   });
 
+  it.fails("saves an edit when the board closes before the wait is over", () => {
+    const onSave = vi.fn();
+    const { unmount } = show(onSave);
+    fireEvent.click(screen.getByTitle("Aggiungi scheda di testo"));
+    act(() => vi.advanceTimersByTime(100));
+    unmount();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0].nodes).toHaveLength(2);
+  });
+
+  it("does not save on close when nothing changed", () => {
+    const onSave = vi.fn();
+    show(onSave).unmount();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("does not write the board again when only the parent re-renders", () => {
     const onSave = vi.fn();
     const data = board();
