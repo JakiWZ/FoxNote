@@ -64,3 +64,26 @@ describe("useGitAutomation — commit quando la nota è ferma", () => {
     expect(gitCommit).not.toHaveBeenCalled();
   });
 });
+
+describe("useGitAutomation — commit periodico", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.mocked(gitCommit).mockClear();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it.fails("commits every N minutes while the user keeps typing", async () => {
+    const settings: Settings = { ...DEFAULT_SETTINGS, gitAutoCommitMinutes: 1 };
+    // Like App: a fresh callback on every render.
+    const hook = renderHook(
+      ({ t }: { t: TabLike[] }) => useGitAutomation("/v", settings, t, () => {}, () => {}),
+      { initialProps: { t: [tab("a")] } }
+    );
+    for (let i = 0; i < 70; i++) {
+      act(() => vi.advanceTimersByTime(1_000));
+      hook.rerender({ t: [tab("a" + i)] });
+    }
+    await flush();
+    expect(gitCommit).toHaveBeenCalledTimes(1);
+  });
+});
