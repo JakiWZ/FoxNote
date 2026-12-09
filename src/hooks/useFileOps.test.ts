@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { useFileOps, type FileOpsDeps } from "./useFileOps";
 
@@ -21,6 +21,8 @@ function setup() {
     refreshTree: vi.fn(async () => {}),
     notify: vi.fn(),
     openFile: vi.fn(),
+    askInput: vi.fn(async () => "Nota"),
+    readFile: vi.fn(async () => "{{date}} {{title}}"),
   } as unknown as FileOpsDeps;
   const { result } = renderHook(() => useFileOps(deps));
   return { ops: result.current, deps, createFile };
@@ -33,6 +35,32 @@ describe("openDay", () => {
     expect(createFile).toHaveBeenCalledTimes(1);
     expect(deps.notify).not.toHaveBeenCalled();
     expect(deps.openFile).toHaveBeenCalledWith("/v/2026-12-01.md");
+  });
+});
+
+// "Today" is the user's day, not UTC's: at 00:30 in Rome UTC is still yesterday.
+describe("dates are local", () => {
+  const tz = process.env.TZ;
+  beforeEach(() => {
+    process.env.TZ = "Europe/Rome";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-08T23:30:00Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    process.env.TZ = tz;
+  });
+
+  it.fails("today's daily note is the local day", async () => {
+    const { ops, deps } = setup();
+    await ops.openDailyNote();
+    expect(deps.openFile).toHaveBeenCalledWith("/v/2026-12-09.md");
+  });
+
+  it.fails("{{date}} in a template is the local day", async () => {
+    const { ops, deps } = setup();
+    await ops.newFromTemplate("/v/T.md");
+    expect(deps.writeFile).toHaveBeenCalledWith("/v/Nota.md", "2026-12-09 Nota");
   });
 });
 
