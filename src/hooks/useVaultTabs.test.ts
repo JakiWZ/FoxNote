@@ -139,7 +139,7 @@ describe("useVaultTabs — salvataggio continuo", () => {
       { initialProps: { vault, tabs, active } }
     );
 
-  it.fails("stores the open tabs as they change, without leaving the vault", async () => {
+  it("stores the open tabs as they change, without leaving the vault", async () => {
     const h = render(VAULT_A, [], null);
     h.rerender({ vault: VAULT_A, tabs: [tab(`${VAULT_A}/n1.md`)], active: `${VAULT_A}/n1.md` });
     await waitFor(() =>

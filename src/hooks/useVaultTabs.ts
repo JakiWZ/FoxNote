@@ -74,6 +74,9 @@ export function useVaultTabs(
   // Traccia l'ultimo vault per cui abbiamo fatto restore, così non reidratiamo
   // i tab a ogni render.
   const lastRestoredRef = useRef<string | null>(null);
+  // The vault whose saved tabs are back on screen: until then, storing the
+  // (still empty) list would wipe the one being restored.
+  const liveRef = useRef<string | null>(null);
 
   // Salva i path dei tab del vault corrente. Va chiamato esplicitamente prima
   // di lasciare il vault (cambio via switcher, Home, chiusura app…).
@@ -91,10 +94,14 @@ export function useVaultTabs(
     }
     if (lastRestoredRef.current === vault) return;
     lastRestoredRef.current = vault;
+    liveRef.current = null;
     const { paths, active } = loadVaultTabs(vault);
     // Se non c'è nulla di salvato, non facciamo nulla: l'utente parte da
     // una sessione pulita. Se c'è, riapriamo gli stessi path.
-    if (paths.length === 0) return;
+    if (paths.length === 0) {
+      liveRef.current = vault;
+      return;
+    }
     let cancelled = false;
     (async () => {
       // Apertura sequenziale, non "fire and forget": altrimenti il tab che
@@ -105,13 +112,29 @@ export function useVaultTabs(
         if (cancelled) return;
         await openFile(p);
       }
-      if (!cancelled && active) setActivePath(active);
+      if (cancelled) return;
+      if (active) setActivePath(active);
+      liveRef.current = vault;
     })();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vault]);
+
+  // Store the list whenever it changes: quitting the app (Cmd+Q, shutdown)
+  // never goes through saveBeforeLeave. Keyed on paths, not on tabs, so
+  // typing in a note does not write to localStorage on every key.
+  const inVault = vault
+    ? tabs.filter((t) => t.path.startsWith(vault) && "/\\".includes(t.path[vault.length] ?? "-"))
+    : [];
+  const pathsKey = inVault.map((t) => t.path).join("\n");
+  useEffect(() => {
+    // Right after a switch the previous vault's tabs can still be here: they
+    // are filtered out above, and nothing is stored before the restore ends.
+    if (!vault || liveRef.current !== vault) return;
+    saveVaultTabs(vault, pathsKey ? pathsKey.split("\n") : [], activePath);
+  }, [vault, pathsKey, activePath]);
 
   return { saveBeforeLeave };
 }
