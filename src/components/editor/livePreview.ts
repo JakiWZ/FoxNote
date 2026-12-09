@@ -259,11 +259,37 @@ export function cellOffset(text: string, col: number): number {
   return start;
 }
 
+// Blocks that never hold a table: walking their inline nodes was half the
+// cost of a scan, paid on every key and cursor move.
+const NO_TABLES = new Set([
+  "Paragraph", "ATXHeading1", "ATXHeading2", "ATXHeading3", "ATXHeading4", "ATXHeading5",
+  "ATXHeading6", "SetextHeading1", "SetextHeading2", "FencedCode", "CodeBlock", "HTMLBlock",
+  "CommentBlock", "LinkReference", "HorizontalRule",
+]);
+
+/** Does a table overlap `from`..`to`, edges included? */
+function touchesTable(state: EditorState, from: number, to: number): boolean {
+  let hit = false;
+  syntaxTree(state).iterate({
+    from: Math.max(0, from - 1),
+    to: Math.min(state.doc.length, to + 1),
+    enter: (node) => {
+      if (hit || NO_TABLES.has(node.name)) return false;
+      if (node.name === "Table") {
+        hit = node.from <= to && node.to >= from;
+        return false;
+      }
+    },
+  });
+  return hit;
+}
+
 function buildTableDecos(state: EditorState): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const { from: selFrom, to: selTo } = state.selection.main;
   syntaxTree(state).iterate({
     enter: (node) => {
+      if (NO_TABLES.has(node.name)) return false;
       if (node.name !== "Table") return;
       // Show the source again when the cursor or selection touches the table.
       if (selFrom <= node.to && selTo >= node.from) return false;
@@ -282,11 +308,19 @@ function buildTableDecos(state: EditorState): DecorationSet {
 // A state field for the same reason as embedField: block decorations.
 const tableField = StateField.define<DecorationSet>({
   create: buildTableDecos,
-  update: (deco, tr) =>
+  update: (deco, tr) => {
     // The tree also grows without edits, as the background parser advances.
-    tr.docChanged || tr.selection || syntaxTree(tr.startState) !== syntaxTree(tr.state)
+    if (tr.docChanged || syntaxTree(tr.startState) !== syntaxTree(tr.state)) {
+      return buildTableDecos(tr.state);
+    }
+    // A cursor move changes something only when it enters or leaves a table.
+    const was = tr.startState.selection.main;
+    const is = tr.state.selection.main;
+    return tr.selection &&
+      (touchesTable(tr.state, was.from, was.to) || touchesTable(tr.state, is.from, is.to))
       ? buildTableDecos(tr.state)
-      : deco,
+      : deco;
+  },
   provide: (f) => EditorView.decorations.from(f),
 });
 
