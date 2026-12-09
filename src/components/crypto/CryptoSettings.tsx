@@ -22,6 +22,8 @@ interface Props {
   vault: string | null;
   /** Notifica al resto dell'app che lo stato di sblocco è cambiato. */
   onChanged?: () => void;
+  /** Before «Blocca» drops the key: save and close the decrypted notes. */
+  onBeforeLock?: () => Promise<void>;
 }
 
 const PRO_CHIARO = [
@@ -86,7 +88,7 @@ function Confronto() {
   );
 }
 
-export default function CryptoSettings({ vault, onChanged }: Props) {
+export default function CryptoSettings({ vault, onChanged, onBeforeLock }: Props) {
   const [status, setStatus] = useState<CryptoStatus | null>(null);
   const [pw1, setPw1] = useState("");
   const [pw2, setPw2] = useState("");
@@ -266,7 +268,12 @@ export default function CryptoSettings({ vault, onChanged }: Props) {
                 <button
                   className="btn-secondary"
                   disabled={busy}
-                  onClick={() => run(() => cryptoLock(), "Vault bloccato.")}
+                  onClick={() =>
+                    run(async () => {
+                      await onBeforeLock?.();
+                      await cryptoLock();
+                    }, "Vault bloccato.")
+                  }
                 >
                   Blocca
                 </button>

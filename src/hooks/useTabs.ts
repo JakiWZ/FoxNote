@@ -276,6 +276,48 @@ export function useTabs(
     [activePath, tabs, opts]
   );
 
+  // Read by sealTabs, which runs from a timer: it must see the pane as it is now.
+  const rightRef = useRef(rightTab);
+  rightRef.current = rightTab;
+
+  /**
+   * Before the vault locks: save the open notes among `encrypted` (the key is
+   * still there), then close them, so no decrypted text stays on screen or in
+   * memory. A note whose save fails, or an edited recovered note (never saved on
+   * its own), stays open: losing typing is worse, and the unlock screen still
+   * covers it. Returns the closed paths, to reopen later.
+   */
+  const sealTabs = async (encrypted: Set<string>): Promise<string[]> => {
+    const closed: string[] = [];
+    for (const t of tabsRef.current.filter((t) => encrypted.has(t.path))) {
+      // A recovered note is never saved on its own: keep its repairs open instead.
+      if (t.dirty && t.recovered) continue;
+      try {
+        if (t.dirty) await writeFile(t.path, t.content);
+        closed.push(t.path);
+      } catch (e) {
+        opts.notify(`Errore nel salvataggio: ${String(e)}`);
+      }
+    }
+    const right = rightRef.current;
+    if (right && encrypted.has(right.path)) {
+      try {
+        if (right.dirty) await writeFile(right.path, right.content);
+        setRightTab(null);
+      } catch (e) {
+        opts.notify(`Errore nel salvataggio: ${String(e)}`);
+      }
+    }
+    if (!closed.length) return closed;
+    const gone = new Set(closed);
+    const remaining = tabsRef.current.filter((t) => !gone.has(t.path));
+    setTabs(remaining);
+    setActivePath((cur) =>
+      cur && gone.has(cur) ? (remaining.length ? remaining[remaining.length - 1].path : null) : cur
+    );
+    return closed;
+  };
+
   // Debounced autosave: save the active tab ~1.8s after the last edit.
   // Skipped for recovered tabs: their content has holes and must not replace
   // the original until the user explicitly asks.
@@ -461,5 +503,6 @@ export function useTabs(
     reset,
     reloadFromDisk,
     forceReload,
+    sealTabs,
   };
 }

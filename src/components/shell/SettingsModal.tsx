@@ -25,6 +25,7 @@ interface Props {
   /** Serve alla sezione Crittografia, che lavora sul vault aperto. */
   vault?: string | null;
   onCryptoChanged?: () => void;
+  onBeforeLock?: () => Promise<void>;
 }
 
 const HOTKEY_LABELS: Record<keyof Hotkeys, string> = {
@@ -41,6 +42,7 @@ export default function SettingsModal({
   onClose,
   vault = null,
   onCryptoChanged,
+  onBeforeLock,
 }: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [capturing, setCapturing] = useState<keyof Hotkeys | null>(null);
@@ -186,7 +188,7 @@ export default function SettingsModal({
               <SettingsInfo />
             ) : cat === "crittografia" ? (
               <>
-                <CryptoSettings vault={vault} onChanged={onCryptoChanged} />
+                <CryptoSettings vault={vault} onChanged={onCryptoChanged} onBeforeLock={onBeforeLock} />
                 {renderSlice(
                   allSettings.filter((s) => s.cat === "crittografia")
                 )}

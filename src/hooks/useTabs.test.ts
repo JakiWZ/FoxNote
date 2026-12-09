@@ -309,3 +309,75 @@ describe("casella spuntata subito dopo aver scritto", () => {
     expect(save).toHaveBeenCalledWith(NOTE, "- [x] compito 🦊");
   });
 });
+
+// Locking the vault must not leave decrypted notes on screen or in memory,
+// and must not lose what was typed in them.
+describe("note cifrate quando il vault si blocca", () => {
+  const SECRET = "/v/Segreto.md";
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockImplementation(async (_v: string, p: string) => (p === SECRET ? "segreto" : "chiaro"));
+  });
+
+  async function openBoth() {
+    const hook = renderHook(() => useTabs("/v", opts));
+    await act(async () => {
+      await hook.result.current.openFile(NOTE);
+      await hook.result.current.openFile(SECRET);
+    });
+    return hook;
+  }
+
+  it("saves unsaved typing in an encrypted note, then closes it; plain notes stay open", async () => {
+    const hook = await openBoth();
+    act(() => hook.result.current.updateContent(SECRET, "segreto e nuovo"));
+    let closed: string[] = [];
+    await act(async () => {
+      closed = await hook.result.current.sealTabs(new Set([SECRET]));
+    });
+    expect(writeFile).toHaveBeenCalledWith("/v", SECRET, "segreto e nuovo");
+    expect(closed).toEqual([SECRET]);
+    expect(hook.result.current.tabs.map((t) => t.path)).toEqual([NOTE]);
+    expect(hook.result.current.activePath).toBe(NOTE);
+  });
+
+  it("keeps a note open when its save fails, so nothing typed is lost", async () => {
+    const hook = await openBoth();
+    act(() => hook.result.current.updateContent(SECRET, "non perdermi"));
+    vi.mocked(writeFile).mockRejectedValueOnce(new Error("disco pieno"));
+    let closed: string[] = [];
+    await act(async () => {
+      closed = await hook.result.current.sealTabs(new Set([SECRET]));
+    });
+    expect(closed).toEqual([]);
+    expect(hook.result.current.tabs.find((t) => t.path === SECRET)?.content).toBe("non perdermi");
+  });
+
+  it("keeps an edited recovered note open: it is never saved on its own", async () => {
+    const hook = await openBoth();
+    act(() => {
+      hook.result.current.setTabs((ts) => ts.map((t) => (t.path === SECRET ? { ...t, recovered: true } : t)));
+      hook.result.current.updateContent(SECRET, "riparato a mano");
+    });
+    let closed: string[] = ["x"];
+    await act(async () => {
+      closed = await hook.result.current.sealTabs(new Set([SECRET]));
+    });
+    expect(closed).toEqual([]);
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(hook.result.current.tabs.find((t) => t.path === SECRET)?.content).toBe("riparato a mano");
+  });
+
+  it("with no encrypted note open, nothing is written or closed", async () => {
+    const hook = await openBoth();
+    let closed: string[] = ["x"];
+    await act(async () => {
+      closed = await hook.result.current.sealTabs(new Set());
+    });
+    expect(closed).toEqual([]);
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(hook.result.current.tabs).toHaveLength(2);
+  });
+});

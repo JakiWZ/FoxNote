@@ -131,11 +131,16 @@ export default function App() {
   const { tree, mdFiles, encrypted, refreshKey, refresh: refreshTree } = useVaultTree(vault);
 
   // ---- Crypto session (auto-lock + lock state) ----
+  // Set once the tabs exist (below); the lock timers call it before dropping the key.
+  const sealOnLock = useRef(async () => {});
+  // Encrypted notes closed by the last lock, reopened after unlocking.
+  const sealedPaths = useRef<string[]>([]);
   const { needsUnlock, setNeedsUnlock } = useCryptoSession(
     vault,
     settings.autoLockMinutes,
     settings.autoLockOnBlur,
-    notify
+    notify,
+    () => sealOnLock.current()
   );
 
   // ---- Tabs (open notes, autosave, history) ----
@@ -164,6 +169,7 @@ export default function App() {
     reset: resetTabs,
     reloadFromDisk,
     forceReload,
+    sealTabs,
   } = useTabs(vault, {
     notify,
     encrypted,
@@ -242,6 +248,11 @@ export default function App() {
     },
     [openTab, rememberRecent, setNeedsUnlock, openCanvas]
   );
+
+  sealOnLock.current = async () => {
+    const closed = await sealTabs(encrypted);
+    sealedPaths.current = [...new Set([...sealedPaths.current, ...closed])];
+  };
 
   const navBackClick = () => {
     const p = navBack();
@@ -572,11 +583,20 @@ export default function App() {
         onSettingsSave={(s) => setSettings(s)}
         onSettingsClose={() => setShowSettings(false)}
         onCryptoChanged={() => { setNeedsUnlock(false); void refreshTree(vault); }}
+        onBeforeLock={() => sealOnLock.current()}
         menu={menu}
         starred={starred}
         onMenuAction={runMenuAction}
         needsUnlock={needsUnlock}
-        onUnlocked={() => { setNeedsUnlock(false); void refreshTree(vault); }}
+        onUnlocked={() => {
+          setNeedsUnlock(false);
+          void refreshTree(vault);
+          const reopen = sealedPaths.current;
+          sealedPaths.current = [];
+          void (async () => {
+            for (const p of reopen) await openFile(p);
+          })();
+        }}
         onSkipUnlock={() => setNeedsUnlock(false)}
         showHelp={showHelp}
         onHelpClose={() => setShowHelp(false)}
