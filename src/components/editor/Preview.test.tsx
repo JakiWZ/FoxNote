@@ -685,7 +685,7 @@ describe("Preview e toggleTaskAt vedono gli stessi task", () => {
   };
   // Two renders per task, with code highlighting: slow when the whole suite runs at once.
   it.each(notes)("%j", { timeout: 30_000 }, check);
-  it.fails.each(hard)("%j", { timeout: 30_000 }, check);
+  it.each(hard)("%j", { timeout: 30_000 }, check);
 });
 
 describe("Preview — digitazione veloce", () => {
