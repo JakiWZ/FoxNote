@@ -57,3 +57,21 @@ export function serialize(preamble: string[], cols: Column[]): string {
   }
   return lines.length ? lines.join("\n") + "\n" : "";
 }
+
+/** The board with card `from.card` of column `from.col` moved to the end of column `to`. */
+export function moveCard(cols: Column[], from: { col: number; card: number }, to: number): Column[] {
+  const next = cols.map((c) => ({ ...c, cards: [...c.cards] }));
+  const [moved] = next[from.col].cards.splice(from.card, 1);
+  next[to].cards.push(moved);
+  return next;
+}
+
+/** The board with `card` added at the end of column `col`. */
+export function addCard(cols: Column[], col: number, card: Card): Column[] {
+  return cols.map((c, i) => (i === col ? { ...c, cards: [...c.cards, card] } : c));
+}
+
+/** The board without card `card` of column `col`. */
+export function removeCard(cols: Column[], col: number, card: number): Column[] {
+  return cols.map((c, i) => (i === col ? { ...c, cards: c.cards.filter((_, j) => j !== card) } : c));
+}

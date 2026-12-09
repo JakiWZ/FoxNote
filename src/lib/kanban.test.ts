@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parse, serialize } from "./kanban";
+import { addCard, moveCard, parse, removeCard, serialize } from "./kanban";
 
 const NOTE = `---
 tags: [lavoro]
@@ -85,4 +85,25 @@ describe("nota come board Kanban", () => {
     cols.push({ title: "B", cards: [] });
     expect(serialize(preamble, cols)).toBe("## A\n- [ ] a\n- [ ] b\n## B\n");
   });
+
+  // Bug: a paragraph after a blank line is not part of the list item above it
+  // (CommonMark), yet it followed the card to another column.
+  it.fails("spostare una scheda lascia nella colonna i paragrafi che non le appartengono", () => {
+    const { preamble, cols } = parse(NOTE);
+    const out = serialize(preamble, moveCard(cols, { col: 0, card: 1 }, 1));
+    expect(out).toContain("## Da fare\n- [ ] Scrivere bozza\n  Dettagli: chiamare Anna prima\n\nNota a margine importante.\n\n### Sottosezione\n\n## Fatto");
+    expect(out.endsWith("- [x] Setup\n- Comprare carta 🦊\n")).toBe(true);
+  });
+
+  it.fails("cancellare una scheda non cancella il paragrafo che la segue", () => {
+    const { preamble, cols } = parse(NOTE);
+    expect(serialize(preamble, removeCard(cols, 0, 1))).toContain("Nota a margine importante.");
+  });
+
+  it.fails("una scheda nuova va dopo l'ultima scheda, non dopo il testo in fondo alla colonna", () => {
+    const { preamble, cols } = parse(NOTE);
+    const out = serialize(preamble, addCard(cols, 0, { text: "Nuova", done: false, box: true }));
+    expect(out).toContain("- Comprare carta 🦊\n- [ ] Nuova\n\nNota a margine importante.");
+  });
 });
+

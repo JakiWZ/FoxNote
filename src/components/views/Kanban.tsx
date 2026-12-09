@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../shell/Icon";
-import { type Column, parse, serialize } from "../../lib/kanban";
+import { type Column, addCard, moveCard, parse, removeCard, serialize } from "../../lib/kanban";
 
 interface Props {
   content: string;
@@ -60,12 +60,7 @@ export default function Kanban({ content, onChange }: Props) {
       const from = dragRef.current;
       const to = overRef.current;
       if (from && to !== null && to !== from.col) {
-        setCols((cs) => {
-          const next = cs.map((c) => ({ ...c, cards: [...c.cards] }));
-          const [moved] = next[from.col].cards.splice(from.card, 1);
-          next[to].cards.push(moved);
-          return next;
-        });
+        setCols((cs) => moveCard(cs, from, to));
       }
       dragRef.current = null;
       overRef.current = null;
@@ -78,12 +73,8 @@ export default function Kanban({ content, onChange }: Props) {
     window.addEventListener("mouseup", up);
   };
 
-  const addCard = (col: number) =>
-    setCols((cs) =>
-      cs.map((c, i) =>
-        i === col ? { ...c, cards: [...c.cards, { text: "Nuova attività", done: false, box: true }] } : c
-      )
-    );
+  const newCard = (col: number) =>
+    setCols((cs) => addCard(cs, col, { text: "Nuova attività", done: false, box: true }));
   const editCard = (col: number, card: number, text: string) =>
     setCols((cs) =>
       cs.map((c, i) =>
@@ -100,10 +91,7 @@ export default function Kanban({ content, onChange }: Props) {
           : c
       )
     );
-  const removeCard = (col: number, card: number) =>
-    setCols((cs) =>
-      cs.map((c, i) => (i === col ? { ...c, cards: c.cards.filter((_, j) => j !== card) } : c))
-    );
+  const dropCard = (col: number, card: number) => setCols((cs) => removeCard(cs, col, card));
   const addColumn = () =>
     setCols((cs) => [...cs, { title: `Colonna ${cs.length + 1}`, cards: [] }]);
   const renameColumn = (col: number, title: string) =>
@@ -161,13 +149,13 @@ export default function Kanban({ content, onChange }: Props) {
                     value={card.text}
                     onChange={(e) => editCard(ci, di, e.target.value)}
                   />
-                  <button className="kanban-x" onClick={() => removeCard(ci, di)}>
+                  <button className="kanban-x" onClick={() => dropCard(ci, di)}>
                     <Icon name="x" size={11} />
                   </button>
                 </div>
               ))}
             </div>
-            <button className="kanban-add" onClick={() => addCard(ci)}>
+            <button className="kanban-add" onClick={() => newCard(ci)}>
               <Icon name="plus" size={13} /> Aggiungi
             </button>
           </div>
