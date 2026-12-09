@@ -127,7 +127,7 @@ export function useFileOps(deps: FileOpsDeps) {
     const file = ensureExt(name);
     const content = tpl
       .replace(/\{\{date\}\}/g, today)
-      .replace(/\{\{title\}\}/g, file.slice(0, -".md".length));
+      .replace(/\{\{title\}\}/g, () => file.slice(0, -".md".length)); // a function: `$&` in a name is text
     const path = `${vault}/${file}`;
     try {
       await createFile(path);

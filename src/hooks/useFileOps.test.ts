@@ -75,7 +75,7 @@ describe("newFromTemplate", () => {
   });
 
   // String.replace reads `$&` and `$$` in the replacement as patterns.
-  it.fails("puts a name with $ signs into {{title}} as typed", async () => {
+  it("puts a name with $ signs into {{title}} as typed", async () => {
     const { ops, deps } = setup();
     vi.mocked(deps.askInput).mockResolvedValueOnce("Prezzi $& $$");
     await ops.newFromTemplate("/v/T.md");
