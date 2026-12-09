@@ -354,9 +354,10 @@ pub(crate) fn rename_note_keyed(
     super::index::mark(from_path);
     super::index::mark(&to_path);
 
-    // Rewrite links: [[old]], [[old|alias]], [[old#heading]] and the ![[..]] embeds.
+    // Rewrite links: [[old]], [[old|alias]], [[old#heading]], the ![[..]] embeds,
+    // each also written with `.md` (kept as typed).
     let escaped = regex::escape(&old_stem);
-    let re = regex::Regex::new(&format!(r"(?i)(!?\[\[){}(\]\]|\||#)", escaped))
+    let re = regex::Regex::new(&format!(r"(?i)(!?\[\[){}(\.md)?(\]\]|\||#)", escaped))
         .map_err(|e| e.to_string())?;
     // The link rewrite must go through read_note/write_note: writing the result
     // with a plain fs::write would silently decrypt every encrypted note that
@@ -367,7 +368,7 @@ pub(crate) fn rename_note_keyed(
         let path = path.as_path();
         match read_note(path, keys) {
             Some((content, state)) => {
-                let replaced = re.replace_all(&content, format!("${{1}}{new_stem}${{2}}"));
+                let replaced = re.replace_all(&content, format!("${{1}}{new_stem}${{2}}${{3}}"));
                 if replaced != content {
                     // Bug fix: a failed rewrite used to be discarded with
                     // `let _ =`, so the note kept linking to the old,

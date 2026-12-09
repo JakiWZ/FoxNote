@@ -325,7 +325,6 @@ fn renaming_a_note_preserves_its_content() {
 }
 
 #[test]
-#[should_panic(expected = "link with .md")]
 fn renaming_a_note_rewrites_links_written_with_md() {
     let dir = tempdir("rename_md_links");
     let file = dir.join("Idea.md");
