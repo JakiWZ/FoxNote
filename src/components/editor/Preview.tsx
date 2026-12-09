@@ -453,14 +453,18 @@ export default function Preview({
       // (or one appearing before the task list) offset the indices and clicks
       // toggled the wrong item. Now we only number GFM task-list checkboxes,
       // which marked marks with the `disabled` attribute; plain checkboxes are
-      // left untouched and consume no index.
+      // left untouched and consume no index. The index is the one toggleTaskAt
+      // counts in this note, so tasks of an embedded note stay disabled, unnumbered.
+      const doc = document.createElement("template");
+      doc.innerHTML = raw;
       let taskIdx = 0;
-      raw = raw.replace(/<input([^>]*?)type="checkbox"([^>]*?)>/g, (m, a, b) => {
-        const attrs = a + b;
-        if (!/\bdisabled/.test(attrs)) return m;
-        const checked = /checked/.test(attrs) ? " checked" : "";
-        return `<input type="checkbox" class="task-cb" data-task="${taskIdx++}"${checked}>`;
-      });
+      for (const cb of doc.content.querySelectorAll<HTMLInputElement>('input[type="checkbox"][disabled]')) {
+        if (cb.closest(".transclusion")) continue;
+        cb.removeAttribute("disabled");
+        cb.className = "task-cb";
+        cb.setAttribute("data-task", String(taskIdx++));
+      }
+      raw = doc.innerHTML;
 
       // Front-matter properties table.
       const keys = Object.keys(props);

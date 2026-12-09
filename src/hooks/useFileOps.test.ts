@@ -58,23 +58,23 @@ describe("toggleTask", () => {
     expect(deps.writeFile).toHaveBeenCalledWith("/v/n.md", "- [ ] uno\n- [ ] due\n");
   });
 
-  it.fails("skips `- [ ]` inside a code block, which Preview shows as code", async () => {
+  it("skips `- [ ]` inside a code block, which Preview shows as code", async () => {
     const note = "```md\n- [ ] in codice\n```\n\n- [ ] vero\n";
     expect((await toggle(note, 0)).content).toBe("```md\n- [ ] in codice\n```\n\n- [x] vero\n");
   });
 
-  it.fails("counts tasks written with *, + and numbers, and inside quotes", async () => {
+  it("counts tasks written with *, + and numbers, and inside quotes", async () => {
     const note = "* [ ] stella\n+ [ ] più\n1. [ ] uno\n> - [ ] citato\n- [ ] trattino\n";
     expect((await toggle(note, 4)).content).toBe(note.replace("- [ ] trattino", "- [x] trattino"));
     expect((await toggle(note, 3)).content).toBe(note.replace("> - [ ] citato", "> - [x] citato"));
   });
 
-  it.fails("skips the front matter, which Preview shows as a table", async () => {
+  it("skips the front matter, which Preview shows as a table", async () => {
     const note = "---\nlist:\n- [ ] yaml\n---\n- [ ] vero\n";
     expect((await toggle(note, 0)).content).toBe("---\nlist:\n- [ ] yaml\n---\n- [x] vero\n");
   });
 
-  it.fails("an index past the last task changes nothing", async () => {
+  it("an index past the last task changes nothing", async () => {
     const { content, deps } = await toggle("- [ ] uno\n", 3);
     expect(content).toBe("- [ ] uno\n");
     expect(deps.writeFile).not.toHaveBeenCalled();

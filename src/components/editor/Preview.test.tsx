@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import Preview from "./Preview";
 import { resetCardCache } from "./embedCards";
+import { toggleTaskAt } from "../../lib/tasks";
 
 // Like the real command offline: a rejection, never undefined.
 const api = vi.hoisted(() => ({
@@ -620,7 +621,7 @@ describe("Preview — librerie pesanti caricate solo se servono", () => {
 });
 
 describe("Preview — caselle dei task", () => {
-  it.fails("a task of an embedded note is not clickable and takes no index", async () => {
+  it("a task of an embedded note is not clickable and takes no index", async () => {
     const toggled: number[] = [];
     const { container } = render(
       <Preview
@@ -636,5 +637,42 @@ describe("Preview — caselle dei task", () => {
     fireEvent.click(own);
     expect(embedded.disabled).toBe(true);
     expect(toggled).toEqual([0]);
+  });
+});
+
+describe("Preview e toggleTaskAt vedono gli stessi task", () => {
+  const notes = [
+    "- [ ] a\n  - [x] nested\n    1. [ ] deeper\n- [X] upper\n",
+    "* [ ] star\n+ [ ] plus\n1) [ ] paren\n10. [x] ten\n",
+    "> - [ ] quoted\n>\n> > * [x] twice\n\n> [!note] Callout\n> - [ ] in callout\n",
+    "```\n- [ ] code\n```\n~~~~\n- [ ] tilde\n~~~\n- [ ] still code\n~~~~\n- [ ] after\n",
+    "> ```\n> - [ ] quoted code\n> ```\n- [ ] real\n",
+    "---\ntags: [x]\n---\n- [ ] after front matter\n",
+    "- [ ]\n- [] no\n-[ ] no\n- [ ] yes\n- [y] no\n",
+    "- [ ] tab\tinside\n\t- [ ] tab indent\n- [ ] 🦊 emoji\n",
+    "- [ ] crlf one\r\n- [x] crlf two\r\n",
+    "Text\n- [ ] right after a paragraph\n\n| a |\n|---|\n| - [ ] cell |\n",
+  ];
+
+  // Two renders per task, with code highlighting: slow when the whole suite runs at once.
+  it.each(notes)("%j", { timeout: 30_000 }, async (note) => {
+    const { container, unmount } = show(note);
+    await waitFor(() => expect(container.querySelector("input.task-cb")).not.toBeNull());
+    const boxes = [...container.querySelectorAll<HTMLInputElement>("input.task-cb")];
+    const expected = boxes.map((b) => !b.checked);
+    unmount();
+    for (const [i, checked] of expected.entries()) {
+      const next = toggleTaskAt(note, i);
+      expect(next, `task ${i}`).not.toBeNull();
+      // Rendering the toggled note flips exactly that box.
+      const after = show(next!);
+      const cbs = () => after.container.querySelectorAll<HTMLInputElement>("input.task-cb");
+      await waitFor(() => expect(cbs()).toHaveLength(boxes.length));
+      const states = [...cbs()].map((b) => b.checked);
+      expect(states[i], `task ${i}`).toBe(checked);
+      expect(states.filter((_, j) => j !== i)).toEqual(boxes.filter((_, j) => j !== i).map((b) => b.checked));
+      after.unmount();
+    }
+    expect(toggleTaskAt(note, boxes.length)).toBeNull();
   });
 });

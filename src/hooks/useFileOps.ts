@@ -9,6 +9,7 @@ import {
 import type { CanvasData } from "../components/views/Canvas";
 import type { Tab } from "./useTabs";
 import { draftKey } from "./useTabs";
+import { toggleTaskAt } from "../lib/tasks";
 
 export interface FileOpsDeps {
   vault: string | null;
@@ -199,12 +200,8 @@ export function useFileOps(deps: FileOpsDeps) {
     setTabs((ts) =>
       ts.map((t) => {
         if (t.path !== path) return t;
-        let n = -1;
-        const content = t.content.replace(/- \[( |x|X)\]/g, (m, mark) => {
-          n++;
-          if (n !== index) return m;
-          return mark.trim() === "" ? "- [x]" : "- [ ]";
-        });
+        const content = toggleTaskAt(t.content, index);
+        if (content === null) return t;
         next = content;
         // We persist immediately, so clear dirty. The CodeMirror editor is
         // reconciled by its external-content effect (Editor.tsx) on the new
