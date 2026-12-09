@@ -222,6 +222,22 @@ fn restoring_one_item_keeps_a_shared_collision_folder_listed() {
     assert!(!root.join(".trash/_dup1").exists());
 }
 
+#[test]
+#[should_panic(expected = "a vault inside a hidden folder has notes")]
+fn a_vault_inside_a_hidden_folder_still_has_its_notes() {
+    let base = tempdir("hidden_parent");
+    let root = base.join(".nascosta").join("Vault");
+    fs::create_dir_all(root.join(".git")).unwrap();
+    fs::write(root.join("a.md"), "ciao").unwrap();
+    fs::write(root.join(".git").join("x.md"), "no").unwrap();
+    let found = index::note_files(&root.to_string_lossy());
+    assert_eq!(
+        found,
+        vec![root.join("a.md")],
+        "a vault inside a hidden folder has notes"
+    );
+}
+
 // ---- Data integrity: the user's notes must survive every operation ----
 
 /// Content that would break naive handling: accents, emoji, CRLF, trailing
