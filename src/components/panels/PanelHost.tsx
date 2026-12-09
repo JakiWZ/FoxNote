@@ -55,6 +55,32 @@ export interface PanelHostProps {
   setGitRefresh: (updater: (n: number) => number) => void;
 }
 
+/** The headings of the active note. */
+export function OutlineList({ outline, mode, setMode }: {
+  outline: OutlineItem[];
+  mode: PanelHostProps["mode"];
+  setMode: PanelHostProps["setMode"];
+}) {
+  if (outline.length === 0) return <div className="tree-empty">Nessun titolo</div>;
+  return outline.map((h, i) => (
+    <div
+      key={i}
+      className="outline-item"
+      style={{ paddingLeft: 8 + (h.level - 1) * 14 }}
+      onClick={() => {
+        if (mode === "live" || mode === "source") setMode("split");
+        setTimeout(() => {
+          document
+            .getElementById("h-" + h.slug)
+            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 60);
+      }}
+    >
+      {h.text}
+    </div>
+  ));
+}
+
 function Lazy({ children }: { children: React.ReactNode }) {
   return (
     <Suspense fallback={<div className="lazy-fallback">Caricamento…</div>}>
@@ -200,27 +226,7 @@ export default function PanelHost(props: PanelHostProps) {
           <span>Struttura</span>
         </div>
         <div className="sidepanel-body">
-          {outline.length === 0 ? (
-            <div className="tree-empty">Nessun titolo</div>
-          ) : (
-            outline.map((h, i) => (
-              <div
-                key={i}
-                className="outline-item"
-                style={{ paddingLeft: 8 + (h.level - 1) * 14 }}
-                onClick={() => {
-                  if (mode === "live" || mode === "source") setMode("split");
-                  setTimeout(() => {
-                    document
-                      .getElementById("h-" + h.slug)
-                      ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }, 60);
-                }}
-              >
-                {h.text}
-              </div>
-            ))
-          )}
+          <OutlineList outline={outline} mode={mode} setMode={setMode} />
         </div>
       </>
     );
