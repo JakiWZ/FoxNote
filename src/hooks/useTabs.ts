@@ -109,7 +109,7 @@ export function useTabs(
       // Deduplicate by memoising the in-flight promise per path.
       const inflight = openInflight.current.get(path);
       if (inflight) return inflight;
-      const existing = tabs.find((t) => t.path === path);
+      const existing = tabsRef.current.find((t) => t.path === path);
       if (existing) {
         setActivePath(path);
         return { kind: "note" as const };
@@ -179,7 +179,7 @@ export function useTabs(
         openInflight.current.delete(path);
       }
     },
-    [tabs, pushHistory, opts]
+    [pushHistory, opts]
   );
 
   const closeTab = useCallback((path: string) => {
@@ -221,10 +221,13 @@ export function useTabs(
       if (!tab) return;
       try {
         await writeFile(p, tab.content);
+        // Text typed while the write was in flight is still unsaved.
         setTabs((ts) =>
-          ts.map((t) => (t.path === p ? { ...t, dirty: false } : t))
+          ts.map((t) =>
+            t.path === p && t.content === tab.content ? { ...t, dirty: false } : t
+          )
         );
-        localStorage.removeItem(draftKey(p));
+        if (localStorage.getItem(draftKey(p)) === tab.content) localStorage.removeItem(draftKey(p));
       } catch (e) {
         opts.notify(`Errore nel salvataggio: ${String(e)}`);
       }
@@ -267,12 +270,21 @@ export function useTabs(
     if (!rightTab) return;
     try {
       await writeFile(rightTab.path, rightTab.content);
-      setRightTab({ ...rightTab, dirty: false });
-      localStorage.removeItem(draftKey(rightTab.path));
-      // Reflect the change in the left pane if the same note is open there.
+      setRightTab((r) =>
+        r && r.path === rightTab.path && r.content === rightTab.content
+          ? { ...r, dirty: false }
+          : r
+      );
+      if (localStorage.getItem(draftKey(rightTab.path)) === rightTab.content) {
+        localStorage.removeItem(draftKey(rightTab.path));
+      }
+      // Reflect the change in the left pane if the same note is open there,
+      // unless it has unsaved edits of its own: those stay, still unsaved.
       setTabs((ts) =>
         ts.map((t) =>
-          t.path === rightTab.path ? { ...t, content: rightTab.content, dirty: false } : t
+          t.path === rightTab.path && !t.dirty
+            ? { ...t, content: rightTab.content, dirty: false }
+            : t
         )
       );
     } catch (e) {
@@ -310,6 +322,8 @@ export function useTabs(
   }, []);
 
   const reset = useCallback(() => {
+    // An open in the same tick must not find the old tabs before the next render.
+    tabsRef.current = [];
     setTabs([]);
     setActivePath(null);
     setRightTab(null);

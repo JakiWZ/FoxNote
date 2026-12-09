@@ -12,7 +12,8 @@ import {
 } from "@codemirror/view";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { resolveEmbed } from "../../lib/embeds";
+import { frameSandbox, resolveEmbed } from "../../lib/embeds";
+import { browserLink, loadGist, loadLinkCard, loadPdf, loadPost, loadVideoCard } from "./embedCards";
 import { syntaxTree, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 
@@ -74,7 +75,11 @@ const hideMarksPlugin = ViewPlugin.fromClass(
 class EmbedWidget extends WidgetType {
   constructor(
     readonly url: string,
-    readonly toLocalSrc: (p: string) => string
+    readonly toLocalSrc: (p: string) => string,
+    // URLs the user already loaded in this editor: they come back loaded when
+    // the widget is rebuilt (cursor in and out of the block).
+    readonly loaded: Set<string>,
+    readonly memorySaver: boolean
   ) {
     super();
   }
@@ -89,33 +94,65 @@ class EmbedWidget extends WidgetType {
   toDOM() {
     const r = resolveEmbed(this.url, this.toLocalSrc);
     const wrap = document.createElement("div");
-    if (!r || r.kind === "link-card" || r.kind === "confirm") {
-      wrap.className = "embed-card";
-      const title = document.createElement("div");
-      title.className = "embed-card-title";
-      title.textContent = r
-        ? r.kind === "confirm"
-          ? `Contenuto esterno — ${r.provider}`
-          : r.provider
-        : "Embed non valido";
-      const note = document.createElement("div");
-      note.className = "embed-card-note";
-      note.textContent = r
-        ? r.kind === "confirm"
-          ? "Visibile in Anteprima dopo la conferma."
-          : "Questo servizio non permette l'incorporamento."
-        : this.url;
-      wrap.append(title, note);
+    if (!r) {
+      wrap.className = "embed-card embed-invalid";
+      wrap.textContent = `Embed non valido: ${this.url}`;
+      return wrap;
+    }
+    const load = () => {
+      this.loaded.add(this.url);
+      // A PDF is framed only from a file Rust checked: a copy in the app cache.
+      if (r.kind === "pdf") return void loadPdf(wrap, r.href);
+      const frame = document.createElement("iframe");
+      frame.src = r.src;
+      frame.loading = "lazy";
+      frame.setAttribute("sandbox", frameSandbox(r));
+      frame.setAttribute("allow", "fullscreen; clipboard-write");
+      wrap.replaceChildren(frame);
+    };
+    if (r.kind === "post") {
+      wrap.className = "embed-card embed-post";
+      void loadPost(wrap, r.src, r.href);
+      return wrap;
+    }
+    if (r.kind === "gist") {
+      wrap.className = "embed-card embed-gist";
+      void loadGist(wrap, r.src, r.href);
+      return wrap;
+    }
+    if (r.kind === "link-card" || r.kind === "video-card") {
+      const card = document.createElement("div");
+      card.className = `embed-card ${r.kind === "video-card" ? "embed-video-card" : "embed-link"}`;
+      void (r.kind === "video-card" ? loadVideoCard(card, r.href, r.src) : loadLinkCard(card, r.href));
+      if (!r.src || r.kind === "video-card") return card;
+      // Unknown domain: CSP frame-src would block it in a frame, so it opens outside.
+      wrap.className = "embed-unknown";
+      wrap.append(card, browserLink("embed-load", "Apri nel browser", r.href));
       return wrap;
     }
     wrap.className = `embed-box embed-${r.aspect}`;
-    const frame = document.createElement("iframe");
-    frame.src = r.src;
-    frame.loading = "lazy";
-    frame.setAttribute("allow", "fullscreen; clipboard-write");
-    wrap.appendChild(frame);
+    // With memory saver on, nothing is fetched until the user asks.
+    if (!this.memorySaver || this.loaded.has(this.url)) load();
+    else wrap.appendChild(embedPlaceholder(r.provider, this.url, load));
     return wrap;
   }
+}
+
+function embedPlaceholder(provider: string, url: string, onLoad: () => void) {
+  const box = document.createElement("div");
+  box.className = "embed-placeholder";
+  const title = document.createElement("div");
+  title.className = "embed-card-title";
+  title.textContent = provider;
+  const host = document.createElement("div");
+  host.className = "embed-card-host";
+  host.textContent = url.length > 60 ? url.slice(0, 57) + "…" : url;
+  const btn = document.createElement("button");
+  btn.className = "embed-load";
+  btn.textContent = `Carica ${provider}`;
+  btn.addEventListener("click", onLoad, { once: true });
+  box.append(title, host, btn);
+  return box;
 }
 
 /** Match a whole ```embed fence and capture its first non-empty line. */
@@ -123,7 +160,9 @@ const EMBED_FENCE = /^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm;
 
 function buildEmbedDecos(
   state: EditorState,
-  toLocalSrc: (p: string) => string
+  toLocalSrc: (p: string) => string,
+  loaded: Set<string>,
+  memorySaver: boolean
 ): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const text = state.doc.toString();
@@ -140,7 +179,7 @@ function buildEmbedDecos(
     builder.add(
       from,
       to,
-      Decoration.replace({ widget: new EmbedWidget(url, toLocalSrc), block: true })
+      Decoration.replace({ widget: new EmbedWidget(url, toLocalSrc, loaded, memorySaver), block: true })
     );
   }
   return builder.finish();
@@ -150,12 +189,13 @@ function buildEmbedDecos(
  * Block decorations change line heights, so CodeMirror requires them to come
  * from a state field — providing them from a ViewPlugin throws at render time.
  */
-function embedField(toLocalSrc: (p: string) => string) {
+function embedField(toLocalSrc: (p: string) => string, memorySaver: boolean) {
+  const loaded = new Set<string>();
   const field = StateField.define<DecorationSet>({
-    create: (state) => buildEmbedDecos(state, toLocalSrc),
+    create: (state) => buildEmbedDecos(state, toLocalSrc, loaded, memorySaver),
     update: (deco, tr) =>
       tr.docChanged || tr.selection
-        ? buildEmbedDecos(tr.state, toLocalSrc)
+        ? buildEmbedDecos(tr.state, toLocalSrc, loaded, memorySaver)
         : deco.map(tr.changes),
   });
   return [field, EditorView.decorations.from(field)];
@@ -277,10 +317,10 @@ const headingColour = HighlightStyle.define([
 ]);
 
 /** `toLocalSrc` resolves vault-relative paths (PDFs) for the WebView. */
-export const livePreview = (toLocalSrc: (p: string) => string) => [
+export const livePreview = (toLocalSrc: (p: string) => string, memorySaver = false) => [
   syntaxHighlighting(mdHighlight),
   syntaxHighlighting(headingColour),
   hideMarksPlugin,
-  embedField(toLocalSrc),
+  embedField(toLocalSrc, memorySaver),
   tableField,
 ];

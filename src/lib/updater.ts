@@ -3,7 +3,7 @@
 // so a future UI layer can subscribe without this module depending on React.
 // Update: `window.addEventListener("foxnote:update-available", (e) => ...)`.
 
-export interface UpdateAvailableDetail {
+interface UpdateAvailableDetail {
   version: string;
   currentVersion: string;
   body?: string;
@@ -17,9 +17,6 @@ export async function checkForUpdates(): Promise<void> {
     const { check } = await import("@tauri-apps/plugin-updater");
     const update = await check();
     if (update) {
-      console.log(
-        `[updater] Aggiornamento disponibile: ${update.version} (corrente: ${update.currentVersion})`,
-      );
       window.dispatchEvent(
         new CustomEvent<UpdateAvailableDetail>("foxnote:update-available", {
           detail: {
@@ -29,11 +26,9 @@ export async function checkForUpdates(): Promise<void> {
           },
         }),
       );
-    } else {
-      console.log("[updater] Nessun aggiornamento disponibile.");
     }
   } catch (err) {
     // Non-fatal: e.g. no network, no pubkey configured yet, or dev environment.
-    console.log("[updater] Controllo aggiornamenti non riuscito:", err);
+    console.warn("[updater] Controllo aggiornamenti non riuscito:", err);
   }
 }

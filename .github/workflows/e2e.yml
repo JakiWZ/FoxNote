@@ -5,10 +5,12 @@ name: Test end-to-end
 # il binario vero. Non girano su macOS — Apple non fornisce un WebDriver per
 # WKWebView — quindi senza questo workflow non li eseguirebbe nessuno, ed è
 # esattamente quello che stava succedendo.
+# Manual only (Actions → Run workflow): the same checks run locally in the
+# git hooks (.githooks), and the private repo's Actions minutes are kept for
+# releases.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
+
 
 jobs:
   e2e:
@@ -32,6 +34,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
+            ~/.cargo/bin
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target

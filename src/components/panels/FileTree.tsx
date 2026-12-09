@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FileNode } from "../../lib/api";
 import Icon from "../shell/Icon";
+import { rowWindow, useScrollViewport } from "../../lib/virtual";
 
 interface Props {
   nodes: FileNode[];
@@ -12,7 +13,7 @@ interface Props {
   encrypted?: Set<string>;
 }
 
-// Shared drag/open state passed down the recursive tree.
+// Shared drag/open state passed to every row.
 interface Ctx {
   activePath: string | null;
   onOpen: (p: string) => void;
@@ -26,77 +27,86 @@ interface Ctx {
   encrypted: Set<string>;
 }
 
-function TreeItem({ node, ctx }: { node: FileNode; ctx: Ctx }) {
-  const open = ctx.openPaths.has(node.path);
+// Fixed row height (px) measured in the app: 13px JetBrains Mono line + 3px padding top and bottom.
+const ROW_H = 23;
+// Indent per nesting level, as the old nested `.tree-children` margin gave.
+const INDENT = 12;
+
+interface Row {
+  node: FileNode;
+  depth: number;
+}
+
+// Visible tree in display order: children only of open folders.
+function flatten(nodes: FileNode[], openPaths: Set<string>, depth = 0, out: Row[] = []): Row[] {
+  for (const node of nodes) {
+    out.push({ node, depth });
+    if (node.is_dir && openPaths.has(node.path)) flatten(node.children, openPaths, depth + 1, out);
+  }
+  return out;
+}
+
+function TreeRow({ node, depth, ctx }: Row & { ctx: Ctx }) {
+  const style = { height: ROW_H, marginLeft: depth * INDENT };
+  const onContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    ctx.onContextMenu(node, e.clientX, e.clientY);
+  };
 
   if (node.is_dir) {
+    const open = ctx.openPaths.has(node.path);
     return (
-      <div className="tree-item">
-        <div
-          className={
-            "tree-row" +
-            (ctx.overPath === node.path ? " drop-target" : "") +
-            (ctx.dragPath === node.path ? " dragging" : "")
-          }
-          data-folder-path={node.path}
-          onMouseDown={(e) => ctx.startDrag(node.path, e)}
-          onClick={() => {
-            if (ctx.wasDragging()) return;
-            ctx.toggleOpen(node.path);
-          }}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            ctx.onContextMenu(node, e.clientX, e.clientY);
-          }}
-        >
-          <span className="twisty">
-            <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
-          </span>
-          <span className="icon">
-            <Icon name={open ? "folderOpen" : "folder"} size={15} />
-          </span>
-          <span>{node.name}</span>
-        </div>
-        {open && (
-          <div className="tree-children">
-            {node.children.map((c) => (
-              <TreeItem key={c.path} node={c} ctx={ctx} />
-            ))}
-          </div>
-        )}
+      <div
+        className={
+          "tree-row" +
+          (ctx.overPath === node.path ? " drop-target" : "") +
+          (ctx.dragPath === node.path ? " dragging" : "")
+        }
+        style={style}
+        data-folder-path={node.path}
+        onMouseDown={(e) => ctx.startDrag(node.path, e)}
+        onClick={() => {
+          if (ctx.wasDragging()) return;
+          ctx.toggleOpen(node.path);
+        }}
+        onContextMenu={onContextMenu}
+      >
+        <span className="twisty">
+          <Icon name={open ? "chevronDown" : "chevronRight"} size={12} />
+        </span>
+        <span className="icon">
+          <Icon name={open ? "folderOpen" : "folder"} size={15} />
+        </span>
+        <span>{node.name}</span>
       </div>
     );
   }
 
   return (
-    <div className="tree-item">
-      <div
-        className={
-          "tree-row" +
-          (ctx.activePath === node.path ? " active" : "") +
-          (ctx.dragPath === node.path ? " dragging" : "")
-        }
-        onMouseDown={(e) => ctx.startDrag(node.path, e)}
-        onClick={() => {
-          if (ctx.wasDragging()) return;
-          ctx.onOpen(node.path);
-        }}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          ctx.onContextMenu(node, e.clientX, e.clientY);
-        }}
-      >
-        <span className="twisty" />
-        <span className="icon">
-          <Icon name="file" size={14} />
+    <div
+      className={
+        "tree-row" +
+        (ctx.activePath === node.path ? " active" : "") +
+        (ctx.dragPath === node.path ? " dragging" : "")
+      }
+      style={style}
+      onMouseDown={(e) => ctx.startDrag(node.path, e)}
+      onClick={() => {
+        if (ctx.wasDragging()) return;
+        ctx.onOpen(node.path);
+      }}
+      onContextMenu={onContextMenu}
+    >
+      <span className="twisty" />
+      <span className="icon">
+        <Icon name="file" size={14} />
+      </span>
+      <span>{node.name.replace(/\.md$/, "")}</span>
+      {ctx.encrypted.has(node.path) && (
+        <span className="tree-lock" title="Nota cifrata">
+          <Icon name="lock" size={11} />
         </span>
-        <span>{node.name.replace(/\.md$/, "")}</span>
-        {ctx.encrypted.has(node.path) && (
-          <span className="tree-lock" title="Nota cifrata">
-            <Icon name="lock" size={11} />
-          </span>
-        )}
-      </div>
+      )}
     </div>
   );
 }
@@ -118,6 +128,10 @@ export default function FileTree({
   const dragRef = useRef<string | null>(null);
   const overRef = useRef<string | null>(null);
   const draggedFlag = useRef(false);
+
+  // The sidebar body that hosts the tree is the scroller; the tree is its only child.
+  const [list, setList] = useState<HTMLDivElement | null>(null);
+  const viewport = useScrollViewport(list?.parentElement ?? null);
 
   const toggleOpen = (p: string) =>
     setOpenPaths((s) => {
@@ -191,14 +205,19 @@ export default function FileTree({
     encrypted: encrypted ?? new Set(),
   };
 
+  const rows = useMemo(() => flatten(nodes, openPaths), [nodes, openPaths]);
+  // Clamp: a shrunk tree must not be windowed at a stale, deeper scroll position.
+  const top = Math.min(viewport.top, Math.max(0, rows.length * ROW_H - viewport.height));
+  const win = rowWindow(top, viewport.height, ROW_H, rows.length);
+
   if (nodes.length === 0) {
     return <div className="tree-empty">Cartella vuota</div>;
   }
   return (
-    <>
-      {nodes.map((n) => (
-        <TreeItem key={n.path} node={n} ctx={ctx} />
+    <div ref={setList} style={{ paddingTop: win.padTop, paddingBottom: win.padBottom }}>
+      {rows.slice(win.start, win.end).map((r) => (
+        <TreeRow key={r.node.path} node={r.node} depth={r.depth} ctx={ctx} />
       ))}
-    </>
+    </div>
   );
 }

@@ -7,9 +7,7 @@ import "@fontsource/jetbrains-mono/700.css";
 import "@fontsource/jetbrains-mono/400-italic.css";
 import App from "./App";
 import { checkForUpdates } from "./lib/updater";
-import { DialogProvider } from "./state/DialogProvider";
-import { SettingsProvider } from "./state/SettingsProvider";
-import { ToastProvider } from "./state/ToastProvider";
+import { DialogProvider, SettingsProvider, ToastProvider } from "./state";
 
 class ErrorBoundary extends React.Component<
   { children: React.ReactNode },

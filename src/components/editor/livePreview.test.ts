@@ -1,8 +1,28 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { noteLanguage } from "./noteLanguage";
 import { cellOffset, livePreview } from "./livePreview";
+import { PROVIDER_SANDBOX } from "../../lib/embeds";
+import { resetCardCache } from "./embedCards";
+
+const api = vi.hoisted(() => ({
+  embedPost: vi.fn(async (_url: string) => ({ author: "jack", handle: "@jack", text: "just setting up my twttr", date: "March 21, 2006", url: "https://x.com/jack/status/20" })),
+  embedGist: vi.fn(async (_id: string) => [{ name: "hello_world.rb", language: "Ruby", content: "puts 1", truncated: false }]),
+  embedCard: vi.fn(async (url: string) => ({
+    title: `Titolo di ${url}`,
+    description: "",
+    site: "Sito",
+    image: null,
+    url,
+  })),
+  embedPdf: vi.fn(async (_url: string) => "/cache/embeds/pdf/1.pdf"),
+  vaultPdf: vi.fn(async (_path: string): Promise<string> => "/v/foo.pdf"),
+}));
+vi.mock("../../lib/api", () => api);
+vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (p: string) => `asset://localhost/${encodeURIComponent(p)}` }));
+const opener = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }));
+vi.mock("@tauri-apps/plugin-opener", () => opener);
 
 // Regression guard. The embed widget is a *block* decoration, and CodeMirror
 // requires those to come from a StateField: providing them from a ViewPlugin
@@ -14,19 +34,19 @@ const NOTE = [
   "# Nota",
   "",
   "```embed",
-  "https://gist.github.com/octocat/aa5a315d61ae9438b18d",
+  "https://www.figma.com/design/abc123/Design",
   "```",
   "",
   "Testo dopo.",
 ].join("\n");
 
-function mount(doc: string) {
+function mount(doc: string, memorySaver = false, toLocalSrc = (p: string) => `asset://localhost/${p}`) {
   const parent = document.createElement("div");
   document.body.appendChild(parent);
   const view = new EditorView({
     state: EditorState.create({
       doc,
-      extensions: livePreview((p) => `asset://localhost/${p}`),
+      extensions: livePreview(toLocalSrc, memorySaver),
     }),
     parent,
   });
@@ -40,6 +60,86 @@ describe("livePreview con blocchi embed", () => {
       view = mount(NOTE).view;
     }).not.toThrow();
     view!.destroy();
+  });
+
+  it("loads the iframe at once, with no button, while memory saver is off", () => {
+    const { view, parent } = mount(NOTE);
+    expect(parent.querySelectorAll("iframe")).toHaveLength(1);
+    expect(parent.querySelector("button.embed-load")).toBeNull();
+    view.destroy();
+  });
+
+  it("with memory saver on, shows a placeholder, loads one iframe on click, and keeps it when the cursor moves in and out", () => {
+    const { view, parent } = mount(NOTE, true);
+    expect(parent.querySelector("iframe")).toBeNull();
+    const btn = parent.querySelector<HTMLButtonElement>("button.embed-load");
+    expect(btn?.textContent).toBe("Carica Figma");
+    btn!.click();
+    expect(parent.querySelectorAll("iframe")).toHaveLength(1);
+    view.dispatch({ selection: { anchor: NOTE.indexOf("https://") } });
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(parent.querySelectorAll("iframe")).toHaveLength(1);
+    view.destroy();
+  });
+
+  it("renders a gist as code, not as an iframe", async () => {
+    const gist = NOTE.replace("https://www.figma.com/design/abc123/Design", "https://gist.github.com/octocat/6cad326836d38bd3a7ae");
+    const { view, parent } = mount(gist, true);
+    await vi.waitFor(() => expect(parent.querySelector("pre > code.hljs")).toBeTruthy());
+    expect(parent.querySelector("iframe")).toBeNull();
+    expect(parent.querySelector(".gist-name")?.textContent).toBe("hello_world.rb");
+    view.destroy();
+  });
+
+  it("renders an X post as a card, not as an iframe", async () => {
+    const post = NOTE.replace("https://www.figma.com/design/abc123/Design", "https://x.com/jack/status/20");
+    const { view, parent } = mount(post, true);
+    await vi.waitFor(() => expect(parent.querySelector(".post-text")).toBeTruthy());
+    expect(parent.querySelector("iframe")).toBeNull();
+    expect(parent.querySelector(".post-handle")?.textContent).toBe("@jack");
+    view.destroy();
+  });
+
+  it("frames the local copy of a remote PDF, never the remote URL", async () => {
+    const pdf = NOTE.replace("https://www.figma.com/design/abc123/Design", "https://example.com/paper.pdf");
+    const { view, parent } = mount(pdf);
+    await vi.waitFor(() => expect(parent.querySelector("iframe")).toBeTruthy());
+    expect(api.embedPdf).toHaveBeenCalledWith("https://example.com/paper.pdf");
+    expect(parent.querySelector("iframe")?.getAttribute("src")).toBe(`asset://localhost/${encodeURIComponent("/cache/embeds/pdf/1.pdf")}`);
+    view.destroy();
+  });
+
+  it("frames a vault PDF Rust checked, without a sandbox (WebKit's PDF plugin needs none)", async () => {
+    api.vaultPdf.mockClear();
+    const { view, parent } = mount(NOTE.replace("https://www.figma.com/design/abc123/Design", "foo.pdf"));
+    await vi.waitFor(() => expect(parent.querySelector("iframe")).toBeTruthy());
+    expect(api.vaultPdf).toHaveBeenCalledWith("foo.pdf");
+    const frame = parent.querySelector("iframe")!;
+    expect(frame.getAttribute("src")).toBe(`asset://localhost/${encodeURIComponent("/v/foo.pdf")}`);
+    expect(frame.hasAttribute("sandbox")).toBe(false);
+    view.destroy();
+  });
+
+  it("shows «Anteprima non disponibile» and no frame when Rust refuses the vault PDF", async () => {
+    api.vaultPdf.mockRejectedValueOnce("Anteprima non disponibile");
+    const { view, parent } = mount(NOTE.replace("https://www.figma.com/design/abc123/Design", "evil.pdf"));
+    await vi.waitFor(() => expect(parent.textContent).toContain("Anteprima non disponibile"));
+    expect(parent.querySelector("iframe")).toBeNull();
+    view.destroy();
+  });
+
+  it("sends a vault PDF to vaultPdf and a remote one to embedPdf, even with Windows asset URLs", async () => {
+    resetCardCache();
+    api.embedPdf.mockClear();
+    api.vaultPdf.mockClear();
+    const windows = (p: string) => `http://asset.localhost/${p}`;
+    const vault = mount(NOTE.replace("https://www.figma.com/design/abc123/Design", "foo.pdf"), false, windows);
+    await vi.waitFor(() => expect(api.vaultPdf).toHaveBeenCalledWith("foo.pdf"));
+    expect(api.embedPdf).not.toHaveBeenCalled();
+    vault.view.destroy();
+    const remote = mount(NOTE.replace("https://www.figma.com/design/abc123/Design", "https://example.com/paper.pdf"), false, windows);
+    await vi.waitFor(() => expect(api.embedPdf).toHaveBeenCalledWith("https://example.com/paper.pdf"));
+    remote.view.destroy();
   });
 
   it("survives an edit inside the document", () => {
@@ -75,6 +175,70 @@ describe("livePreview con blocchi embed", () => {
     view!.destroy();
   });
 
+  // The cursor starts at 0, so each note opens with a line of text: a block
+  // under the cursor shows its source instead of the widget.
+  it("shows a link card for a provider that cannot be framed", async () => {
+    const { view, parent } = mount("Testo\n\n```embed\nhttps://github.com/tauri-apps/tauri\n```\n\nx");
+    await vi.waitFor(() =>
+      expect(parent.querySelector(".embed-card-title")?.textContent).toBe(
+        "Titolo di https://github.com/tauri-apps/tauri"
+      )
+    );
+    expect(parent.querySelector("iframe")).toBeNull();
+    view.destroy();
+  });
+
+  it("a card that answers after a note switch writes into neither note", async () => {
+    let resolve!: (c: Awaited<ReturnType<typeof api.embedCard>>) => void;
+    api.embedCard.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    const first = mount("Prima\n\n```embed\nhttps://github.com/a/lenta\n```\n");
+    await vi.waitFor(() => expect(first.parent.querySelector(".embed-card-skeleton")).toBeTruthy());
+    // The app destroys the view on a note switch and builds a new one.
+    first.view.destroy();
+    const second = mount("Altra nota\n");
+    resolve({ title: "Vecchia scheda", description: "", site: "", image: null, url: "https://github.com/a/lenta" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.body.textContent).not.toContain("Vecchia scheda");
+    second.view.destroy();
+  });
+
+  it("a card that answers after the note was replaced (external reload) is not drawn", async () => {
+    let resolve!: (c: Awaited<ReturnType<typeof api.embedCard>>) => void;
+    api.embedCard.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    const { view, parent } = mount("Prima\n\n```embed\nhttps://github.com/a/ricarica\n```\n");
+    await vi.waitFor(() => expect(parent.querySelector(".embed-card-skeleton")).toBeTruthy());
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "Testo nuovo\n" } });
+    resolve({ title: "Scheda vecchia", description: "", site: "", image: null, url: "https://github.com/a/ricarica" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(parent.textContent).not.toContain("Scheda vecchia");
+    expect(parent.textContent).toContain("Testo nuovo");
+    view.destroy();
+  });
+
+  it("shows YouTube as a video card, never as an iframe", async () => {
+    const { view, parent } = mount("Testo\n\n```embed\nhttps://youtu.be/aqz-KE-bpKQ\n```\n\nx");
+    await vi.waitFor(() => expect(parent.textContent).toContain("Guarda su YouTube"));
+    expect(parent.querySelector("iframe")).toBeNull();
+    view.destroy();
+  });
+
+  it("an unknown domain shows a card with «Apri nel browser», never an iframe", async () => {
+    const { view, parent } = mount("Testo\n\n```embed\nhttps://example.com\n```\n\nx");
+    await vi.waitFor(() => expect(parent.querySelector(".embed-card-title")).toBeTruthy());
+    const open = [...parent.querySelectorAll("a")].find((a) => a.textContent === "Apri nel browser");
+    open!.click();
+    expect(opener.openUrl).toHaveBeenCalledWith("https://example.com");
+    expect(parent.querySelector("iframe")).toBeNull();
+    expect(parent.textContent).not.toContain("Carica sito");
+    view.destroy();
+  });
+
+  it("sandboxes provider iframes like Preview", () => {
+    const { view, parent } = mount(NOTE);
+    expect(parent.querySelector("iframe")?.getAttribute("sandbox")).toBe(PROVIDER_SANDBOX);
+    view.destroy();
+  });
+
   it("still mounts a plain note with no embeds", () => {
     let view: EditorView | null = null;
     expect(() => {
@@ -94,7 +258,7 @@ function mountMd(doc: string, cursor = doc.length) {
       doc,
       selection: { anchor: cursor },
       extensions: [
-        markdown({ base: markdownLanguage }),
+        noteLanguage(),
         livePreview((p) => `asset://localhost/${p}`),
       ],
     }),
@@ -105,6 +269,19 @@ function mountMd(doc: string, cursor = doc.length) {
 
 const lines = (view: EditorView) =>
   Array.from(view.contentDOM.querySelectorAll<HTMLElement>(".cm-line"));
+
+describe("livePreview: frontmatter", () => {
+  it("the frontmatter is not drawn as a heading, and the note below still is", () => {
+    const view = mountMd("---\ntags: [lavoro]\n---\n# Titolo\n\naltro");
+    expect(lines(view)[1].querySelector(".cm-md-heading")).toBeNull();
+    expect(lines(view)[3].querySelector(".cm-md-heading")).not.toBeNull();
+    view.destroy();
+  });
+
+  it("an unclosed frontmatter does not break the editor", () => {
+    expect(() => mountMd("---\ntags: [a]\n# Titolo").destroy()).not.toThrow();
+  });
+});
 
 describe("livePreview: titoli", () => {
   it("hides the # and the space after it, so the title starts aligned", () => {

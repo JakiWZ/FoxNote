@@ -85,6 +85,19 @@ describe("git automation defaults", () => {
   });
 });
 
+describe("memory saver", () => {
+  it("is off by default and for settings stored before it existed", () => {
+    expect(DEFAULT_SETTINGS.memorySaver).toBe(false);
+    localStorage.setItem("foxnote.settings", JSON.stringify({ wrap: false }));
+    expect(loadSettings().memorySaver).toBe(false);
+  });
+
+  it("keeps the stored choice", () => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ memorySaver: true }));
+    expect(loadSettings().memorySaver).toBe(true);
+  });
+});
+
 describe("auto-lock", () => {
   it("locks on inactivity by default, but not on blur", () => {
     // The inactivity timer is on: a master key left in memory indefinitely

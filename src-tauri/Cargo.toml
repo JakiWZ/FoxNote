@@ -21,7 +21,7 @@ name = "foxnote_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8", features = [] }
 
 # Il binario pubblicato conteneva 40 222 simboli e 703 percorsi assoluti della
 # macchina di compilazione, `/Users/<utente>/...` compreso: informazione inutile
@@ -30,32 +30,38 @@ tauri-build = { version = "2", features = [] }
 # release non sono comunque leggibili senza i simboli di debug completi.
 [profile.release]
 strip = "symbols"
+lto = true
+codegen-units = 1
+opt-level = "s"
 # I percorsi assoluti si tolgono con `--remap-path-prefix`, impostato nel
 # workflow di rilascio: `trim-paths` sarebbe più comodo ma non è ancora
 # stabilizzato (Cargo 1.97 lo rifiuta), e i percorsi che contano sono comunque
 # quelli della macchina che produce le build pubblicate.
 
 [dependencies]
-tauri = { version = "2", features = ["protocol-asset"] }
+tauri = { version = "2.13", features = ["protocol-asset"] }
 tauri-plugin-opener = "2"
-tauri-plugin-dialog = "2"
+tauri-plugin-dialog = "2.9"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 portable-pty = "0.9"
 walkdir = "2"
 # Indice di ricerca su disco (SQLite + FTS5 trigram), ricostruibile dai file.
 rusqlite = { version = "0.41", features = ["bundled"] }
-# Frontmatter YAML delle note e file .base. serde_yaml non è più mantenuto: si
-# usa il fork serde_yaml_ng, che ha la stessa API.
-serde_yaml_ng = "0.10"
 notify = "9"
 regex = "1"
+# HTTPS for link cards (Open Graph); same line as feat/local-ai so the merge unifies them.
+# `rustls` uses aws-lc-rs, the provider recommended by ureq and rustls.
+ureq = { version = "3.6", default-features = false, features = ["json", "rustls"] }
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 foxnote-crypto = { path = "crypto" }
 # La cifratura vive in foxnote-crypto; qui serve solo zeroize per non lasciare
 # la chiave in memoria.
 zeroize = { version = "1", features = ["zeroize_derive"] }
+encoding_rs = "0.8"
+percent-encoding = "2"
+serde-saphyr = "3"
 
 [dev-dependencies]
 proptest = "1.11.0"

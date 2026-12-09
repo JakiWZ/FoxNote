@@ -3,15 +3,17 @@
 // from the address bar (X-Frame-Options / frame-ancestors), so each provider
 // maps its share URL onto its documented embed endpoint.
 
-export type EmbedKind =
+type EmbedKind =
   | "iframe" // framed remote content
   | "pdf" // PDF viewer (local file or remote URL)
   | "html" // user-authored HTML, rendered sandboxed
-  | "link-card" // provider that cannot be framed at all
-  | "confirm"; // unknown domain: ask before loading anything
+  | "post" // X post rebuilt from oEmbed; `src` is the clean post URL
+  | "gist" // GitHub Gist rebuilt from the API; `src` is the gist id
+  | "link-card" // Open Graph card; unknown domains can still be framed on request
+  | "video-card"; // video thumbnail card, played in the system browser
 
 /** Height strategy for the embed box. */
-export type Aspect = "video" | "square" | "tall" | "wide";
+type Aspect = "video" | "square" | "tall" | "wide";
 
 export interface Provider {
   id: string;
@@ -30,6 +32,13 @@ export interface Provider {
 }
 
 const id = (u: URL) => u.toString();
+
+/**
+ * Sandbox for provider iframes, in Preview and Live. Providers need their own
+ * origin and scripts to work; "allow-same-origin" here is the provider's origin.
+ */
+export const PROVIDER_SANDBOX =
+  "allow-scripts allow-same-origin allow-popups allow-forms allow-presentation";
 
 export const PROVIDERS: Provider[] = [
   {
@@ -53,13 +62,9 @@ export const PROVIDERS: Provider[] = [
     name: "GitHub Gist",
     hosts: ["gist.github.com"],
     aspect: "tall",
-    // `.pibb` renders a bare HTML page, unlike the script-tag embed.
-    toEmbedUrl: (u) => {
-      const path = u.pathname.replace(/\.(pibb|js)$/, "").replace(/\/$/, "");
-      return path.split("/").filter(Boolean).length >= 1
-        ? `https://gist.github.com${path}.pibb`
-        : null;
-    },
+    // Never framed: resolveEmbed rebuilds the gist from the API (kind "gist").
+    toEmbedUrl: () => null,
+    frameable: false,
   },
   {
     id: "gdrive",
@@ -101,10 +106,23 @@ export const PROVIDERS: Provider[] = [
       if (!u.pathname.startsWith("/maps")) return null;
       if (u.pathname.startsWith("/maps/embed")) return id(u);
       // A plain maps link isn't embeddable; use the query-based embed form.
-      const q = u.searchParams.get("q");
-      return q
-        ? `https://maps.google.com/maps?q=${encodeURIComponent(q)}&output=embed`
-        : `https://maps.google.com/maps?q=${encodeURIComponent(id(u))}&output=embed`;
+      const place = u.pathname.match(/^\/maps\/place\/([^/]+)/)?.[1];
+      const view = u.pathname.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(\d+(?:\.\d+)?)z/);
+      let q = u.searchParams.get("q");
+      if (!q && place) {
+        try {
+          q = decodeURIComponent(place.replace(/\+/g, " "));
+        } catch {
+          return null; // malformed percent-escape
+        }
+      }
+      if (!q && view) {
+        return `https://maps.google.com/maps?q=${view[1]},${view[2]}&z=${view[3]}&output=embed`;
+      }
+      if (!q) return `https://maps.google.com/maps?q=${encodeURIComponent(id(u))}&output=embed`;
+      const ll = place && view ? `&ll=${view[1]},${view[2]}` : "";
+      const z = view ? `&z=${view[3]}` : "";
+      return `https://maps.google.com/maps?q=${encodeURIComponent(q)}${ll}${z}&output=embed`;
     },
   },
   {
@@ -112,17 +130,10 @@ export const PROVIDERS: Provider[] = [
     name: "YouTube",
     hosts: ["youtube.com", "youtu.be", "www.youtube.com", "m.youtube.com"],
     aspect: "video",
-    toEmbedUrl: (u) => {
-      if (u.hostname.endsWith("youtu.be")) {
-        const vid = u.pathname.slice(1);
-        return vid ? `https://www.youtube.com/embed/${vid}` : null;
-      }
-      if (u.pathname.startsWith("/embed/")) return id(u);
-      const v = u.searchParams.get("v");
-      if (v) return `https://www.youtube.com/embed/${v}`;
-      const short = u.pathname.match(/^\/shorts\/([^/]+)/);
-      return short ? `https://www.youtube.com/embed/${short[1]}` : null;
-    },
+    // Playback inside the app fails with Error 153 (tauri:// origin): resolveEmbed
+    // turns video links into a thumbnail card instead.
+    frameable: false,
+    toEmbedUrl: () => null,
   },
   {
     id: "vimeo",
@@ -306,7 +317,10 @@ export const PROVIDERS: Provider[] = [
 
 export interface ResolvedEmbed {
   kind: EmbedKind;
-  /** Final URL to load (empty for html/link-card). */
+  /**
+   * Final URL to load. For a link card: empty, or for an unknown domain the URL
+   * itself, which gets «Apri nel browser». For a video card: the thumbnail.
+   */
   src: string;
   /** Display name of the provider, or the hostname for unknown domains. */
   provider: string;
@@ -322,6 +336,37 @@ function parse(url: string): URL | null {
     return null;
   }
 }
+
+/** The video id of a YouTube watch, youtu.be, /shorts/ or /embed/ link. */
+function youtubeId(u: URL): string | null {
+  const vid = u.hostname.endsWith("youtu.be")
+    ? u.pathname.slice(1)
+    : (u.searchParams.get("v") ?? u.pathname.match(/^\/(?:shorts|embed)\/([^/]+)/)?.[1]);
+  // It ends up in a URL path, so anything but an id's characters is refused.
+  return vid && /^[\w-]+$/.test(vid) ? vid : null;
+}
+
+/** `x.com/<user>/status/<digits>` (also twitter.com, www., mobile.) without query or fragment. */
+function postUrl(u: URL): string | null {
+  const host = u.hostname.replace(/^(www|mobile)\./i, "").toLowerCase();
+  const path = u.pathname.replace(/\/$/, "");
+  return /^\/\w{1,50}\/status\/\d{1,25}$/.test(path) ? `https://${host}${path}` : null;
+}
+
+/** The id of `gist.github.com/<user>/<id>[.js|.pibb]` (hex, as the Rust side also requires). */
+function gistId(u: URL): string | null {
+  const last = u.pathname.split("/").filter(Boolean).pop()?.replace(/\.(js|pibb|json)$/, "");
+  return last && /^[0-9a-f]{1,64}$/i.test(last) ? last : null;
+}
+
+/**
+ * Remote or vault, from the note's own link: a vault file's converted URL is
+ * asset:// on macOS but http://asset.localhost/ on Windows and Android.
+ */
+const isRemote = (r: ResolvedEmbed) => /^https?:\/\//i.test(r.href);
+
+/** Sandbox for a framed embed: providers need their origin; vault files are untrusted, so no scripts, no origin. */
+export const frameSandbox = (r: ResolvedEmbed) => (isRemote(r) ? PROVIDER_SANDBOX : "");
 
 export function findProvider(url: string): Provider | null {
   const u = parse(url);
@@ -350,6 +395,12 @@ export function resolveEmbed(
   const value = raw.trim();
   if (!value) return null;
 
+  // `card:<url>` forces the link card, whatever the URL would resolve to.
+  if (/^card:https?:/i.test(value)) {
+    const inner = resolveEmbed(value.slice(5));
+    return inner && { ...inner, kind: "link-card", src: inner.kind === "link-card" ? inner.src : "" };
+  }
+
   // Local PDF inside the vault: no scheme, ends in .pdf
   if (!/^[a-z][\w+.-]*:/i.test(value)) {
     if (/\.pdf$/i.test(value)) {
@@ -375,6 +426,24 @@ export function resolveEmbed(
 
   const provider = findProvider(value);
   if (provider) {
+    const vid = provider.id === "youtube" ? youtubeId(u) : null;
+    if (vid) {
+      return {
+        kind: "video-card",
+        src: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+        provider: provider.name,
+        aspect: provider.aspect,
+        href: value,
+      };
+    }
+    const gist = provider.id === "gist" ? gistId(u) : null;
+    if (gist) {
+      return { kind: "gist", src: gist, provider: provider.name, aspect: provider.aspect, href: value };
+    }
+    const post = provider.id === "x" ? postUrl(u) : null;
+    if (post) {
+      return { kind: "post", src: post, provider: provider.name, aspect: provider.aspect, href: value };
+    }
     if (provider.frameable === false) {
       return {
         kind: "link-card",
@@ -397,9 +466,9 @@ export function resolveEmbed(
     return { kind: "iframe", src, provider: provider.name, aspect: provider.aspect, href: value };
   }
 
-  // Unknown domain: never load it without asking first.
+  // Unknown domain: a card, never a frame (CSP frame-src is an allowlist).
   return {
-    kind: "confirm",
+    kind: "link-card",
     src: value,
     provider: u.hostname,
     aspect: "video",

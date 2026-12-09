@@ -1,15 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { marked } from "marked";
 import { markedHighlight } from "marked-highlight";
-import hljs from "highlight.js";
+import hljs from "highlight.js/lib/common";
 import "highlight.js/styles/atom-one-dark.css";
 import DOMPurify from "dompurify";
-import katex from "katex";
 import "katex/dist/katex.min.css";
-import mermaid from "mermaid";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { resolveEmbed } from "../../lib/embeds";
+import { frameSandbox, resolveEmbed, type ResolvedEmbed } from "../../lib/embeds";
+import { loadGist, loadLinkCard, loadPdf, loadPost, loadVideoCard } from "./embedCards";
 
 interface Props {
   content: string;
@@ -21,6 +20,8 @@ interface Props {
   onToggleTask: (index: number) => void;
   /** Whether the UI is in dark mode; drives the Mermaid diagram theme. */
   dark?: boolean;
+  /** From settings: embeds load only on click. */
+  memorySaver?: boolean;
 }
 
 const CALLOUT_ICON: Record<string, string> = {
@@ -40,13 +41,17 @@ marked.use(
     },
   })
 );
-// Module-level init is just a sane default; Preview re-initialises Mermaid
-// whenever the dark prop changes so diagrams match the UI theme. (Bug fix:
-// previously this was hardcoded to "dark" and never reconfigured, so every
-// diagram rendered with the dark palette even in light mode.)
-mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "strict" });
-
-function extractMath(src: string, store: string[]): string {
+// KaTeX and Mermaid are heavy, so they load only for notes that use them.
+async function extractMath(src: string, store: string[]): Promise<string> {
+  if (!/\$[^$\n]+\$|\$\$[\s\S]+?\$\$/.test(src)) return src;
+  let katex: typeof import("katex").default;
+  try {
+    katex = (await import("katex")).default;
+  } catch (e) {
+    // A failed chunk must not blank the preview: show the note with the $ text as is.
+    console.warn("KaTeX failed to load", e);
+    return src;
+  }
   const push = (html: string) => {
     store.push(html);
     return `@@MATH${store.length - 1}@@`;
@@ -153,7 +158,7 @@ function transformCallouts(src: string): string {
 
 function replaceImageEmbeds(src: string, vault: string): string {
   return src.replace(/!\[\[([^\]|#]+\.(?:png|jpe?g|gif|svg|webp|bmp))(?:\|([^\]]+))?\]\]/gi, (_m, name, alias) => {
-    const url = convertFileSrc(`${vault}/${String(name).trim()}`);
+    const url = convertFileSrc(`${vault}/${String(name).trim()}`, "vault");
     const w = alias ? ` width="${alias}"` : "";
     return `<img class="embed-img" src="${url}"${w} alt="${name}" />`;
   });
@@ -167,8 +172,34 @@ function escapeAttr(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
-/** Render ```embed blocks. Runs before marked, so the fence never reaches it. */
-function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
+/** What an unloaded embed box shows: provider, shortened URL and the load button. */
+function embedPlaceholder(provider: string, url: string): string {
+  const short = url.length > 60 ? url.slice(0, 57) + "…" : url;
+  return `<div class="embed-placeholder"><div class="embed-card-title">${escapeAttr(
+    provider
+  )}</div><div class="embed-card-host">${escapeAttr(
+    short
+  )}</div><button class="embed-load">Carica ${escapeAttr(provider)}</button></div>`;
+}
+
+/**
+ * What a placeholder stands for, worked out from the note's ```embed block.
+ * The DOM only carries the id: markup can be folded into a placeholder (an
+ * unclosed tag on the line before swallows it, and the first copy of a
+ * repeated attribute wins), so nothing an embed loads is ever read from it.
+ */
+type Embed = { key: string } & ({ html: string } | (ResolvedEmbed & { sandbox: string }));
+type Embeds = Map<string, Embed>;
+
+/** Render ```embed blocks into `embeds`. Runs before marked, so the fence never reaches it. */
+function replaceEmbedBlocks(src: string, vault: string, nonce: string, embeds: Embeds): string {
+  let frames = 0;
+  // Ids are unguessable per render, so a placeholder written by hand matches nothing.
+  const add = (e: Embed) => {
+    const id = `${nonce}-${embeds.size}`;
+    embeds.set(id, e);
+    return `data-embed-id="${id}"`;
+  };
   return src.replace(/^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm, (_m, body) => {
     const lines = String(body)
       .split("\n")
@@ -178,31 +209,31 @@ function replaceEmbedBlocks(src: string, vault: string, nonce: string): string {
     // An `html` first line means the rest is user HTML, not a URL.
     if (lines[0].toLowerCase() === "html") {
       const html = lines.slice(1).join("\n");
-      return `<div class="embed-box embed-video" data-embed-nonce="${nonce}" data-embed-html="${escapeAttr(html)}"></div>`;
+      // "index:source": a frame the user loaded stays loaded while the note is edited.
+      const attr = add({ html, key: `${frames++}:${html}` });
+      return `<div class="embed-box embed-video" ${attr}>${embedPlaceholder("HTML", "Codice HTML della nota")}</div>`;
     }
     const r = resolveEmbed(lines[0], (p) => convertFileSrc(`${vault}/${p}`));
     if (!r) {
       return `<div class="embed-card embed-invalid">Embed non valido: ${escapeAttr(lines[0])}</div>`;
     }
-    const cls = `embed-box embed-${r.aspect}`;
+    const attr = add({ ...r, sandbox: frameSandbox(r), key: `${frames}:${r.src}` });
     if (r.kind === "iframe" || r.kind === "pdf") {
-      return `<div class="${cls}" data-embed-nonce="${nonce}" data-embed-src="${escapeAttr(r.src)}"></div>`;
+      frames++;
+      return `<div class="embed-box embed-${r.aspect}" ${attr}>${embedPlaceholder(r.provider, lines[0])}</div>`;
     }
-    if (r.kind === "confirm") {
-      return `<div class="embed-card embed-confirm" data-embed-nonce="${nonce}" data-embed-url="${escapeAttr(
-        r.src
-      )}" data-embed-aspect="${r.aspect}"><div class="embed-card-title">Contenuto esterno</div><div class="embed-card-host">${escapeAttr(
-        r.provider
-      )}</div><button class="embed-load">Carica contenuto</button></div>`;
-    }
-    // link-card: the provider exists but cannot be framed at all.
-    return `<div class="embed-card"><div class="embed-card-title">${escapeAttr(
-      r.provider
-    )}</div><a class="embed-card-link" href="${escapeAttr(
+    // Cards are filled in after render (see fillCard).
+    if (r.kind === "post") return `<div class="embed-card embed-post" ${attr}></div>`;
+    if (r.kind === "gist") return `<div class="embed-card embed-gist" ${attr}></div>`;
+    const card = `<div class="embed-card ${
+      r.kind === "video-card" ? "embed-video-card" : "embed-link"
+    }" ${attr}></div>`;
+    if (!r.src || r.kind === "video-card") return card;
+    // Unknown domain: CSP frame-src would block it in a frame, so it opens outside.
+    // The click goes through the Preview's link handler (openUrl, http(s) only).
+    return `<div class="embed-unknown">${card}<a class="embed-load" href="${escapeAttr(
       r.href
-    )}" rel="noreferrer">${escapeAttr(
-      r.href
-    )}</a><div class="embed-card-note">Questo servizio non permette l'incorporamento: apri il link.</div></div>`;
+    )}">Apri nel browser</a></div>`;
   });
 }
 
@@ -227,73 +258,135 @@ function decodeEntities(s: string): string {
 }
 
 /**
+ * The placeholders this render emitted, with what each stands for. Markup
+ * with an unknown or repeated id is dropped: it is not one of ours.
+ */
+function placeholders(host: HTMLElement | null, embeds: Embeds): [HTMLElement, Embed][] {
+  const out: [HTMLElement, Embed][] = [];
+  const seen = new Set<string>();
+  host?.querySelectorAll<HTMLElement>("[data-embed-id]").forEach((el) => {
+    const id = el.getAttribute("data-embed-id") ?? "";
+    const e = embeds.get(id);
+    if (!e || seen.has(id)) return void el.remove();
+    seen.add(id);
+    out.push([el, e]);
+  });
+  return out;
+}
+
+const isFrame = (e: Embed) => "html" in e || e.kind === "iframe" || e.kind === "pdf";
+
+/**
  * Build the iframe for an embed placeholder. Iframes are created here, never
  * parsed from note markup, so a hand-written <iframe> in a note cannot load
  * anything: it is dropped by the sanitizer along with every other iframe.
  */
-function fillEmbed(box: HTMLElement, nonce: string) {
+function fillEmbed(box: HTMLElement, e: Embed) {
   if (box.querySelector("iframe")) return; // already done
-  // A note can write <div data-embed-src="..."> by hand, and the attribute
-  // survives sanitisation. Only placeholders stamped with this render's nonce
-  // — which note text cannot guess — are honoured.
-  if (box.getAttribute("data-embed-nonce") !== nonce) {
-    box.remove();
-    return;
-  }
   const frame = document.createElement("iframe");
   frame.loading = "lazy";
-  const html = box.getAttribute("data-embed-html");
-  if (html !== null) {
+  if ("html" in e) {
     // User-authored HTML: scripts may run, but without allow-same-origin they
     // get an opaque origin and cannot reach the app or its Tauri bridge.
     frame.setAttribute("sandbox", "allow-scripts");
-    frame.srcdoc = html;
+    frame.srcdoc = e.html;
   } else {
-    const src = box.getAttribute("data-embed-src");
-    if (!src) return;
-    // Defence in depth: even with a valid nonce, never load a URL the provider
-    // allowlist would not have produced.
-    if (!/^https?:\/\//i.test(src) && !src.startsWith("asset:")) return;
-    // Providers need their own origin and scripts to work; "allow-same-origin"
-    // here refers to the provider's origin, not ours.
-    frame.setAttribute(
-      "sandbox",
-      "allow-scripts allow-same-origin allow-popups allow-forms allow-presentation"
-    );
+    // A PDF is framed only from a file Rust checked: a copy in the app cache.
+    if (e.kind === "pdf") return void loadPdf(box, e.href);
+    // Defence in depth: never load a URL the provider allowlist would not have produced.
+    if (!/^https?:\/\//i.test(e.src) && !e.src.startsWith("asset:")) return;
+    // Chosen from the note's link (see frameSandbox).
+    frame.setAttribute("sandbox", e.sandbox);
     frame.setAttribute("allow", "fullscreen; clipboard-write");
     frame.setAttribute("allowfullscreen", "");
-    frame.src = src;
+    frame.src = e.src;
   }
-  box.appendChild(frame);
+  box.replaceChildren(frame);
+}
+
+/** Start loading a card placeholder this render emitted; once per placeholder. */
+function fillCard(box: HTMLElement, e: Embed) {
+  if (box.hasAttribute("data-card") || "html" in e || isFrame(e)) return;
+  if (!/^https?:\/\//i.test(e.href)) return void box.remove();
+  box.setAttribute("data-card", "");
+  if (e.kind === "post") return void loadPost(box, e.src, e.href);
+  if (e.kind === "gist") return void loadGist(box, e.src, e.href);
+  void (e.kind === "video-card" ? loadVideoCard(box, e.href, e.src) : loadLinkCard(box, e.href));
+}
+
+// The markup each top-level node had when inserted, with embed ids swapped for keys.
+const markup = new WeakMap<Node, string>();
+// The embed key of each placeholder when inserted; undefined for one that is not ours.
+const placeholderKey = new WeakMap<Element, string | undefined>();
+const placeholderEls = (e: Element) =>
+  [e, ...e.querySelectorAll("[data-embed-id]")].filter((x) => x.hasAttribute("data-embed-id"));
+
+/**
+ * Show `html` in `host`, keeping top-level nodes whose markup did not change.
+ * WebKit reloads an iframe that leaves the document, so a frame stays loaded
+ * only if its node is never removed; a block moved elsewhere still reloads.
+ */
+function patchHtml(host: HTMLElement, html: string, embeds: Embeds) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html;
+  const sig = (n: Node) =>
+    n instanceof Element
+      ? n.outerHTML.replace(/data-embed-id="([^"]*)"/g, (_m, id) => `data-embed-key="${embeds.get(id)?.key ?? id}"`)
+      : `${n.nodeType}:${n.textContent}`;
+  const old = new Map<string, Node[]>();
+  for (const n of host.childNodes) {
+    const k = markup.get(n);
+    if (k !== undefined) old.set(k, [...(old.get(k) ?? []), n]);
+  }
+  const next = [...tpl.content.childNodes].map((n) => {
+    const k = sig(n);
+    const kept = old.get(k)?.shift();
+    markup.set(kept ?? n, k);
+    if (!(n instanceof Element)) return kept ?? n;
+    const fresh = placeholderEls(n);
+    if (!(kept instanceof Element)) {
+      for (const e of fresh) placeholderKey.set(e, embeds.get(e.getAttribute("data-embed-id")!)?.key);
+      return n;
+    }
+    // Give the kept placeholders this render's ids, matched by key: some were removed
+    // after insertion (hand-written fakes, bad links), so positions no longer line up.
+    const ids = new Map<string | undefined, string[]>();
+    for (const e of fresh) {
+      const key = embeds.get(e.getAttribute("data-embed-id")!)?.key;
+      ids.set(key, [...(ids.get(key) ?? []), e.getAttribute("data-embed-id")!]);
+    }
+    for (const e of placeholderEls(kept)) {
+      const id = ids.get(placeholderKey.get(e))?.shift();
+      if (id && placeholderKey.get(e) !== undefined) e.setAttribute("data-embed-id", id);
+      else e.remove();
+    }
+    return kept;
+  });
+  const keep = new Set(next);
+  for (const n of [...host.childNodes]) if (!keep.has(n)) n.remove();
+  next.forEach((n, i) => {
+    if (host.childNodes[i] !== n) host.insertBefore(n, host.childNodes[i] ?? null);
+  });
+}
+
+function newNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export default function Preview({
   content, vault, knownNotes, resolveNote, onWikiClick, onTagClick, onToggleTask, dark = true,
+  memorySaver = false,
 }: Props) {
-  // Keep Mermaid's theme in sync with the UI. Re-running initialize is the
-  // supported way to switch theme at runtime; it takes effect on the next
-  // render pass. (Bug fix: theme was hardcoded to "dark" once at module load.)
-  useEffect(() => {
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: dark ? "dark" : "default",
-      securityLevel: "strict",
-      // Mermaid 12 changed the default layout and look: keep existing diagrams as they were.
-      layout: "dagre",
-      look: "classic",
-    });
-  }, [dark]);
-
-  // Unguessable marker for placeholders this component emitted, so markup that
-  // merely looks like an embed cannot get an iframe built for it.
-  const nonce = useMemo(() => {
-    const bytes = new Uint8Array(16);
-    crypto.getRandomValues(bytes);
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  }, []);
   const [html, setHtml] = useState("");
   const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
+  // What the placeholders in `html` stand for; replaced together with it.
+  const embedsRef = useRef<Embeds>(new Map());
+  // Embeds the user clicked, as "index:source". Editing the note rebuilds the
+  // DOM, and these come back loaded while every other embed stays a placeholder.
+  const loadedEmbeds = useRef(new Set<string>());
   const hoverTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -331,9 +424,10 @@ export default function Preview({
         return `<div class="transclusion"><div class="transclusion-title">↪ ${name.trim()}</div>\n\n${inner}\n\n</div>`;
       });
 
-      src = replaceEmbedBlocks(src, vault, nonce);
+      const embeds: Embeds = new Map();
+      src = replaceEmbedBlocks(src, vault, newNonce(), embeds);
       const math: string[] = [];
-      src = extractMath(src, math);
+      src = await extractMath(src, math);
       src = transformCallouts(src);
       src = replaceImageEmbeds(src, vault);
       src = replaceWikilinks(src);
@@ -378,6 +472,9 @@ export default function Preview({
       }
 
       const clean = DOMPurify.sanitize(raw, {
+        // DOMPurify's default list plus vault:, where macOS serves vault images (Rust checks which).
+        ALLOWED_URI_REGEXP:
+          /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|vault):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
         // No iframes survive sanitisation: embeds are emitted as placeholder
         // divs and turned into iframes below, in code we control. Letting
         // iframes through here would also let an <iframe src> written by hand
@@ -385,33 +482,58 @@ export default function Preview({
         // confirmation prompt for unknown domains.
         ADD_ATTR: [
           "data-wiki", "data-tag", "data-task", "class", "width", "target", "id",
-          "data-embed-url", "data-embed-aspect", "data-embed-src", "data-embed-nonce",
-          "data-embed-html", "rel",
+          "data-embed-id", "rel",
         ],
       });
-      if (!cancelled) setHtml(clean);
+      if (!cancelled) {
+        embedsRef.current = embeds;
+        setHtml(clean);
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [content, vault, resolveNote, nonce]);
+  }, [content, vault, resolveNote]);
+
+  // Before paint, so a card already known never shows an empty box. Cards are
+  // not iframes: they load whatever memory saver says.
+  useLayoutEffect(() => {
+    if (hostRef.current) patchHtml(hostRef.current, html, embedsRef.current);
+    for (const [el, e] of placeholders(hostRef.current, embedsRef.current)) fillCard(el, e);
+  }, [html]);
 
   // Render any Mermaid diagrams after the HTML is in the DOM.
   useEffect(() => {
     const nodes = hostRef.current?.querySelectorAll<HTMLElement>(".mermaid");
     if (nodes && nodes.length) {
-      mermaid.run({ nodes: Array.from(nodes) }).catch(() => {});
+      // Initialising again before each run is the supported way to follow the UI theme.
+      import("mermaid")
+        .then(({ default: mermaid }) => {
+          if (!nodes[0].isConnected) return; // the note changed while the chunk loaded
+          mermaid.initialize({
+            startOnLoad: false,
+            theme: dark ? "dark" : "default",
+            securityLevel: "strict",
+            // Mermaid 12 changed the default layout and look: keep existing diagrams as they were.
+            layout: "dagre",
+            look: "classic",
+          });
+          return mermaid.run({ nodes: Array.from(nodes) });
+        })
+        .catch(() => {});
     }
     // Mark missing wikilinks.
     hostRef.current?.querySelectorAll("a.wikilink").forEach((el) => {
       const name = decodeURIComponent(el.getAttribute("data-wiki") || "").toLowerCase();
-      if (!knownNotes.has(name)) el.classList.add("missing");
+      el.classList.toggle("missing", !knownNotes.has(name));
     });
-    // Turn embed placeholders into real iframes now that the HTML is in the DOM.
-    hostRef.current
-      ?.querySelectorAll<HTMLElement>("[data-embed-src], [data-embed-html]")
-      .forEach((el) => fillEmbed(el, nonce));
-  }, [html, knownNotes, nonce]);
+    // With memory saver on, embeds load on click only: restore those the user
+    // already loaded. Off, every embed loads. Turning it on later leaves
+    // frames already loaded in place.
+    for (const [el, e] of placeholders(hostRef.current, embedsRef.current)) {
+      if (isFrame(e) && (!memorySaver || loadedEmbeds.current.has(e.key))) fillEmbed(el, e);
+    }
+  }, [html, knownNotes, dark, memorySaver]);
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const el = e.target as HTMLElement;
@@ -438,21 +560,13 @@ export default function Preview({
       return;
     }
 
-    // Unknown-domain embed: nothing is loaded until this is clicked.
-    const load = el.closest("button.embed-load") as HTMLElement | null;
-    if (load) {
+    // Embed placeholder: the iframe is only created by this click.
+    const box = el.closest("button.embed-load")?.closest<HTMLElement>("[data-embed-id]");
+    const embed = box && embedsRef.current.get(box.getAttribute("data-embed-id") ?? "");
+    if (box && embed && isFrame(embed)) {
       e.preventDefault();
-      const card = load.closest(".embed-confirm") as HTMLElement | null;
-      const url = card?.getAttribute("data-embed-url");
-      if (card && url) {
-        const aspect = card.getAttribute("data-embed-aspect") || "video";
-        const box = document.createElement("div");
-        box.className = `embed-box embed-${aspect}`;
-        box.setAttribute("data-embed-src", url);
-        box.setAttribute("data-embed-nonce", nonce);
-        card.replaceWith(box);
-        fillEmbed(box, nonce);
-      }
+      loadedEmbeds.current.add(embed.key);
+      fillEmbed(box, embed);
       return;
     }
     if (el.matches("input.task-cb")) {
@@ -489,7 +603,6 @@ export default function Preview({
         onMouseOver={handleMouseOver}
         onMouseOut={handleMouseOut}
         ref={hostRef}
-        dangerouslySetInnerHTML={{ __html: html }}
       />
       {hover && (
         <div className="hover-preview" style={{ left: hover.x, top: hover.y }}>

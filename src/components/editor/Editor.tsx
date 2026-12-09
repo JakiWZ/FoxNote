@@ -3,13 +3,13 @@ import { EditorState, EditorSelection, type SelectionRange } from "@codemirror/s
 import { EditorView, keymap, highlightActiveLine, lineNumbers } from "@codemirror/view";
 import { autocompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from "@codemirror/commands";
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { languages } from "@codemirror/language-data";
+import { noteLanguage } from "./noteLanguage";
 import { syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { livePreview } from "./livePreview";
 import { wikilinkField } from "./wikilinkDecorations";
 import { wikilinkComplete } from "./wikilinkComplete";
+import { pasteAs } from "./pasteAs";
 import { slashComplete, slashAddToOptions } from "./slashComplete";
 import { savePastedImage } from "../../lib/api";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -28,6 +28,8 @@ interface Props {
   wrap?: boolean;
   /** From settings: show the line-number gutter. */
   lineNumbers?: boolean;
+  /** From settings: embeds in live mode load only on click. */
+  memorySaver?: boolean;
   /**
    * Follow a `[[wikilink]]` the user ⌘/Ctrl+clicked. If absent, wikilinks are
    * styled but not navigable.
@@ -128,6 +130,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
     onNotify,
     wrap = true,
     lineNumbers: showLineNumbers = false,
+    memorySaver = false,
     onWikiClick,
     getKnownNotes,
   },
@@ -195,7 +198,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       history(),
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
       saveKeymap,
-      markdown({ base: markdownLanguage, codeLanguages: languages }),
+      noteLanguage(),
       autocompletion({
         override: [wikilinkComplete(() => getNamesRef.current()), slashComplete()],
         addToOptions: slashAddToOptions,
@@ -210,6 +213,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       // Inline `[[wikilink]]` styling + a data-wiki attribute the click handler
       // below reads to navigate on ⌘/Ctrl+click. Active in every mode.
       wikilinkField(() => getKnownNotesRef.current?.() ?? new Set<string>()),
+      pasteAs(),
       EditorView.domEventHandlers({
         // Obsidian live-preview behaviour:
         //  - Click on a wikilink that is on the SAME line as the editor cursor:
@@ -267,7 +271,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       }),
       ...(dark ? [oneDark] : []),
       ...(live
-        ? livePreview((p) => convertFileSrc(`${vaultRef.current ?? ""}/${p}`))
+        ? livePreview((p) => convertFileSrc(`${vaultRef.current ?? ""}/${p}`, "vault"), memorySaver)
         : []),
     ];
 
@@ -282,9 +286,9 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       view.destroy();
       viewRef.current = null;
     };
-    // Rebuild only when switching files, theme, or live-preview mode.
+    // Rebuild only when switching files, theme, live-preview mode, or memory saver.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, dark, live, wrap, showLineNumbers]);
+  }, [path, dark, live, wrap, showLineNumbers, memorySaver]);
 
   // If the file content changes externally (e.g. reloaded), sync it in.
   useEffect(() => {

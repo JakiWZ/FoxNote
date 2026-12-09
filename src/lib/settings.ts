@@ -41,6 +41,8 @@ export interface Settings {
   maxLineWidth: number; // px, editor content column
   wrap: boolean;
   lineNumbers: boolean;
+  /** Embeds (video, Gist, HTML) load only when the user presses «Carica». */
+  memorySaver: boolean;
   defaultMode: EditorMode;
   /** Skip the startup vault picker and reopen the last vault directly. */
   autoOpenLastVault: boolean;
@@ -92,6 +94,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxLineWidth: 900,
   wrap: true,
   lineNumbers: false,
+  memorySaver: false,
   defaultMode: "live",
   autoOpenLastVault: false,
   gitAutoCommitMinutes: 0,

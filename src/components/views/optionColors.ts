@@ -1,7 +1,7 @@
 import type { BaseColumnType, BaseOption } from "../../lib/api";
 
 /** I colori di Notion, tranne `default` (testo normale). */
-export const COLORS = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"] as const;
+const COLORS = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"] as const;
 
 // Per le opzioni senza colore nel file: stabile per nome, così una stessa
 // opzione ha sempre lo stesso colore senza scriverlo nel `.base`.
