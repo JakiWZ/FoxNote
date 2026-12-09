@@ -271,13 +271,15 @@ const lines = (view: EditorView) =>
   Array.from(view.contentDOM.querySelectorAll<HTMLElement>(".cm-line"));
 
 describe("livePreview: frontmatter", () => {
-  // Bug: without frontmatter support, "tags: x" above the closing --- was a
-  // setext heading, drawn as a big title.
-  it.fails("the frontmatter is not drawn as a heading, and the note below still is", () => {
+  it("the frontmatter is not drawn as a heading, and the note below still is", () => {
     const view = mountMd("---\ntags: [lavoro]\n---\n# Titolo\n\naltro");
     expect(lines(view)[1].querySelector(".cm-md-heading")).toBeNull();
     expect(lines(view)[3].querySelector(".cm-md-heading")).not.toBeNull();
     view.destroy();
+  });
+
+  it("an unclosed frontmatter does not break the editor", () => {
+    expect(() => mountMd("---\ntags: [a]\n# Titolo").destroy()).not.toThrow();
   });
 });
 
