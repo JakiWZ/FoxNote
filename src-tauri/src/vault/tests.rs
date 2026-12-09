@@ -223,7 +223,6 @@ fn restoring_one_item_keeps_a_shared_collision_folder_listed() {
 }
 
 #[test]
-#[should_panic(expected = "a vault inside a hidden folder has notes")]
 fn a_vault_inside_a_hidden_folder_still_has_its_notes() {
     let base = tempdir("hidden_parent");
     let root = base.join(".nascosta").join("Vault");

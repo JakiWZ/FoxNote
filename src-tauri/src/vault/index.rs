@@ -48,22 +48,20 @@ CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
 );
 ";
 
-/// Una nota è un `.md` fuori dalle cartelle nascoste (`.git`, `.trash`, ...).
-pub(crate) fn is_note_path(path: &Path) -> bool {
-    !path
-        .components()
-        .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
-        && path.extension().and_then(|e| e.to_str()) == Some("md")
+fn is_md(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()) == Some("md")
 }
 
-/// Tutte le note del vault, lette dal filesystem.
+/// Tutte le note del vault: i `.md` fuori dalle sue cartelle nascoste (`.git`,
+/// `.trash`, ...), che non si visitano nemmeno. Conta solo ciò che sta sotto
+/// `root`: un vault dentro una cartella nascosta (`~/.notes/Vault`) ha le sue note.
 pub(crate) fn note_files(root: &str) -> Vec<PathBuf> {
     WalkDir::new(root)
         .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'))
         .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
+        .filter(|e| e.file_type().is_file() && is_md(e.path()))
         .map(|e| e.into_path())
-        .filter(|p| is_note_path(p))
         .collect()
 }
 
@@ -261,7 +259,8 @@ fn refresh_paths(conn: &mut Connection, paths: &HashSet<PathBuf>) -> rusqlite::R
     for p in paths {
         if p.is_dir() {
             files.extend(note_files(&p.to_string_lossy()));
-        } else if p.is_file() && is_note_path(p) {
+        } else if p.is_file() && is_md(p) {
+            // `mark` already left out paths in hidden folders.
             files.push(p.clone());
         }
     }
