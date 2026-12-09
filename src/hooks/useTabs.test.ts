@@ -282,3 +282,30 @@ describe("salvataggio automatico", () => {
     }
   });
 });
+
+describe("casella spuntata subito dopo aver scritto", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("- [ ] compito");
+  });
+
+  it.fails("a checkbox clicked in the same update as typing is still written to disk", async () => {
+    const save = vi.fn(async () => {});
+    const { result } = renderHook(() => {
+      const t = useTabs("/v", opts);
+      const ops = useFileOps({ ...t, vault: "/v", settings: { dailyFolder: "", templateFolder: "" }, writeFile: save, notify: () => {} } as unknown as FileOpsDeps);
+      return { t, ops };
+    });
+    await act(async () => {
+      await result.current.t.openFile(NOTE);
+    });
+    await act(async () => {
+      result.current.t.updateContent(NOTE, "- [ ] compito 🦊");
+      await result.current.ops.toggleTask(NOTE, 0);
+    });
+    expect(result.current.t.tabs[0]).toMatchObject({ content: "- [x] compito 🦊" });
+    // Shown as saved, so the text must really be on disk.
+    expect(save).toHaveBeenCalledWith(NOTE, "- [x] compito 🦊");
+  });
+});
