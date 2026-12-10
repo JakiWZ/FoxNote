@@ -38,6 +38,26 @@ describe("openDay", () => {
   });
 });
 
+describe("createCanvas", () => {
+  // Writing straight to the path replaced an existing board with an empty one.
+  it.fails("a name already taken does not overwrite the existing board", async () => {
+    const { ops, deps, createFile } = setup();
+    vi.mocked(deps.askInput).mockResolvedValue("Mappa");
+    await createFile("/v/Mappa.canvas"); // the board already on disk
+    await ops.createCanvas();
+    expect(deps.writeFile).not.toHaveBeenCalled();
+    expect(deps.notify).toHaveBeenCalled();
+  });
+
+  it("a new name creates an empty board and opens it", async () => {
+    const { ops, deps } = setup();
+    vi.mocked(deps.askInput).mockResolvedValue("Nuova.canvas");
+    await ops.createCanvas();
+    expect(deps.writeFile).toHaveBeenCalledWith("/v/Nuova.canvas", expect.stringContaining('"nodes": []'));
+    expect(deps.openFile).toHaveBeenCalledWith("/v/Nuova.canvas");
+  });
+});
+
 // "Today" is the user's day, not UTC's: at 00:30 in Rome UTC is still yesterday.
 describe("dates are local", () => {
   const tz = process.env.TZ;
