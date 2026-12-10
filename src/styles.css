@@ -1058,6 +1058,8 @@ a.embed-load, .preview a.embed-load { display: inline-block; color: #fff; text-d
 /* ---- Print (PDF export): only the rendered note ---- */
 @media print {
   body { background: #fff; color: #000; }
+  /* 100% of the page plus the body margin spills onto a blank second page. */
+  html, body, #root { height: auto !important; }
   .activitybar, .sidepanel, .resizer-v, .resizer-h, .tabbar,
   .editor-toolbar, .terminal-panel, .statusbar, .modal-overlay { display: none !important; }
   .app, .ribbon-row, .main, .editor-host, .editor-pane { display: block !important; height: auto !important; overflow: visible !important; }
