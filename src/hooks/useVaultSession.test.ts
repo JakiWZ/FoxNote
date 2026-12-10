@@ -199,6 +199,19 @@ describe("useVaultSession: Home e creazione", () => {
     expect(result.current.vault).toBe("/Users/me/Appunti 🦊");
   });
 
+  // The folder was accepted as it was, and its Benvenuto.md written over.
+  it.fails("a folder that already exists is refused, and nothing in it is written", async () => {
+    api.dirExists.mockImplementation(async () => true);
+    const { result } = setup({ autoOpenLastVault: false });
+    let msg: string | null = null;
+    await act(async () => {
+      msg = await result.current.createVaultAt("/Users/me", "Appunti");
+    });
+    expect(msg).toContain("Apri cartella come vault");
+    expect(api.writeFile).not.toHaveBeenCalled();
+    expect(result.current.vault).toBeNull();
+  });
+
   it("a disk error while creating is shown in the form and opens nothing", async () => {
     api.createFolder.mockImplementationOnce(async () => {
       throw new Error("permesso negato");
