@@ -40,7 +40,7 @@ describe("openDay", () => {
 
 describe("createCanvas", () => {
   // Writing straight to the path replaced an existing board with an empty one.
-  it.fails("a name already taken does not overwrite the existing board", async () => {
+  it("a name already taken does not overwrite the existing board", async () => {
     const { ops, deps, createFile } = setup();
     vi.mocked(deps.askInput).mockResolvedValue("Mappa");
     await createFile("/v/Mappa.canvas"); // the board already on disk

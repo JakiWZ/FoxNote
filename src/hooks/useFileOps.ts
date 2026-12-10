@@ -94,13 +94,14 @@ export function useFileOps(deps: FileOpsDeps) {
     if (!name) return;
     const path = `${vault}/${name.trim().replace(/\.canvas$/, "")}.canvas`;
     try {
+      await createFile(path); // refuses a taken name: a plain write would empty that board
       await writeFile(path, JSON.stringify({ nodes: [], edges: [] }, null, 2));
       await refreshTree(vault);
       openFile(path);
     } catch (e) {
       notify(`Errore nella creazione della lavagna: ${String(e)}`);
     }
-  }, [vault, askInput, writeFile, refreshTree, notify, openFile]);
+  }, [vault, askInput, createFile, writeFile, refreshTree, notify, openFile]);
 
   // Create a new note in the vault root (used by the command palette).
   const createNoteRoot = useCallback(async () => {
