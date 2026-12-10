@@ -88,7 +88,32 @@ pub fn export_html(dest: String, html: String) -> Result<(), String> {
     if !p.is_absolute() || !is_html {
         return Err("Si può esportare solo in un file .html".into());
     }
+    let html = match super::scan::current_asset_vault() {
+        Some(root) => inline_vault_images(&html, &root),
+        None => html,
+    };
     write_atomic(p, html.as_bytes())
+}
+
+/// Vault images point at `vault://`, which exists only inside the app: the
+/// export carries them as `data:` URLs. Only what `vault_image` serves is
+/// inlined (images inside `root`); any other `src` is left as it was.
+pub(crate) fn inline_vault_images(html: &str, root: &Path) -> String {
+    use base64::Engine;
+    use std::sync::LazyLock;
+    static SRC: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"src="(?:vault://localhost|http://vault\.localhost)(/[^"]*)""#).unwrap()
+    });
+    SRC.replace_all(html, |c: &regex::Captures| {
+        match super::scan::vault_image(root, &c[1]) {
+            Ok((mime, bytes)) => format!(
+                r#"src="data:{mime};base64,{}""#,
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            ),
+            Err(_) => c[0].to_string(),
+        }
+    })
+    .into_owned()
 }
 
 #[tauri::command]

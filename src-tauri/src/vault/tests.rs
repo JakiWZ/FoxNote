@@ -3044,3 +3044,36 @@ fn export_html_refuses_other_files() {
     assert_eq!(fs::read_to_string(&rc).unwrap(), "originale");
     assert!(!dir.join("nota.md").exists());
 }
+
+#[test]
+fn export_inlines_vault_images_only() {
+    let root = tempdir("export_inline");
+    fs::write(root.join("volpe.png"), b"png").unwrap();
+    fs::write(root.join("nota.md"), b"# segreta").unwrap();
+    let src = |p: &Path| {
+        percent_encoding::utf8_percent_encode(
+            &p.to_string_lossy(),
+            percent_encoding::NON_ALPHANUMERIC,
+        )
+        .to_string()
+    };
+    let html = format!(
+        r#"<img src="vault://localhost/{}"><img src="http://vault.localhost/{}"><img src="vault://localhost/{}"><img src="vault://localhost/{}"><img src="https://x.org/a.png">"#,
+        src(&root.join("volpe.png")),
+        src(&root.join("volpe.png")),
+        src(&root.join("nota.md")),
+        src(&root.join("manca.png")),
+    );
+    let out = inline_vault_images(&html, &root);
+    // "png" in base64.
+    assert_eq!(
+        out.matches(r#"src="data:image/png;base64,cG5n""#).count(),
+        2
+    );
+    // A note is not an image and a missing file has nothing to inline: both stay.
+    assert!(out.contains(&src(&root.join("nota.md"))));
+    assert!(out.contains(&src(&root.join("manca.png"))));
+    assert!(!out.contains("c2VncmV0YQ"));
+    assert!(out.contains(r#"src="https://x.org/a.png""#));
+    assert_eq!(inline_vault_images("", &root), "");
+}
