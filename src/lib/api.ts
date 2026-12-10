@@ -94,6 +94,9 @@ export const readFile = (root: string, path: string) =>
   invoke<string>("read_file", { root, path }).then((t) => t.replace(/^\uFEFF/, ""));
 export const writeFile = (root: string, path: string, content: string) =>
   invoke<void>("write_file", { root, path, content });
+/** Writes an exported note anywhere the user chose; Rust accepts only `.html`/`.htm`. */
+export const exportHtml = (dest: string, html: string) =>
+  invoke<void>("export_html", { dest, html });
 export const createFile = (root: string, path: string) =>
   invoke<void>("create_file", { root, path });
 export const createFolder = (root: string, path: string) =>

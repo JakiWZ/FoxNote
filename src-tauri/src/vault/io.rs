@@ -75,6 +75,22 @@ pub(crate) fn write_file_keyed(path: &str, content: &str, keys: &KeySet) -> Resu
     Ok(())
 }
 
+/// Write an exported note where the user chose in the save dialog, usually
+/// outside the vault. Only `.html`/`.htm` names are accepted: the path comes
+/// from the webview, so it must not be able to overwrite any other file.
+#[tauri::command]
+pub fn export_html(dest: String, html: String) -> Result<(), String> {
+    let p = Path::new(&dest);
+    let is_html = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
+    if !p.is_absolute() || !is_html {
+        return Err("Si può esportare solo in un file .html".into());
+    }
+    write_atomic(p, html.as_bytes())
+}
+
 #[tauri::command]
 pub fn create_file(root: String, path: String) -> Result<(), String> {
     assert_parent_within(Path::new(&root), Path::new(&path))?;

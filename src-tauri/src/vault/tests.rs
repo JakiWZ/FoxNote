@@ -3016,3 +3016,31 @@ fn renaming_onto_another_note_is_still_refused() {
     assert!(err.contains("Esiste già"), "{err}");
     assert_eq!(fs::read_to_string(dir.join("b.md")).unwrap(), "B");
 }
+
+#[test]
+fn export_html_writes_outside_any_vault() {
+    let dir = tempdir("export_html");
+    let dest = dir.join("Nota.HTML");
+    export_html(dest.to_string_lossy().into(), "<p>ciao</p>".into()).unwrap();
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "<p>ciao</p>");
+    // Exporting again replaces the old export.
+    export_html(dest.to_string_lossy().into(), "<p>due</p>".into()).unwrap();
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "<p>due</p>");
+}
+
+#[test]
+fn export_html_refuses_other_files() {
+    let dir = tempdir("export_html_refuse");
+    let rc = dir.join(".zshrc");
+    fs::write(&rc, "originale").unwrap();
+    for dest in [
+        rc.clone(),
+        dir.join("nota.md"),
+        dir.join("senza_estensione"),
+    ] {
+        assert!(export_html(dest.to_string_lossy().into(), "x".into()).is_err());
+    }
+    assert!(export_html("relativo.html".into(), "x".into()).is_err());
+    assert_eq!(fs::read_to_string(&rc).unwrap(), "originale");
+    assert!(!dir.join("nota.md").exists());
+}

@@ -97,6 +97,7 @@ pub fn run() {
             vault::scan_vault,
             vault::read_file,
             vault::write_file,
+            vault::export_html,
             vault::create_file,
             vault::create_folder,
             vault::rename_path,

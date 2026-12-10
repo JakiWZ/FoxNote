@@ -5,6 +5,7 @@ import { useCallback, useRef } from "react";
 import { flushSync } from "react-dom";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
+  exportHtml,
   movePath,
 } from "../lib/api";
 import type { CanvasData } from "../components/views/Canvas";
@@ -166,19 +167,21 @@ export function useFileOps(deps: FileOpsDeps) {
       return;
     }
     const inner = document.querySelector(".preview")?.innerHTML ?? "";
-    const doc = `<!doctype html><html><head><meta charset="utf-8"><title>${activeTab.name}</title><style>body{font-family:-apple-system,sans-serif;max-width:820px;margin:40px auto;padding:0 24px;line-height:1.7;color:#222}pre{background:#f4f4f4;padding:14px;border-radius:8px;overflow-x:auto}code{font-family:monospace}blockquote{border-left:3px solid #e07b39;padding-left:14px;color:#666}img{max-width:100%}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px 10px}</style></head><body>${inner}</body></html>`;
+    const title = document.createElement("title");
+    title.textContent = activeTab.name; // escapes `&` and `<` in the note name
+    const doc = `<!doctype html><html><head><meta charset="utf-8">${title.outerHTML}<style>body{font-family:-apple-system,sans-serif;max-width:820px;margin:40px auto;padding:0 24px;line-height:1.7;color:#222}pre{background:#f4f4f4;padding:14px;border-radius:8px;overflow-x:auto}code{font-family:monospace}blockquote{border-left:3px solid #e07b39;padding-left:14px;color:#666}img{max-width:100%}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px 10px}</style></head><body>${inner}</body></html>`;
     const path = await save({
       defaultPath: `${activeTab.name}.html`,
       filters: [{ name: "HTML", extensions: ["html"] }],
     });
     if (path) {
       try {
-        await writeFile(path as string, doc);
+        await exportHtml(path, doc);
       } catch (e) {
         notify(`Errore nell'esportazione: ${String(e)}`);
       }
     }
-  }, [setMode, writeFile, notify]);
+  }, [setMode, notify]);
 
   // Resolve a [[wikilink]]: open existing note or create it in the vault root.
   const openWiki = useCallback(async (name: string) => {

@@ -167,7 +167,7 @@ describe("exportNote", () => {
   });
 
   // The save dialog offers any folder, and the Desktop is outside the vault.
-  it.fails("writes the HTML where the user chose, outside the vault", async () => {
+  it("writes the HTML where the user chose, outside the vault", async () => {
     const { ops, deps } = setup();
     // Like the real write_file: it refuses paths outside the vault.
     vi.mocked(deps.writeFile).mockImplementation(async (p: string) => {
@@ -175,11 +175,11 @@ describe("exportNote", () => {
     });
     document.body.innerHTML = '<div class="preview"><p>ciao</p></div>';
     vi.mocked(save).mockResolvedValueOnce("/Users/me/Desktop/P1.html");
-    await ops.exportNote("html", { name: "P1" });
+    await ops.exportNote("html", { name: "P1 & <b>" });
     expect(deps.notify).not.toHaveBeenCalled();
     expect(invoke).toHaveBeenCalledWith(
       "export_html",
-      expect.objectContaining({ dest: "/Users/me/Desktop/P1.html", html: expect.stringContaining("<p>ciao</p>") })
+      expect.objectContaining({ dest: "/Users/me/Desktop/P1.html", html: expect.stringMatching(/<title>P1 &amp; &lt;b&gt;<\/title>.*<p>ciao<\/p>/) })
     );
   });
 });
