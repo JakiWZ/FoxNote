@@ -616,8 +616,23 @@ fn unwrap_key(wk: &WrappedKey, password: &str) -> Result<Option<Zeroizing<[u8; K
 }
 
 fn write_keyfile(root: &str, kf: &KeyFile) -> Result<(), String> {
+    use std::io::Write;
     let json = serde_json::to_string_pretty(kf).map_err(|e| e.to_string())?;
-    fs::write(keyfile_path(root), json).map_err(|e| e.to_string())
+    // `fs::write` truncates in place: a crash or a full disk while changing the
+    // password would leave a cut keyfile, and every encrypted note with it.
+    // A synced temporary renamed over it leaves either the old file or the new.
+    let path = keyfile_path(root);
+    let tmp = Path::new(root).join(format!("{KEYFILE}.tmp"));
+    let write = || -> std::io::Result<()> {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(json.as_bytes())?;
+        f.sync_all()?;
+        fs::rename(&tmp, &path)
+    };
+    write().map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        e.to_string()
+    })
 }
 
 fn new_key_id() -> String {
@@ -779,6 +794,23 @@ mod tests {
             "# Città più però\r\nRiga con spazi in fondo   \nEmoji 🦊 e apostrofo dell'utente\n{}\n",
             "x".repeat(5000)
         )
+    }
+
+    #[test]
+    fn rewriting_the_keyfile_leaves_only_the_new_one() {
+        let dir = tempdir("keyfile_atomic");
+        let root = dir.to_str().unwrap();
+        init_keyfile(root, "vecchia").unwrap();
+        rewrap(root, "vecchia", "nuova").unwrap();
+        rotate_key(root, "nuova").unwrap();
+        assert!(unwrap_all(root, "nuova").unwrap().is_some());
+        assert!(unwrap_all(root, "vecchia").unwrap().is_none());
+        let names: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names, vec![KEYFILE.to_string()]);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// L'id di prova: le buste v2 lo scrivono e `decrypt_any` lo cerca.
