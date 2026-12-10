@@ -3077,3 +3077,23 @@ fn export_inlines_vault_images_only() {
     assert!(out.contains(r#"src="https://x.org/a.png""#));
     assert_eq!(inline_vault_images("", &root), "");
 }
+
+// An encrypted note that cannot be read for a moment (an iCloud file not yet
+// downloaded, a permission change) must not be saved back as plain text.
+#[cfg(unix)]
+#[test]
+#[should_panic(expected = "saved while unreadable")]
+fn an_unreadable_encrypted_note_is_not_saved_in_clear() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir("unreadable_enc");
+    let file = dir.join("segreta.md");
+    write_encrypted(&file, "prima versione");
+    let before = fs::read(&file).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let res = write_file_keyed(&file.to_string_lossy(), "testo in chiaro", &test_keys());
+
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(res.is_err(), "saved while unreadable");
+    assert_eq!(fs::read(&file).unwrap(), before);
+}
