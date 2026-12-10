@@ -170,7 +170,7 @@ describe("Impostazioni · chiave del vault", () => {
     expect(await screen.findByText(/Non hai ancora una copia della chiave/i)).toBeTruthy();
   });
 
-  it.fails("keeps warning when the backup export fails", async () => {
+  it("keeps warning when the backup export fails", async () => {
     localStorage.clear();
     mockCrypto({
       crypto_status: SBLOCCATO,
