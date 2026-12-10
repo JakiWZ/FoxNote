@@ -61,3 +61,9 @@ export function parseModules(value: unknown): ModuleId[] | null {
   if (!Array.isArray(value)) return null;
   return ALL_MODULES.filter((id) => value.includes(id));
 }
+
+/** Switch one module on or off; the result keeps the order of `MODULES`. */
+export function toggleModule(modules: ModuleId[] | null, id: ModuleId, on: boolean): ModuleId[] {
+  const current = modules ?? ALL_MODULES;
+  return ALL_MODULES.filter((m) => (m === id ? on : current.includes(m)));
+}

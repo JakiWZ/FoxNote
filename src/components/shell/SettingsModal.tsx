@@ -9,6 +9,7 @@ import {
 import Icon from "./Icon";
 import CryptoSettings from "../crypto/CryptoSettings";
 import SettingsInfo from "./SettingsInfo";
+import { isOn } from "../../lib/modules";
 import {
   CATEGORIES,
   Row,
@@ -85,10 +86,19 @@ export default function SettingsModal({
     [capturing]
   );
 
+  // Categories and settings of switched-off modules leave as soon as the box is unticked.
+  const catOn = (id: Category) => {
+    const m = CATEGORIES.find((c) => c.id === id)?.module;
+    return !m || isOn(draft.modules, m);
+  };
+  const shownDefs = allSettings.filter(
+    (s) => catOn(s.cat) && (!s.module || isOn(draft.modules, s.module))
+  );
+
   const q = query.trim().toLowerCase();
   const searching = q.length > 0;
   const hits = searching
-    ? allSettings.filter(
+    ? shownDefs.filter(
         (s) =>
           s.title.toLowerCase().includes(q) ||
           (s.hint?.toLowerCase().includes(q) ?? false) ||
@@ -136,7 +146,7 @@ export default function SettingsModal({
       <div className="settings-panel" onClick={(e) => e.stopPropagation()}>
         <nav className="settings-nav">
           <div className="settings-nav-title">Opzioni</div>
-          {CATEGORIES.map((c) => (
+          {CATEGORIES.filter((c) => catOn(c.id)).map((c) => (
             <button
               key={c.id}
               className={
@@ -190,13 +200,13 @@ export default function SettingsModal({
               <>
                 <CryptoSettings vault={vault} onChanged={onCryptoChanged} onBeforeLock={onBeforeLock} />
                 {renderSlice(
-                  allSettings.filter((s) => s.cat === "crittografia")
+                  shownDefs.filter((s) => s.cat === "crittografia")
                 )}
               </>
             ) : cat === "aspetto" ? (
               <>
                 {renderSlice(
-                  allSettings.filter((s) => s.cat === "aspetto" && !s.group)
+                  shownDefs.filter((s) => s.cat === "aspetto" && !s.group)
                 )}
                 <div
                   className="font-preview"
@@ -209,16 +219,25 @@ export default function SettingsModal({
                   # Anteprima — il [[wikilink]] e il `codice` 0O1lI
                 </div>
                 {renderSlice(
-                  allSettings.filter((s) => s.cat === "aspetto" && s.group)
+                  shownDefs.filter((s) => s.cat === "aspetto" && s.group)
                 )}
+              </>
+            ) : cat === "moduli" ? (
+              <>
+                {renderSlice(shownDefs.filter((s) => s.cat === "moduli"))}
+                <p className="hint">
+                  Un modulo spento sparisce da barre, viste, palette e
+                  impostazioni, e non lavora in sottofondo. Note e file non
+                  vengono toccati: riaccendilo e torna tutto com'era.
+                </p>
               </>
             ) : cat === "git" ? (
               <>
                 {renderSlice(
-                  allSettings.filter((s) => s.cat === "git" && !s.group)
+                  shownDefs.filter((s) => s.cat === "git" && !s.group)
                 )}
                 {renderSlice(
-                  allSettings.filter((s) => s.cat === "git" && s.group)
+                  shownDefs.filter((s) => s.cat === "git" && s.group)
                 )}
                 <p className="hint">
                   FoxNote usa il git di sistema: autenticazione, chiavi SSH e
@@ -227,7 +246,7 @@ export default function SettingsModal({
                 </p>
               </>
             ) : (
-              renderSlice(allSettings.filter((s) => s.cat === cat))
+              renderSlice(shownDefs.filter((s) => s.cat === cat))
             )}
           </div>
 

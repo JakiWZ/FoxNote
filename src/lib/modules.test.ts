@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALL_MODULES, PRESETS, featureOn, isOn, parseModules } from "./modules";
+import { ALL_MODULES, PRESETS, featureOn, isOn, parseModules, toggleModule } from "./modules";
 
 describe("isOn", () => {
   it("keeps every module on until the user has chosen", () => {
@@ -57,5 +57,20 @@ describe("PRESETS", () => {
   it("uses only real modules, and «Tutto» turns every one on", () => {
     for (const p of PRESETS) for (const id of p.modules) expect(ALL_MODULES).toContain(id);
     expect(PRESETS.find((p) => p.id === "tutto")?.modules).toEqual(ALL_MODULES);
+  });
+});
+
+describe("toggleModule", () => {
+  it("switches one module off starting from «not chosen» (all on)", () => {
+    expect(toggleModule(null, "git", false)).toEqual(["dev", "lavoro", "vita"]);
+  });
+
+  it("switches a module on in its usual place", () => {
+    expect(toggleModule(["vita", "git"], "dev", true)).toEqual(["git", "dev", "vita"]);
+  });
+
+  it("does nothing odd when clicked twice", () => {
+    expect(toggleModule(["git"], "git", true)).toEqual(["git"]);
+    expect(toggleModule([], "git", false)).toEqual([]);
   });
 });
