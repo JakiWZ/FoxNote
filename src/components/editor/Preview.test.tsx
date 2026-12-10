@@ -138,6 +138,25 @@ describe("Preview — immagini del vault", () => {
     );
   });
 
+  // Pasting an image saves it next to the note and inserts `![](pasted-….png)`.
+  it.fails("shows a Markdown image with a path relative to the note's folder", async () => {
+    const note: object = { path: "/v/sub/n.md" };
+    const { container } = render(
+      <Preview
+        {...base}
+        {...note}
+        content={"![](pasted-1.png) ![a](./img/due%20b.png) ![w](https://x.org/w.png)"}
+      />
+    );
+    await waitFor(() => expect(container.querySelectorAll("img")).toHaveLength(3));
+    const srcs = [...container.querySelectorAll("img")].map((i) => i.getAttribute("src"));
+    expect(srcs).toEqual([
+      `vault://localhost/${encodeURIComponent("/v/sub/pasted-1.png")}`,
+      `vault://localhost/${encodeURIComponent("/v/sub/./img/due b.png")}`,
+      "https://x.org/w.png",
+    ]);
+  });
+
   it("still drops javascript: links", async () => {
     const { container } = show('<a href="javascript:alert(1)">x</a> [y](javascript:alert(2))');
     await waitFor(() => expect(container.textContent).toContain("x"));
