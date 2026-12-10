@@ -139,12 +139,11 @@ describe("Preview — immagini del vault", () => {
   });
 
   // Pasting an image saves it next to the note and inserts `![](pasted-….png)`.
-  it.fails("shows a Markdown image with a path relative to the note's folder", async () => {
-    const note: object = { path: "/v/sub/n.md" };
+  it("shows a Markdown image with a path relative to the note's folder", async () => {
     const { container } = render(
       <Preview
         {...base}
-        {...note}
+        path="/v/sub/n.md"
         content={"![](pasted-1.png) ![a](./img/due%20b.png) ![w](https://x.org/w.png)"}
       />
     );

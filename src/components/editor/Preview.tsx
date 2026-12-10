@@ -22,6 +22,8 @@ interface Props {
   dark?: boolean;
   /** From settings: embeds load only on click. */
   memorySaver?: boolean;
+  /** The note shown: relative image paths start from its folder. */
+  path?: string;
 }
 
 // Edits closer than this to the last rebuild count as typing.
@@ -380,7 +382,7 @@ function newNonce(): string {
 
 export default function Preview({
   content, vault, knownNotes, resolveNote, onWikiClick, onTagClick, onToggleTask, dark = true,
-  memorySaver = false,
+  memorySaver = false, path,
 }: Props) {
   const [html, setHtml] = useState("");
   const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null);
@@ -469,6 +471,18 @@ export default function Preview({
         cb.className = "task-cb";
         cb.setAttribute("data-task", String(taskIdx++));
       }
+      // `![](img.png)`, as a paste writes it: a file next to the note, served from the vault.
+      const dir = path ? path.slice(0, path.lastIndexOf("/")) : vault;
+      for (const img of doc.content.querySelectorAll("img")) {
+        const src = img.getAttribute("src");
+        // A scheme (https:, data:, vault:…), an absolute path or an anchor is not relative.
+        if (!src || /^(?:[a-z][a-z0-9+.-]*:|[/#])/i.test(src)) continue;
+        try {
+          img.setAttribute("src", convertFileSrc(`${dir}/${decodeURIComponent(src)}`, "vault"));
+        } catch {
+          /* a malformed %-escape: leave the src as written */
+        }
+      }
       raw = doc.innerHTML;
 
       // Front-matter properties table.
@@ -508,7 +522,7 @@ export default function Preview({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [content, vault, resolveNote]);
+  }, [content, vault, resolveNote, path]);
 
   // Before paint, so a card already known never shows an empty box. Cards are
   // not iframes: they load whatever memory saver says.
