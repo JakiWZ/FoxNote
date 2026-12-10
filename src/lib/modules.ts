@@ -15,10 +15,10 @@ export const MODULES: { id: ModuleId; title: string; hint: string }[] = [
     title: "Sviluppo",
     hint: "Terminale, vista Repository e riquadro Developer della dashboard.",
   },
-  { id: "lavoro", title: "Lavoro", hint: "Viste Base e Kanban." },
+  { id: "lavoro", title: "Database e bacheche", hint: "Viste Base (tabelle dalle proprietà) e Kanban." },
   {
     id: "vita",
-    title: "Vita",
+    title: "Diario e abitudini",
     hint: "Riquadro Vita della dashboard, con i grafici di umore e abitudini.",
   },
 ];

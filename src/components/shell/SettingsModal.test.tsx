@@ -35,7 +35,7 @@ describe("SettingsModal — Moduli", () => {
     expect(screen.getByRole("button", { name: /^Git$/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Moduli/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Git" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Vita" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Diario e abitudini" }));
     expect(screen.queryByRole("button", { name: /^Git$/ })).toBeNull();
     fireEvent.change(screen.getByPlaceholderText("Cerca impostazione…"), { target: { value: "push" } });
     expect(screen.getByText(/Nessuna corrispondenza/)).toBeTruthy();
