@@ -185,6 +185,7 @@ describe("useVaultSession: Home e creazione", () => {
   });
 
   it("creates the folder and the welcome note, then opens the new vault", async () => {
+    api.dirExists.mockImplementation(async () => false);
     const { result } = setup({ autoOpenLastVault: false });
     let msg: string | null = "x";
     await act(async () => {
@@ -200,7 +201,7 @@ describe("useVaultSession: Home e creazione", () => {
   });
 
   // The folder was accepted as it was, and its Benvenuto.md written over.
-  it.fails("a folder that already exists is refused, and nothing in it is written", async () => {
+  it("a folder that already exists is refused, and nothing in it is written", async () => {
     api.dirExists.mockImplementation(async () => true);
     const { result } = setup({ autoOpenLastVault: false });
     let msg: string | null = null;
@@ -213,6 +214,7 @@ describe("useVaultSession: Home e creazione", () => {
   });
 
   it("a disk error while creating is shown in the form and opens nothing", async () => {
+    api.dirExists.mockImplementation(async () => false);
     api.createFolder.mockImplementationOnce(async () => {
       throw new Error("permesso negato");
     });

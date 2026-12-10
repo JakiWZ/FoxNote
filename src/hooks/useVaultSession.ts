@@ -110,6 +110,10 @@ export function useVaultSession(deps: VaultSessionDeps) {
       // provando a canonicalizzare una stringa vuota). `parentDir` invece
       // esiste già per davvero (scelto con "Sfoglia"), quindi va bene come
       // root per il controllo.
+      // A folder already there may hold notes, and a Benvenuto.md of its own.
+      if (await dirExists(path)) {
+        return "Esiste già una cartella con questo nome: per usarla scegli «Apri cartella come vault».";
+      }
       await apiCreateFolder(parentDir, path);
       await apiWriteFile(path, `${path}/Benvenuto.md`, BENVENUTO_CONTENT);
       switchToVault(path);
