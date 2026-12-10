@@ -70,7 +70,7 @@ pub(crate) fn write_file_keyed(path: &str, content: &str, keys: &KeySet) -> Resu
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    write_note(p, content, note_state(p), keys)?;
+    write_note(p, content, note_state(p)?, keys)?;
     crate::watcher::note_own_write(p);
     Ok(())
 }

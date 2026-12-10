@@ -3082,7 +3082,6 @@ fn export_inlines_vault_images_only() {
 // downloaded, a permission change) must not be saved back as plain text.
 #[cfg(unix)]
 #[test]
-#[should_panic(expected = "saved while unreadable")]
 fn an_unreadable_encrypted_note_is_not_saved_in_clear() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempdir("unreadable_enc");
