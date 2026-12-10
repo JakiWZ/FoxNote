@@ -8,6 +8,7 @@ import {
 } from "./lib/api";
 import type { EditorHandle } from "./components/editor/Editor";
 import Welcome from "./components/shell/Welcome";
+import ModulePicker from "./components/shell/ModulePicker";
 import AppModals from "./components/shell/AppModals";
 import MainShell from "./components/shell/MainShell";
 import {
@@ -511,21 +512,29 @@ export default function App() {
     ]
   );
 
+  // Asked once, on top of whatever screen is showing.
+  const modulePicker = settings.modules === null && (
+    <ModulePicker onPick={(modules) => setSettings({ ...settings, modules })} />
+  );
+
   if (!vault) {
     // Avoid flashing the picker while we check whether to auto-open.
     if (!bootstrapped) return <div className="app" />;
     return (
-      <Welcome
-        vaults={vaults}
-        missing={missingVault}
-        autoOpen={settings.autoOpenLastVault}
-        onOpenVault={openVault}
-        onBrowseLocation={browseVaultLocation}
-        onCreateVaultAt={createVaultAt}
-        onPickVault={pickVault}
-        onForgetVault={forgetVaultEntry}
-        onToggleAutoOpen={(v) => setSettings({ ...settings, autoOpenLastVault: v })}
-      />
+      <>
+        <Welcome
+          vaults={vaults}
+          missing={missingVault}
+          autoOpen={settings.autoOpenLastVault}
+          onOpenVault={openVault}
+          onBrowseLocation={browseVaultLocation}
+          onCreateVaultAt={createVaultAt}
+          onPickVault={pickVault}
+          onForgetVault={forgetVaultEntry}
+          onToggleAutoOpen={(v) => setSettings({ ...settings, autoOpenLastVault: v })}
+        />
+        {modulePicker}
+      </>
     );
   }
 
@@ -667,6 +676,7 @@ export default function App() {
         notify={notify}
         askConfirm={askConfirm}
       />
+      {modulePicker}
     </>
   );
 }
