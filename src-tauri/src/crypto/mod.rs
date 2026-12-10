@@ -282,8 +282,12 @@ pub fn crypto_export_keyfile(root: String, dest: String) -> Result<(), String> {
     if !src.exists() {
         return Err("Questo vault non ha la cifratura attiva".into());
     }
-    fs::copy(&src, &dest).map_err(|e| e.to_string())?;
-    Ok(())
+    // Copying the keyfile onto itself would truncate it: every encrypted note lost.
+    if fs::canonicalize(&dest).ok() == fs::canonicalize(&src).ok() {
+        return Err("Scegli un file diverso dalla chiave del vault".into());
+    }
+    let bytes = fs::read(&src).map_err(|e| e.to_string())?;
+    crate::vault::write_atomic(Path::new(&dest), &bytes)
 }
 
 /// True se la nota su disco è cifrata. Serve alla UI per l'indicatore, e non

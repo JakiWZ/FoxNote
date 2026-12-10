@@ -136,7 +136,6 @@ fn a_note_that_cannot_be_decrypted_is_skipped_not_destroyed() {
 // The save dialog lets the user pick any file, the keyfile itself included:
 // copying a file onto itself may truncate it, and the key is then gone.
 #[test]
-#[should_panic(expected = "keyfile damaged")]
 fn exporting_the_keyfile_onto_itself_keeps_it() {
     let root = tempdir("export_onto_itself");
     let r = root.to_string_lossy().to_string();
@@ -150,4 +149,18 @@ fn exporting_the_keyfile_onto_itself_keeps_it() {
         "keyfile damaged"
     );
     assert!(res.is_err());
+}
+
+#[test]
+fn exporting_the_keyfile_writes_an_identical_copy() {
+    let root = tempdir("export_copy");
+    let r = root.to_string_lossy().to_string();
+    init_keyfile(&r, "pw").unwrap();
+    let dest = root.join("backup.json");
+    fs::write(&dest, "vecchio backup").unwrap();
+    crypto_export_keyfile(r.clone(), dest.to_string_lossy().into()).unwrap();
+    assert_eq!(
+        fs::read(&dest).unwrap(),
+        fs::read(keyfile_path(&r)).unwrap()
+    );
 }
