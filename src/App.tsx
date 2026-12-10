@@ -196,7 +196,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vault]);
 
-  useDiskReconcile({ vault, activePath, refreshKey, reloadFromDisk, forceReload, askConfirm });
+  useDiskReconcile({ vault, activePath, refreshKey, view: center, reloadFromDisk, forceReload, askConfirm });
 
   // ---- Git automation (auto-commit, idle commit, pull on startup) ----
   const { autoCommit: gitAutoCommit } = useGitAutomation(vault, settings, tabs, notify, () =>
