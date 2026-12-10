@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
+import { save } from "@tauri-apps/plugin-dialog";
+import { invoke } from "@tauri-apps/api/core";
 import { useFileOps, type FileOpsDeps } from "./useFileOps";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => {}) }));
 
 function setup() {
   const created = new Set<string>();
@@ -23,6 +26,7 @@ function setup() {
     openFile: vi.fn(),
     askInput: vi.fn(async () => "Nota"),
     readFile: vi.fn(async () => "{{date}} {{title}}"),
+    setMode: vi.fn(),
   } as unknown as FileOpsDeps;
   const { result } = renderHook(() => useFileOps(deps));
   return { ops: result.current, deps, createFile };
@@ -154,5 +158,28 @@ describe("toggleTask", () => {
     const { content, deps } = await toggle("- [ ] uno\n", 3);
     expect(content).toBe("- [ ] uno\n");
     expect(deps.writeFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("exportNote", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  // The save dialog offers any folder, and the Desktop is outside the vault.
+  it.fails("writes the HTML where the user chose, outside the vault", async () => {
+    const { ops, deps } = setup();
+    // Like the real write_file: it refuses paths outside the vault.
+    vi.mocked(deps.writeFile).mockImplementation(async (p: string) => {
+      if (!p.startsWith("/v/")) throw "Percorso fuori dal vault";
+    });
+    document.body.innerHTML = '<div class="preview"><p>ciao</p></div>';
+    vi.mocked(save).mockResolvedValueOnce("/Users/me/Desktop/P1.html");
+    await ops.exportNote("html", { name: "P1" });
+    expect(deps.notify).not.toHaveBeenCalled();
+    expect(invoke).toHaveBeenCalledWith(
+      "export_html",
+      expect.objectContaining({ dest: "/Users/me/Desktop/P1.html", html: expect.stringContaining("<p>ciao</p>") })
+    );
   });
 });
