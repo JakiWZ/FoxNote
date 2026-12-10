@@ -14,7 +14,8 @@ import EditorArea from "../editor/EditorArea";
 import Icon from "./Icon";
 import { countWords } from "../../lib/noteStats";
 import type { PanelLayout } from "../../lib/panels";
-import { movePanel, togglePanel } from "../../lib/panels";
+import { movePanel, togglePanel, visibleLayout } from "../../lib/panels";
+import { featureOn } from "../../lib/modules";
 import type { Tab } from "../../hooks/useTabs";
 import type { EditorHandle } from "../editor/Editor";
 import type { GraphNode, GraphLink } from "../views/GraphView";
@@ -170,8 +171,14 @@ export default function MainShell(props: MainShellProps) {
     openInRightPane, exportNote, saveTab, settings, updateContent, notify,
     knownNotes, resolveNote, openWiki, openPanel, setSearch, toggleTask,
     backlinks, unlinked, rightTab, closeRight, saveRight, updateRight,
-    showTerminal, termH, setTermH,
+    showTerminal: terminalOpen, termH, setTermH,
   } = props;
+  const on = (key: string) => featureOn(settings.modules, key);
+  const shown = visibleLayout(layout, on);
+  const terminalOn = on("terminal");
+  const showTerminal = terminalOpen && terminalOn;
+  // A view whose module was just switched off falls back to the editor.
+  const view = on(center) ? center : "editor";
   const [terminalAt, setTerminalAt] = useState<TerminalRequest | null>(null);
   const openTerminalAt = (dir: string) => {
     setTerminalAt((prev) => ({ dir, seq: (prev?.seq ?? 0) + 1 }));
@@ -183,7 +190,7 @@ export default function MainShell(props: MainShellProps) {
       <div className="ribbon-row">
         <ActivityBar
           side="left"
-          layout={layout}
+          layout={shown}
           onToggle={(id) => applyLayout(togglePanel(layout, id))}
           onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
           extras={
@@ -192,9 +199,11 @@ export default function MainShell(props: MainShellProps) {
               <button title="Cambia tema" onClick={toggleTheme}>
                 <Icon name={dark ? "sun" : "moon"} />
               </button>
-              <button onClick={() => setShowTerminal((v) => !v)} title="Terminale">
-                <Icon name="terminal" />
-              </button>
+              {terminalOn && (
+                <button onClick={() => setShowTerminal((v) => !v)} title="Terminale">
+                  <Icon name="terminal" />
+                </button>
+              )}
               <button onClick={() => setShowTrash(true)} title="Cestino">
                 <Icon name="trash" />
               </button>
@@ -216,10 +225,10 @@ export default function MainShell(props: MainShellProps) {
             </>
           }
         />
-        {layout.activeLeft && (
+        {shown.activeLeft && (
           <>
             <div className="sidepanel" style={{ width: sidebarW }}>
-              <PanelHost id={layout.activeLeft} {...panelHostProps} />
+              <PanelHost id={shown.activeLeft} {...panelHostProps} />
             </div>
             <div
               className="resizer-v"
@@ -234,7 +243,7 @@ export default function MainShell(props: MainShellProps) {
         <div className="main">
           <Lazy>
             <CenterView
-              center={center}
+              center={view}
               graph={graph}
               graphMode={graphMode}
               graphScope={graphScope}
@@ -258,6 +267,7 @@ export default function MainShell(props: MainShellProps) {
               repoFolders={settings.repoFolders}
               lifeProps={settings.lifeProps}
               lifeDays={settings.lifeDays}
+              modules={settings.modules}
               openTerminalAt={openTerminalAt}
               setCenter={setCenter}
               updateContent={updateContent}
@@ -268,7 +278,7 @@ export default function MainShell(props: MainShellProps) {
               notify={notify}
               dark={dark}
             />
-            {(center === "editor" || (center === "kanban" && !activeTab)) && (
+            {(view === "editor" || (view === "kanban" && !activeTab)) && (
               <>
                 <TabBar
                   tabs={tabs}
@@ -344,7 +354,7 @@ export default function MainShell(props: MainShellProps) {
             </Lazy>
           )}
         </div>
-        {layout.activeRight && (
+        {shown.activeRight && (
           <>
             <div
               className="resizer-v"
@@ -357,14 +367,14 @@ export default function MainShell(props: MainShellProps) {
               }
             />
             <div className="sidepanel sidepanel-right" style={{ width: rightSidebarW }}>
-              <PanelHost id={layout.activeRight} {...panelHostProps} />
+              <PanelHost id={shown.activeRight} {...panelHostProps} />
             </div>
           </>
         )}
 
         <ActivityBar
           side="right"
-          layout={layout}
+          layout={shown}
           onToggle={(id) => applyLayout(togglePanel(layout, id))}
           onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
         />
@@ -377,12 +387,14 @@ export default function MainShell(props: MainShellProps) {
         <span className="clickable statusitem" onClick={onOpenPalette}>
           <Icon name="command" size={12} /> Apri nota
         </span>
-        <span
-          className="clickable statusitem"
-          onClick={() => setShowTerminal((v) => !v)}
-        >
-          <Icon name="terminal" size={12} /> Terminale
-        </span>
+        {terminalOn && (
+          <span
+            className="clickable statusitem"
+            onClick={() => setShowTerminal((v) => !v)}
+          >
+            <Icon name="terminal" size={12} /> Terminale
+          </span>
+        )}
       </div>
     </div>
   );

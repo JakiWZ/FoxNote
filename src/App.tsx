@@ -18,6 +18,7 @@ import {
 } from "./lib/panels";
 import { EMBED_EVENT } from "./components/editor/slashComplete";
 import { buildCommands } from "./lib/commands";
+import { featureOn } from "./lib/modules";
 import {
   useSettings,
   useToast,
@@ -199,7 +200,9 @@ export default function App() {
   useDiskReconcile({ vault, activePath, refreshKey, view: center, reloadFromDisk, forceReload, askConfirm });
 
   // ---- Git automation (auto-commit, idle commit, pull on startup) ----
-  const { autoCommit: gitAutoCommit } = useGitAutomation(vault, settings, tabs, notify, () =>
+  // With the Git module off nothing runs: no timers, no pull on opening.
+  const gitVault = featureOn(settings.modules, "git") ? vault : null;
+  const { autoCommit: gitAutoCommit } = useGitAutomation(gitVault, settings, tabs, notify, () =>
     setGitRefresh((n) => n + 1)
   );
 
@@ -462,7 +465,7 @@ export default function App() {
       setPaletteCmd(false);
       setPalette((p) => !p);
     },
-    terminal: () => setShowTerminal((s) => !s),
+    terminal: () => featureOn(settings.modules, "terminal") && setShowTerminal((s) => !s),
     daily: openDailyNote,
     settings: () => setShowSettings(true),
   });
@@ -497,7 +500,7 @@ export default function App() {
         refreshTree,
         notify,
         setGitRefresh,
-      }),
+      }).filter((c) => featureOn(settings.modules, c.id)),
     [
       vault, workspaces, activeTab,
       createNoteRoot, createFolder, createCanvas, openDailyNote, openGraph,

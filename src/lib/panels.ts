@@ -137,3 +137,14 @@ export function togglePanel(layout: PanelLayout, id: PanelId): PanelLayout {
 
 export const sideOf = (layout: PanelLayout, id: PanelId): Side =>
   layout.right.includes(id) ? "right" : "left";
+
+/** The layout as drawn: panels that `show` rejects are left out, not forgotten. */
+export function visibleLayout(layout: PanelLayout, show: (id: PanelId) => boolean): PanelLayout {
+  const active = (id: PanelId | null) => (id && show(id) ? id : null);
+  return {
+    left: layout.left.filter(show),
+    right: layout.right.filter(show),
+    activeLeft: active(layout.activeLeft),
+    activeRight: active(layout.activeRight),
+  };
+}

@@ -6,6 +6,7 @@ import {
   normalize,
   togglePanel,
   sideOf,
+  visibleLayout,
   type PanelLayout,
 } from "./panels";
 
@@ -103,5 +104,28 @@ describe("sideOf", () => {
   it("reports where a panel currently lives", () => {
     expect(sideOf(DEFAULT_LAYOUT, "files")).toBe("left");
     expect(sideOf(DEFAULT_LAYOUT, "git")).toBe("right");
+  });
+});
+
+describe("visibleLayout", () => {
+  const noGit = (id: string) => id !== "git";
+
+  it("leaves hidden panels out of both sidebars", () => {
+    const v = visibleLayout(DEFAULT_LAYOUT, noGit);
+    expect(v.right).toEqual(["outline", "tags", "calendar"]);
+    expect(v.left).toEqual(DEFAULT_LAYOUT.left);
+  });
+
+  it("collapses a sidebar whose open panel is hidden", () => {
+    const v = visibleLayout({ ...DEFAULT_LAYOUT, activeRight: "git" }, noGit);
+    expect(v.activeRight).toBeNull();
+    expect(v.activeLeft).toBe("files");
+  });
+
+  it("does not change the stored layout, so the panel comes back in place", () => {
+    const layout = { ...DEFAULT_LAYOUT, activeRight: "git" as const };
+    visibleLayout(layout, noGit);
+    expect(layout.right).toContain("git");
+    expect(layout.activeRight).toBe("git");
   });
 });
