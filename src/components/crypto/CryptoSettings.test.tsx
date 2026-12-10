@@ -170,6 +170,19 @@ describe("Impostazioni · chiave del vault", () => {
     expect(await screen.findByText(/Non hai ancora una copia della chiave/i)).toBeTruthy();
   });
 
+  it.fails("keeps warning when the backup export fails", async () => {
+    localStorage.clear();
+    mockCrypto({
+      crypto_status: SBLOCCATO,
+      "plugin:dialog|save": "/v/.foxnote-key",
+      crypto_export_keyfile: new Error("Scegli un file diverso dalla chiave del vault"),
+    });
+    render(<CryptoSettings vault="/v" />);
+    fireEvent.click(await screen.findByRole("button", { name: /esporta/i }));
+    expect(await screen.findByText(/Scegli un file diverso/)).toBeTruthy();
+    expect(screen.getByText(/Non hai ancora una copia della chiave/i)).toBeTruthy();
+  });
+
   it("does not nag after a backup has been made recently", async () => {
     mockCrypto({ crypto_status: SBLOCCATO });
     localStorage.setItem("foxnote.keyfile.backup./v", String(Date.now()));
