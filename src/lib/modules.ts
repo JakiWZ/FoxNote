@@ -67,3 +67,27 @@ export function toggleModule(modules: ModuleId[] | null, id: ModuleId, on: boole
   const current = modules ?? ALL_MODULES;
   return ALL_MODULES.filter((m) => (m === id ? on : current.includes(m)));
 }
+
+/**
+ * Commands of switched-off modules stay findable in the palette: picking one
+ * turns its module on, then runs it.
+ */
+export function gateCommands<C extends { id: string; label: string; run: () => void }>(
+  commands: C[],
+  modules: ModuleId[] | null,
+  enable: (id: ModuleId) => void
+): C[] {
+  return commands.map((c) => {
+    const owner = OWNER[c.id];
+    if (!owner || isOn(modules, owner)) return c;
+    const title = MODULES.find((m) => m.id === owner)?.title;
+    return {
+      ...c,
+      label: `${c.label} (attiva il modulo ${title})`,
+      run: () => {
+        enable(owner);
+        c.run();
+      },
+    };
+  });
+}

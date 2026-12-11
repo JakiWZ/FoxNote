@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { ALL_MODULES, PRESETS, featureOn, isOn, parseModules, toggleModule } from "./modules";
+import { describe, expect, it, vi } from "vitest";
+import { ALL_MODULES, PRESETS, featureOn, gateCommands, isOn, parseModules, toggleModule } from "./modules";
 
 describe("isOn", () => {
   it("keeps every module on until the user has chosen", () => {
@@ -72,5 +72,30 @@ describe("toggleModule", () => {
   it("does nothing odd when clicked twice", () => {
     expect(toggleModule(["git"], "git", true)).toEqual(["git"]);
     expect(toggleModule([], "git", false)).toEqual([]);
+  });
+});
+
+describe("gateCommands", () => {
+  const cmd = (id: string, label: string) => ({ id, label, run: vi.fn() });
+
+  it("keeps commands of a switched-off module findable, saying which module they need", () => {
+    const [push] = gateCommands([cmd("git-push", "Git: push")], ["dev"], vi.fn());
+    expect(push.label).toBe("Git: push (attiva il modulo Git)");
+  });
+
+  it("turns the module on, then runs the command", () => {
+    const order: string[] = [];
+    const term = { id: "terminal", label: "Terminale", run: () => order.push("run") };
+    const [gated] = gateCommands([term], [], (id) => order.push(`enable ${id}`));
+    gated.run();
+    expect(order).toEqual(["enable dev", "run"]);
+  });
+
+  it("leaves core commands and those of modules that are on untouched", () => {
+    const list = [cmd("new-note", "Nuova nota"), cmd("kanban", "Kanban")];
+    const out = gateCommands(list, ["lavoro"], vi.fn());
+    expect(out[0]).toBe(list[0]);
+    expect(out[1]).toBe(list[1]);
+    expect(gateCommands(list, null, vi.fn())[1]).toBe(list[1]);
   });
 });

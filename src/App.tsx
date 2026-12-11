@@ -19,7 +19,7 @@ import {
 } from "./lib/panels";
 import { EMBED_EVENT } from "./components/editor/slashComplete";
 import { buildCommands } from "./lib/commands";
-import { featureOn } from "./lib/modules";
+import { featureOn, gateCommands, toggleModule } from "./lib/modules";
 import {
   useSettings,
   useToast,
@@ -473,7 +473,7 @@ export default function App() {
 
   const commands = useMemo(
     () =>
-      buildCommands({
+      gateCommands(buildCommands({
         vault,
         workspaces,
         activeTab: activeTab ?? null,
@@ -501,7 +501,9 @@ export default function App() {
         refreshTree,
         notify,
         setGitRefresh,
-      }).filter((c) => featureOn(settings.modules, c.id)),
+      }), settings.modules, (id) =>
+        setSettings({ ...settings, modules: toggleModule(settings.modules, id, true) })
+      ),
     [
       vault, workspaces, activeTab,
       createNoteRoot, createFolder, createCanvas, openDailyNote, openGraph,
