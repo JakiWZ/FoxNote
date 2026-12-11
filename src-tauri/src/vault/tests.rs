@@ -3120,3 +3120,35 @@ fn restoring_onto_a_broken_symlink_refuses_instead_of_replacing_it() {
     );
     assert!(res.is_err());
 }
+
+#[cfg(unix)]
+#[test]
+#[should_panic(expected = "replaced")]
+fn moving_or_creating_onto_a_broken_symlink_refuses_instead_of_replacing_it() {
+    let root = tempdir("move_onto_broken_link");
+    let sub = root.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    let file = root.join("note.md");
+    fs::write(&file, "hi").unwrap();
+    let moved_link = sub.join("note.md");
+    std::os::unix::fs::symlink(root.join("missing.md"), &moved_link).unwrap();
+    let created_link = root.join("new.md");
+    std::os::unix::fs::symlink(root.join("missing2.md"), &created_link).unwrap();
+    let r = root.to_string_lossy().to_string();
+
+    let moved = move_path(
+        r.clone(),
+        file.to_string_lossy().to_string(),
+        sub.to_string_lossy().to_string(),
+    );
+    let created = create_file(r, created_link.to_string_lossy().to_string());
+
+    for link in [&moved_link, &created_link] {
+        assert!(
+            fs::symlink_metadata(link).unwrap().file_type().is_symlink(),
+            "{} was replaced",
+            link.display()
+        );
+    }
+    assert!(moved.is_err() && created.is_err());
+}
