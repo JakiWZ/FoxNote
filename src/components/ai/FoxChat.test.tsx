@@ -19,6 +19,8 @@ function setup(over: Partial<FoxChatState> = {}, confirm = true) {
     apply: vi.fn(),
     discard: vi.fn(),
     recheck: vi.fn(),
+    decide: vi.fn(),
+    undoAll: vi.fn(),
     ...over,
   };
   const onClose = vi.fn();

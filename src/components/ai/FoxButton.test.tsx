@@ -16,6 +16,8 @@ const chat = (busy = false): FoxChatState => ({
   apply: vi.fn(),
   discard: vi.fn(),
   recheck: vi.fn(),
+  decide: vi.fn(),
+  undoAll: vi.fn(),
 });
 
 function Harness({ busy = false, showFox = true, initial = false, focusFallback = () => {} }) {

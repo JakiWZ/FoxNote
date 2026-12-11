@@ -36,7 +36,7 @@ describe("InputDialog", () => {
   it("with the fox chat behind, Escape closes only the dialog", () => {
     const chat: FoxChatState = {
       messages: [], busy: false, blocked: null, model: "fast", send: vi.fn(), runAction: vi.fn(), stop: vi.fn(),
-      clear: vi.fn(), apply: vi.fn(), discard: vi.fn(), recheck: vi.fn(),
+      clear: vi.fn(), apply: vi.fn(), discard: vi.fn(), recheck: vi.fn(), decide: vi.fn(), undoAll: vi.fn(),
     };
     const onClose = vi.fn();
     const onCancel = vi.fn();
