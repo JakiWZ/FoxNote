@@ -3154,7 +3154,6 @@ fn moving_or_creating_onto_a_broken_symlink_refuses_instead_of_replacing_it() {
 
 #[cfg(unix)]
 #[test]
-#[should_panic(expected = "replaced")]
 fn trashing_next_to_a_trashed_broken_symlink_keeps_both() {
     let root = tempdir("trash_next_to_broken_link");
     let trash = root.join(".trash");

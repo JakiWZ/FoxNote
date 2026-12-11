@@ -311,7 +311,7 @@ pub fn delete_path(root: String, path: String) -> Result<(), String> {
     let mut dest = trash.join(&name);
     let mut n = 1;
     let mut nested = false;
-    while dest.exists() {
+    while fs::symlink_metadata(&dest).is_ok() {
         dest = trash.join(format!("_dup{n}")).join(&name);
         nested = true;
         n += 1;
