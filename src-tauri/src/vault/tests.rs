@@ -3096,3 +3096,28 @@ fn an_unreadable_encrypted_note_is_not_saved_in_clear() {
     assert!(res.is_err(), "saved while unreadable");
     assert_eq!(fs::read(&file).unwrap(), before);
 }
+
+/// A broken symlink in the vault is still an entry: restoring over it would
+/// silently replace it, because `exists()` follows the link and says "no".
+#[cfg(unix)]
+#[test]
+#[should_panic(expected = "replaced")]
+fn restoring_onto_a_broken_symlink_refuses_instead_of_replacing_it() {
+    let root = tempdir("trash_onto_broken_link");
+    let trash = root.join(".trash");
+    fs::create_dir_all(&trash).unwrap();
+    fs::write(trash.join("note.md"), "trashed").unwrap();
+    let link = root.join("note.md");
+    std::os::unix::fs::symlink(root.join("missing.md"), &link).unwrap();
+
+    let res = restore_trash(root.to_string_lossy().to_string(), "note.md".into());
+
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the link was replaced"
+    );
+    assert!(res.is_err());
+}
