@@ -125,11 +125,11 @@ export const TOOLS: Tool[] = [
     prepare: (args, deps) => {
       const theme = text(args, "theme") as ThemeMode;
       if (!(theme in THEMES)) throw new BadArgs("Tema sconosciuto: usa dark, light o auto.");
-      const before = deps.settings.theme;
       return {
         risk: "safe",
         summary: `Tema ${THEMES[theme]}`,
         run: async () => {
+          const before = deps.settings.theme;
           deps.setSettings({ theme });
           return {
             result: `Tema impostato su ${THEMES[theme]}.`,
@@ -400,11 +400,11 @@ export const TOOLS: Tool[] = [
       if (!rule) throw new BadArgs(`Impostazione non modificabile dalla volpe: «${key}».`);
       if (!rule(args.value)) throw new BadArgs(`Valore non valido per «${key}».`);
       const value = args.value as Settings[typeof key];
-      const before = deps.settings[key];
       return {
         risk: "confirm",
         summary: `Imposta ${key} = ${String(value)}`,
         run: async () => {
+          const before = deps.settings[key];
           deps.setSettings({ [key]: value });
           return {
             result: `${key} impostato su ${String(value)}.`,

@@ -381,7 +381,7 @@ describe("prepareCall", () => {
     expect(call("set_theme", "{\"theme\": \"light\"")).toMatchObject({ ok: false });
   });
 
-  it.fails("undo of a setting puts back the value it had when «Esegui» was pressed", async () => {
+  it("undo of a setting puts back the value it had when «Esegui» was pressed", async () => {
     const p = call("set_setting", { key: "uiFontSize", value: 18 });
     if (!p.ok) throw new Error(p.error);
     deps.setSettings({ uiFontSize: 15 }); // changed by hand while the card waited
