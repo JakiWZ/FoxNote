@@ -12,6 +12,7 @@ import {
   type ToolCall,
 } from "./api";
 import type { EditorMode, Settings, ThemeMode } from "./settings";
+import { FEATURES, MODULES, enableFeature, toggleFeature, toggleModule, type ModuleId } from "./modules";
 
 export interface ToolDeps {
   vault: string;
@@ -141,7 +142,7 @@ export const TOOLS: Tool[] = [
   {
     name: "run_command",
     description:
-      "Esegue un comando di FoxNote: aprire viste (graph, dashboard, base, kanban, repos, calendar), la nota di oggi (daily), il terminale, il cestino, le impostazioni, i comandi git.",
+      "Esegue un comando di FoxNote per aprire o mostrare qualcosa: viste (graph, dashboard, base, kanban, repos, calendar), la nota di oggi (daily), il terminale, il cestino, le impostazioni, il pannello git; oppure commit, pull, push git. Non serve ad accendere o spegnere moduli né a cambiare impostazioni.",
     parameters: obj({ id: { type: "string", enum: [...SAFE_COMMANDS, ...CONFIRM_COMMANDS] } }),
     prepare: (args, deps) => {
       const id = text(args, "id");
@@ -156,6 +157,41 @@ export const TOOLS: Tool[] = [
         run: async () => {
           cmd.run();
           return { result: `Eseguito: ${cmd.label}.` };
+        },
+      };
+    },
+  },
+  {
+    name: "set_module",
+    description: `Accende o spegne un modulo di FoxNote, o una sola sua parte. Moduli: ${MODULES.map((m) => `${m.id} = ${m.title}`).join(", ")}. Parti: ${FEATURES.map((f) => `${f.key} = ${f.title}`).join(", ")}.`,
+    parameters: obj({
+      target: { type: "string", enum: [...MODULES.map((m) => m.id), ...FEATURES.map((f) => f.key)] },
+      on: { type: "boolean", description: "true per accendere, false per spegnere." },
+    }),
+    prepare: (args, deps) => {
+      const target = text(args, "target");
+      if (typeof args.on !== "boolean") throw new BadArgs("«on» deve essere true o false.");
+      const on = args.on;
+      const mod = MODULES.find((m) => m.id === target);
+      const part = FEATURES.find((f) => f.key === target);
+      if (!mod && !part) throw new BadArgs(`Modulo sconosciuto: «${target}».`);
+      const { modules, featuresOff } = deps.settings;
+      const verb = on ? "Accendi" : "Spegni";
+      return {
+        risk: "confirm",
+        summary: mod ? `${verb} il modulo ${mod.title}` : `${verb} ${part!.title}`,
+        run: async () => {
+          deps.setSettings(
+            mod
+              ? { modules: toggleModule(modules, mod.id as ModuleId, on) }
+              : on
+                ? enableFeature(modules, featuresOff, part!.key)
+                : { featuresOff: toggleFeature(featuresOff, part!.key, false) },
+          );
+          return {
+            result: `${mod ? `Modulo ${mod.title}` : part!.title} ${on ? "acceso" : "spento"}.`,
+            undo: async () => deps.setSettings({ modules, featuresOff }),
+          };
         },
       };
     },

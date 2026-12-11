@@ -145,6 +145,52 @@ describe("prepareCall", () => {
     }
   });
 
+  it("switches a whole module off after confirmation, and undo brings it back", async () => {
+    const p = call("set_module", { target: "git", on: false });
+    if (!p.ok) throw new Error(p.error);
+    expect(p.risk).toBe("confirm");
+    expect(p.summary).toBe("Spegni il modulo Git");
+    const out = await p.run();
+    expect(deps.settings.modules).toEqual(["dev", "lavoro", "vita"]);
+    await out.undo!();
+    expect(deps.settings.modules).toBeNull();
+  });
+
+  it("switches off one part and leaves the rest of its module on", async () => {
+    const p = call("set_module", { target: "terminal", on: false });
+    if (!p.ok) throw new Error(p.error);
+    expect(p.summary).toBe("Spegni Terminale");
+    await p.run();
+    expect(deps.settings.featuresOff).toEqual(["terminal"]);
+    expect(deps.settings.modules).toBeNull();
+  });
+
+  it("turning a part on also turns its module on", async () => {
+    deps.settings = { ...deps.settings, modules: ["git"], featuresOff: ["terminal"] };
+    const p = call("set_module", { target: "terminal", on: true });
+    if (!p.ok) throw new Error(p.error);
+    const out = await p.run();
+    expect(deps.settings).toMatchObject({ modules: ["git", "dev"], featuresOff: [] });
+    await out.undo!();
+    expect(deps.settings).toMatchObject({ modules: ["git"], featuresOff: ["terminal"] });
+  });
+
+  it("refuses unknown modules and an «on» that is not true or false", () => {
+    for (const args of [
+      { target: "plugin-x", on: false },
+      { target: "git", on: "no" },
+      { target: "git" },
+      { target: "files", on: false },
+    ]) {
+      expect(call("set_module", args), JSON.stringify(args)).toMatchObject({ ok: false });
+    }
+  });
+
+  it("tells the model the names of modules and parts", () => {
+    const schema = JSON.stringify(toolSchemas(deps.commands).find((s) => s.function.name === "set_module"));
+    for (const word of ["Git", "Sviluppo", "Terminale", "Kanban"]) expect(schema).toContain(word);
+  });
+
   it("searches and reads notes", async () => {
     api.searchVault.mockResolvedValue([{ path: "/v/a.md", name: "a", line: 1, text: "ciao" }]);
     const s = call("search_notes", { query: "ciao" });

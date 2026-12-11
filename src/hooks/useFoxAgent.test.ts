@@ -89,6 +89,7 @@ describe("fox agent", () => {
     expect(second.at(-1)).toMatchObject({ role: "tool", tool_call_id: "c1" });
     expect(chatTurn.mock.calls[0][0].tools?.length).toBeGreaterThan(0);
     expect(chatTurn.mock.calls[0][0].messages[0].content).toMatch(/Puoi agire su FoxNote/);
+    expect(chatTurn.mock.calls[0][0].messages[0].content).toMatch(/non fare un'azione diversa/);
   });
 
   it("waits for «Esegui» before an action that changes notes", async () => {
@@ -102,6 +103,18 @@ describe("fox agent", () => {
     await waitFor(() => expect(answer(r).status).toBe("done"));
     expect(api.createFile).toHaveBeenCalledWith("/v", "/v/Prova.md");
     expect(answer(r).pending).toBeUndefined();
+  });
+
+  it("switches a module off only after «Esegui»", async () => {
+    const r = setup();
+    reply("", call("set_module", { target: "git", on: false }));
+    reply("Modulo Git spento.");
+    act(() => r().send("spegni il modulo git"));
+    await waitFor(() => expect(answer(r).pending).toBe("Spegni il modulo Git"));
+    expect(settings.modules).toBeNull();
+    await act(async () => r().decide(answer(r).id, true));
+    await waitFor(() => expect(answer(r).status).toBe("done"));
+    expect(settings.modules).toEqual(["dev", "lavoro", "vita"]);
   });
 
   it("«Salta» runs nothing and tells the model it was refused", async () => {
