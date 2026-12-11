@@ -34,6 +34,35 @@ function setup(over: Partial<FoxChatState> = {}, confirm = true) {
 
 const preview: FoxMessage["preview"] = { path: "a.md", target: { from: 0, to: 3, text: "abc" }, action: "fix" };
 
+describe("FoxChat — actions", () => {
+  const msg = (over: Partial<FoxMessage>): FoxMessage => ({
+    id: "m1", role: "assistant", content: "", status: "streaming", chat: true, ...over,
+  });
+
+  it("asks before a waiting action and passes on the answer", () => {
+    const { chat } = setup({ messages: [msg({ pending: "Crea la nota x.md" })] });
+    expect(screen.getByText(/La volpe vuole: Crea la nota x.md/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Esegui" }));
+    expect(chat.decide).toHaveBeenCalledWith("m1", true);
+    fireEvent.click(screen.getByRole("button", { name: "Salta" }));
+    expect(chat.decide).toHaveBeenCalledWith("m1", false);
+  });
+
+  it("lists what was done and offers «Annulla tutto» once the reply is over", () => {
+    const actions = [
+      { summary: "Tema chiaro", state: "done" as const },
+      { summary: "Sposta a.md nel cestino", state: "skipped" as const },
+    ];
+    const { chat, update } = setup({ messages: [msg({ actions, undoable: true })] });
+    expect(screen.getByText(/✓ Tema chiaro/)).toBeTruthy();
+    expect(screen.getByText(/– Sposta a.md nel cestino/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Annulla tutto" })).toBeNull();
+    update({ messages: [msg({ actions, undoable: true, status: "done" })] });
+    fireEvent.click(screen.getByRole("button", { name: "Annulla tutto" }));
+    expect(chat.undoAll).toHaveBeenCalledWith("m1");
+  });
+});
+
 describe("FoxChat", () => {
   it("enter_sends_shift_enter_newlines", () => {
     const { chat, input } = setup();

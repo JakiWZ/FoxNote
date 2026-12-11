@@ -20,6 +20,7 @@ import {
 import { EMBED_EVENT } from "./components/editor/slashComplete";
 import { buildCommands } from "./lib/commands";
 import { enableFeature, featureOn, gateCommands, shownView } from "./lib/modules";
+import type { ToolDeps } from "./lib/aiTools";
 import {
   useSettings,
   useToast,
@@ -199,6 +200,8 @@ export default function App() {
 
   // ---- Fox AI chat: one conversation for the whole session ----
   const [foxOpen, setFoxOpen] = useState(false);
+  // Filled in below, once the commands exist; read when the fox acts.
+  const toolDepsRef = useRef<() => ToolDeps | null>(() => null);
   const fox = useFoxChat({
     settings,
     getNote: useCallback(
@@ -208,6 +211,7 @@ export default function App() {
     getTarget: useCallback(() => editorRef.current?.getAiTarget() ?? null, []),
     applyAi: useCallback((t, result, mode) => editorRef.current?.applyAi(t, result, mode) ?? null, []),
     notify,
+    getToolDeps: useCallback(() => toolDepsRef.current(), []),
   });
   // ---- Local AI: free the model's memory when FoxNote is not in use ----
   useAiUnload(settings, fox.busy);
@@ -555,6 +559,28 @@ export default function App() {
       setGitRefresh, openFox, runAiAction,
     ]
   );
+
+  // What the fox may act on. Settings are read live, so two changes in one reply build on each other.
+  const settingsRef = useRef(settings);
+  useEffect(() => {
+    settingsRef.current = settings;
+    toolDepsRef.current = () =>
+      vault
+        ? {
+            vault,
+            get settings() {
+              return settingsRef.current;
+            },
+            setSettings: (patch) => {
+              settingsRef.current = { ...settingsRef.current, ...patch };
+              setSettings(settingsRef.current);
+            },
+            commands,
+            openFile,
+            refreshTree: () => refreshTree(vault),
+          }
+        : null;
+  });
 
   // Asked once, on top of whatever screen is showing.
   const modulePicker = settings.modules === null && (

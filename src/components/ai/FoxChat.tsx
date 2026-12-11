@@ -18,7 +18,7 @@ const MODEL_NAME = { fast: "Rapido", light: "Leggero" };
 
 /** The floating fox chat window. */
 export default function FoxChat({ chat, onClose, openSettings, askConfirm }: Props) {
-  const { messages, busy, blocked, model, send, runAction, stop, clear, apply, discard, recheck } = chat;
+  const { messages, busy, blocked, model, send, runAction, stop, clear, apply, discard, recheck, decide, undoAll } = chat;
   const [text, setText] = useState("");
   const modelName = MODEL_NAME[model];
   const blockedText = {
@@ -94,6 +94,29 @@ export default function FoxChat({ chat, onClose, openSettings, askConfirm }: Pro
               <div className="fox-msg-md" dangerouslySetInnerHTML={{ __html: foxMarkdown(m.content) }} />
             ) : (
               <div className="fox-msg-text">{m.content || (m.status === "streaming" ? "…" : "")}</div>
+            )}
+            {m.actions && (
+              <ul className="fox-msg-done">
+                {m.actions.map((a, i) => (
+                  <li key={i} className={a.state}>
+                    {a.state === "done" ? "✓" : a.state === "skipped" ? "–" : "✗"} {a.summary}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {m.pending && (
+              <div className="fox-msg-pending">
+                <div>La volpe vuole: {m.pending}</div>
+                <div className="fox-msg-actions">
+                  <button onClick={() => decide(m.id, true)}>Esegui</button>
+                  <button onClick={() => decide(m.id, false)}>Salta</button>
+                </div>
+              </div>
+            )}
+            {m.undoable && m.status === "done" && (
+              <div className="fox-msg-actions">
+                <button onClick={() => void undoAll(m.id)}>Annulla tutto</button>
+              </div>
             )}
             {m.status === "stopped" && <div className="fox-msg-note">Interrotto</div>}
             {m.preview && m.status === "done" && (
