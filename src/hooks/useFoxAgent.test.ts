@@ -210,4 +210,53 @@ describe("fox agent", () => {
     expect(answer(r).actions).toEqual([{ summary: "Crea la nota x.md", state: "error" }]);
     expect(chatTurn.mock.calls[1][0].messages.at(-1)?.content).not.toMatch(/disco pieno/);
   });
+
+  it("two module changes in one reply both stick", async () => {
+    const r = setup();
+    reply("", call("set_module", { target: "git", on: false }), call("set_module", { target: "vita", on: false }, "c2"));
+    reply("Fatto.");
+    act(() => r().send("spegni git e vita"));
+    await waitFor(() => expect(answer(r).pending).toBe("Spegni il modulo Git"));
+    await act(async () => r().decide(answer(r).id, true));
+    await waitFor(() => expect(answer(r).pending).toBe("Spegni il modulo Diario e abitudini"));
+    await act(async () => r().decide(answer(r).id, true));
+    await waitFor(() => expect(answer(r).status).toBe("done"));
+    expect(settings.modules).toEqual(["dev", "lavoro"]);
+    await act(async () => r().undoAll(answer(r).id));
+    expect(settings.modules).toBeNull(); // null: every module on, as before
+  });
+
+  it("«Nuova chat» while an action waits runs nothing", async () => {
+    const r = setup();
+    reply("", call("set_module", { target: "git", on: false }));
+    act(() => r().send("spegni git"));
+    await waitFor(() => expect(answer(r).pending).toBeTruthy());
+    await act(async () => r().clear());
+    expect(r().messages).toEqual([]);
+    expect(r().busy).toBe(false);
+    expect(settings.modules).toBeNull();
+  });
+
+  it("a click on «Esegui» of an old message does nothing", async () => {
+    const r = setup();
+    reply("", call("set_module", { target: "git", on: false }));
+    act(() => r().send("spegni git"));
+    await waitFor(() => expect(answer(r).pending).toBeTruthy());
+    await act(async () => r().decide("altro-messaggio", true));
+    expect(answer(r).pending).toBeTruthy();
+    expect(settings.modules).toBeNull();
+  });
+
+  it("without the app's tools it chats as before, offering no tools", async () => {
+    const hook = renderHook(() =>
+      useFoxChat({ settings: on, getNote: () => null, getTarget: () => null, applyAi: () => true, notify: vi.fn() }),
+    );
+    streamChat.mockImplementationOnce(async (o: { onChunk: (t: string) => void }) => {
+      o.onChunk("ciao");
+      return "ciao";
+    });
+    await act(async () => hook.result.current.send("ciao"));
+    await waitFor(() => expect(hook.result.current.messages.at(-1)?.status).toBe("done"));
+    expect(chatTurn).not.toHaveBeenCalled();
+  });
 });
