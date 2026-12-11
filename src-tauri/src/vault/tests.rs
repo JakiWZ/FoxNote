@@ -3151,3 +3151,30 @@ fn moving_or_creating_onto_a_broken_symlink_refuses_instead_of_replacing_it() {
     }
     assert!(moved.is_err() && created.is_err());
 }
+
+#[cfg(unix)]
+#[test]
+#[should_panic(expected = "replaced")]
+fn trashing_next_to_a_trashed_broken_symlink_keeps_both() {
+    let root = tempdir("trash_next_to_broken_link");
+    let trash = root.join(".trash");
+    fs::create_dir_all(&trash).unwrap();
+    let link = trash.join("note.md");
+    std::os::unix::fs::symlink(root.join("missing.md"), &link).unwrap();
+    let file = root.join("note.md");
+    fs::write(&file, "hi").unwrap();
+
+    delete_path(
+        root.to_string_lossy().to_string(),
+        file.to_string_lossy().to_string(),
+    )
+    .unwrap();
+
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the trashed link was replaced"
+    );
+}
