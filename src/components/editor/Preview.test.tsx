@@ -138,6 +138,24 @@ describe("Preview — immagini del vault", () => {
     );
   });
 
+  // Pasting an image saves it next to the note and inserts `![](pasted-….png)`.
+  it("shows a Markdown image with a path relative to the note's folder", async () => {
+    const { container } = render(
+      <Preview
+        {...base}
+        path="/v/sub/n.md"
+        content={"![](pasted-1.png) ![a](./img/due%20b.png) ![w](https://x.org/w.png)"}
+      />
+    );
+    await waitFor(() => expect(container.querySelectorAll("img")).toHaveLength(3));
+    const srcs = [...container.querySelectorAll("img")].map((i) => i.getAttribute("src"));
+    expect(srcs).toEqual([
+      `vault://localhost/${encodeURIComponent("/v/sub/pasted-1.png")}`,
+      `vault://localhost/${encodeURIComponent("/v/sub/./img/due b.png")}`,
+      "https://x.org/w.png",
+    ]);
+  });
+
   it("still drops javascript: links", async () => {
     const { container } = show('<a href="javascript:alert(1)">x</a> [y](javascript:alert(2))');
     await waitFor(() => expect(container.textContent).toContain("x"));
@@ -199,6 +217,12 @@ describe("Preview — modifica della nota con embed già caricati", () => {
     await waitFor(() => expect(container.querySelector("a.wikilink.missing")).toBeTruthy());
     rerender(<Preview {...base} knownNotes={new Set(["nuova"])} content={"[[Nuova]]\n\naltro testo"} />);
     await waitFor(() => expect(container.textContent).toContain("altro testo"));
+    expect(container.querySelector("a.wikilink.missing")).toBeNull();
+  });
+
+  it("does not mark [[Note.md]] as missing when the note exists", async () => {
+    const { container } = render(<Preview {...base} knownNotes={new Set(["nota"])} content={"[[Nota.md]]"} />);
+    await waitFor(() => expect(container.querySelector("a.wikilink")).toBeTruthy());
     expect(container.querySelector("a.wikilink.missing")).toBeNull();
   });
 });
@@ -727,5 +751,26 @@ describe("Preview — link che andrebbero a capo", () => {
     const { container } = show("[[Nota#Titolo|vai]] e [[ Altra ]]");
     await waitFor(() => expect(container.querySelectorAll("a.wikilink")).toHaveLength(2));
     expect([...container.querySelectorAll("a.wikilink")].map((a) => a.textContent)).toEqual(["vai", "Altra"]);
+  });
+});
+
+describe("Preview — block embeds", () => {
+  const embed = (content: string, note: string) =>
+    render(<Preview {...base} resolveNote={async () => note} content={content} />);
+
+  it("shows the tagged paragraph without its ^id", async () => {
+    const { container } = embed("![[Nota#^abc]]", "prima\n\nriga uno\nriga due ^abc\n\ndopo");
+    await waitFor(() => expect(container.querySelector(".transclusion")).toBeTruthy());
+    expect(container.textContent).toContain("riga due");
+    expect(container.textContent).not.toContain("^abc");
+    expect(container.textContent).not.toContain("dopo");
+  });
+
+  // The id went into a RegExp as typed: "(" made it throw and the preview never updated.
+  it("embeds a block whose id has regex characters", async () => {
+    const { container } = embed("![[Nota#^x(1]]", "testo ^x(1");
+    await waitFor(() => expect(container.querySelector(".transclusion")).toBeTruthy());
+    expect(container.textContent).toContain("testo");
+    expect(container.textContent).not.toContain("^x(1");
   });
 });

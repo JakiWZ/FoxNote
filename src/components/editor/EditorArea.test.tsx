@@ -34,7 +34,7 @@ const props: Omit<ComponentProps<typeof EditorArea>, "activeTab"> = {
   unlinked: [],
   openFile: noop,
   rightTab: null,
-  setRightTab: noop,
+  closeRight: async () => {},
   saveRight: async () => {},
   updateRight: noop,
 };

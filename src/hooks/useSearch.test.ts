@@ -80,4 +80,15 @@ describe("ricerca", () => {
     });
     expect(searchVault).toHaveBeenCalledTimes(2);
   });
+  // A slow search for an older query answered after the newer one and replaced its hits.
+  it("a late answer for an older query does not replace the hits of the new one", async () => {
+    let finishOld: (h: { path: string; name: string; line: number; text: string }[]) => void = () => {};
+    vi.mocked(searchVault).mockImplementationOnce(() => new Promise((r) => { finishOld = r; }));
+    const { result } = renderHook(() => useSearch("/v", files, true));
+    await type(result, "pro");
+    await type(result, "progetto");
+    expect(result.current.hits[0].name).toBe("progetto");
+    await act(async () => finishOld([{ path: "/v/pro.md", name: "pro", line: 1, text: "pro" }]));
+    expect(result.current.hits[0].name).toBe("progetto");
+  });
 });

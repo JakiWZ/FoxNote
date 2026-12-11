@@ -5,14 +5,16 @@ use std::sync::Mutex;
 
 use crate::crypto::lock_or_recover;
 
-use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
-/// One live terminal: the master side (for resize) plus a writer to its stdin.
+/// One live terminal: the master side (for resize), a writer to its stdin and
+/// a handle that hangs up the shell when the tab closes.
 struct PtySession {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
+    killer: Box<dyn ChildKiller + Send + Sync>,
 }
 
 #[derive(Default)]
@@ -35,8 +37,25 @@ impl TerminalManager {
 
     /// Chiude una sessione. `false` se non c'era: la chiusura è idempotente,
     /// perché la UI può chiudere una scheda il cui processo è già uscito.
+    ///
+    /// The shell gets SIGHUP, as from a real terminal window closing, and
+    /// passes it on to its jobs: the EOF from the writer alone does not stop a
+    /// program that ignores stdin, and the reader thread's copy of the master
+    /// keeps the PTY from hanging up by itself.
     fn drop_session(&self, id: &str) -> bool {
-        lock_or_recover(&self.sessions).remove(id).is_some()
+        match lock_or_recover(&self.sessions).remove(id) {
+            Some(mut s) => {
+                let _ = s.killer.kill();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Forgets a session whose shell has exited, without signalling: its pid is
+    /// free again and may already belong to another process.
+    fn forget_session(&self, id: &str) {
+        lock_or_recover(&self.sessions).remove(id);
     }
 }
 
@@ -101,6 +120,7 @@ pub fn terminal_create(
     cmd.env("TERM", "xterm-256color");
 
     let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+    let killer = child.clone_killer();
     drop(pair.slave);
 
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
@@ -111,6 +131,7 @@ pub fn terminal_create(
         PtySession {
             master: pair.master,
             writer,
+            killer,
         },
     );
 
@@ -144,9 +165,12 @@ pub fn terminal_create(
         );
     });
 
-    // Wait thread: reap the child so it doesn't linger as a zombie.
+    // Wait thread: reap the child so it doesn't linger as a zombie, then drop
+    // its session so closing the tab later cannot signal a reused pid.
+    let wait_id = id.clone();
     std::thread::spawn(move || {
         let _ = child.wait();
+        app.state::<TerminalManager>().forget_session(&wait_id);
     });
 
     Ok(())
@@ -263,6 +287,47 @@ mod tests {
         // A stray continuation byte at the end is invalid, not "incomplete".
         assert_eq!(decode_chunk(&mut pending, b"c\x80"), "c\u{FFFD}");
         assert_eq!(decode_chunk(&mut pending, b""), "");
+    }
+
+    /// Closing a tab must end what runs in it, even a program that ignores the
+    /// EOF the writer sends (a dev server, `sleep`): the reader thread keeps a
+    /// copy of the master open, so the shell never gets the hang-up by itself.
+    #[cfg(unix)]
+    #[test]
+    fn closing_a_session_ends_a_program_that_ignores_eof() {
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let mut cmd = CommandBuilder::new("sleep");
+        cmd.arg("5");
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        let _reader = pair.master.try_clone_reader().unwrap(); // as the reader thread holds it
+        let writer = pair.master.take_writer().unwrap();
+        let m = TerminalManager::default();
+        lock_or_recover(&m.sessions).insert(
+            "t".into(),
+            PtySession {
+                master: pair.master,
+                writer,
+                killer: child.clone_killer(),
+            },
+        );
+
+        assert!(m.drop_session("t"));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            if child.try_wait().unwrap().is_some() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("the program is still running after its tab was closed");
     }
 
     #[test]

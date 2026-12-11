@@ -16,6 +16,7 @@ pub use crypto::KeySet;
 pub use vault::{collect_tags_keyed, list_markdown_files, search_vault_keyed};
 
 use crypto::CryptoState;
+use tauri::Manager;
 use terminal::TerminalManager;
 use watcher::WatcherState;
 
@@ -49,7 +50,14 @@ pub fn run() {
         })
         .setup(|app| {
             unfurl::prune_cache(app.handle());
+            #[cfg(target_os = "macos")]
+            app.set_menu(menu_with_quit(app.handle())?)?;
             Ok(())
+        })
+        .on_menu_event(|app, event| {
+            if event.id() == "quit" && !start_quit(app) {
+                app.exit(0);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             // git
@@ -89,6 +97,7 @@ pub fn run() {
             vault::scan_vault,
             vault::read_file,
             vault::write_file,
+            vault::export_html,
             vault::create_file,
             vault::create_folder,
             vault::rename_path,
@@ -140,7 +149,75 @@ pub fn run() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_close,
+            crate::quit,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if start_quit(window.app_handle()) {
+                    api.prevent_close();
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            // `code` is None for Cmd+Q and the like, Some for `quit` below.
+            if let tauri::RunEvent::ExitRequested {
+                api, code: None, ..
+            } = event
+            {
+                if start_quit(app) {
+                    api.prevent_exit();
+                }
+            }
+        });
+}
+
+/// The default menu, with Quit (⌘Q) going through `start_quit`: the built-in
+/// item calls macOS `terminate:` directly, with no ExitRequested to stop it.
+#[cfg(target_os = "macos")]
+fn menu_with_quit(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem};
+    let menu = Menu::default(app)?;
+    if let Some(app_menu) = menu.items()?.first().and_then(|m| m.as_submenu().cloned()) {
+        if let Some(quit) = app_menu.items()?.last() {
+            app_menu.remove(quit)?;
+        }
+        let label = format!("Quit {}", app.package_info().name);
+        app_menu.append(&MenuItem::with_id(
+            app,
+            "quit",
+            label,
+            true,
+            Some("CmdOrCtrl+Q"),
+        )?)?;
+    }
+    Ok(menu)
+}
+
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The first quit request asks the frontend to save the edits the autosave has
+/// not written yet (encrypted notes keep no draft); it then calls `quit`. If it
+/// never does, the app quits anyway after a few seconds. False when the quit is
+/// already under way, or there is no window left to save from.
+fn start_quit(app: &tauri::AppHandle) -> bool {
+    use std::sync::atomic::Ordering;
+    use tauri::Emitter;
+    if app.webview_windows().is_empty() || QUITTING.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let _ = app.emit("quit-requested", ());
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        app.exit(0);
+    });
+    true
+}
+
+/// Called by the frontend once the open notes are saved.
+#[tauri::command]
+fn quit(app: tauri::AppHandle) {
+    app.exit(0);
 }

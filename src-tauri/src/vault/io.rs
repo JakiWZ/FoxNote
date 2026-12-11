@@ -70,9 +70,50 @@ pub(crate) fn write_file_keyed(path: &str, content: &str, keys: &KeySet) -> Resu
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    write_note(p, content, note_state(p), keys)?;
+    write_note(p, content, note_state(p)?, keys)?;
     crate::watcher::note_own_write(p);
     Ok(())
+}
+
+/// Write an exported note where the user chose in the save dialog, usually
+/// outside the vault. Only `.html`/`.htm` names are accepted: the path comes
+/// from the webview, so it must not be able to overwrite any other file.
+#[tauri::command]
+pub fn export_html(dest: String, html: String) -> Result<(), String> {
+    let p = Path::new(&dest);
+    let is_html = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
+    if !p.is_absolute() || !is_html {
+        return Err("Si può esportare solo in un file .html".into());
+    }
+    let html = match super::scan::current_asset_vault() {
+        Some(root) => inline_vault_images(&html, &root),
+        None => html,
+    };
+    write_atomic(p, html.as_bytes())
+}
+
+/// Vault images point at `vault://`, which exists only inside the app: the
+/// export carries them as `data:` URLs. Only what `vault_image` serves is
+/// inlined (images inside `root`); any other `src` is left as it was.
+pub(crate) fn inline_vault_images(html: &str, root: &Path) -> String {
+    use base64::Engine;
+    use std::sync::LazyLock;
+    static SRC: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"src="(?:vault://localhost|http://vault\.localhost)(/[^"]*)""#).unwrap()
+    });
+    SRC.replace_all(html, |c: &regex::Captures| {
+        match super::scan::vault_image(root, &c[1]) {
+            Ok((mime, bytes)) => format!(
+                r#"src="data:{mime};base64,{}""#,
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            ),
+            Err(_) => c[0].to_string(),
+        }
+    })
+    .into_owned()
 }
 
 #[tauri::command]
@@ -85,7 +126,8 @@ pub fn create_file(root: String, path: String) -> Result<(), String> {
             .and_then(|s| s.to_str())
             .unwrap_or(""),
     )?;
-    if Path::new(&path).exists() {
+    // symlink_metadata, not exists(): a broken link is still an entry to keep.
+    if fs::symlink_metadata(&path).is_ok() {
         return Err("Esiste già un file con questo nome".into());
     }
     if let Some(parent) = Path::new(&path).parent() {
@@ -202,6 +244,11 @@ fn relative_to_root(root: &Path, p: &Path) -> String {
 /// every note in the vault. Mirrors the encrypted-note handling in
 /// `rename_note_keyed`/`rename_file_keyed`: a note that can't be checked
 /// (encrypted, vault locked) is counted, not silently skipped.
+/// `name` as plain text in a regex replacement: a `$` there names a group.
+fn literal(name: &str) -> String {
+    name.replace('$', "$$")
+}
+
 fn rewrite_folder_path_links(
     root: &Path,
     old_rel: &str,
@@ -222,7 +269,7 @@ fn rewrite_folder_path_links(
         let path = path.as_path();
         match read_note(path, keys) {
             Some((content, note_state_val)) => {
-                let replaced = re.replace_all(&content, format!("${{1}}{new_rel}/"));
+                let replaced = re.replace_all(&content, format!("${{1}}{}/", literal(new_rel)));
                 if replaced != content
                     && write_note(path, replaced.as_ref(), note_state_val, keys).is_err()
                 {
@@ -264,7 +311,7 @@ pub fn delete_path(root: String, path: String) -> Result<(), String> {
     let mut dest = trash.join(&name);
     let mut n = 1;
     let mut nested = false;
-    while dest.exists() {
+    while fs::symlink_metadata(&dest).is_ok() {
         dest = trash.join(format!("_dup{n}")).join(&name);
         nested = true;
         n += 1;
@@ -354,9 +401,10 @@ pub(crate) fn rename_note_keyed(
     super::index::mark(from_path);
     super::index::mark(&to_path);
 
-    // Rewrite links: [[old]], [[old|alias]], [[old#heading]] and the ![[..]] embeds.
+    // Rewrite links: [[old]], [[old|alias]], [[old#heading]], the ![[..]] embeds,
+    // each also written with `.md` (kept as typed).
     let escaped = regex::escape(&old_stem);
-    let re = regex::Regex::new(&format!(r"(?i)(!?\[\[){}(\]\]|\||#)", escaped))
+    let re = regex::Regex::new(&format!(r"(?i)(!?\[\[){}(\.md)?(\]\]|\||#)", escaped))
         .map_err(|e| e.to_string())?;
     // The link rewrite must go through read_note/write_note: writing the result
     // with a plain fs::write would silently decrypt every encrypted note that
@@ -367,7 +415,10 @@ pub(crate) fn rename_note_keyed(
         let path = path.as_path();
         match read_note(path, keys) {
             Some((content, state)) => {
-                let replaced = re.replace_all(&content, format!("${{1}}{new_stem}${{2}}"));
+                let replaced = re.replace_all(
+                    &content,
+                    format!("${{1}}{}${{2}}${{3}}", literal(&new_stem)),
+                );
                 if replaced != content {
                     // Bug fix: a failed rewrite used to be discarded with
                     // `let _ =`, so the note kept linking to the old,
@@ -446,8 +497,10 @@ pub(crate) fn rename_file_keyed(
         let path = path.as_path();
         match read_note(path, keys) {
             Some((content, state)) => {
-                let step1 = embed_re.replace_all(&content, format!("${{1}}{new_name}${{2}}"));
-                let step2 = md_re.replace_all(&step1, format!("${{1}}${{2}}{new_name}${{3}}"));
+                let step1 =
+                    embed_re.replace_all(&content, format!("${{1}}{}${{2}}", literal(new_name)));
+                let step2 =
+                    md_re.replace_all(&step1, format!("${{1}}${{2}}{}${{3}}", literal(new_name)));
                 if step2 != content && write_note(path, step2.as_ref(), state, keys).is_err() {
                     unresolved_links.push(path.to_string_lossy().to_string());
                 }
@@ -482,7 +535,7 @@ pub fn move_path(root: String, from: String, to_dir: String) -> Result<String, S
     if dest == from_path {
         return Ok(from.clone());
     }
-    if dest.exists() {
+    if fs::symlink_metadata(&dest).is_ok() {
         return Err("Nella cartella esiste già un elemento con questo nome".into());
     }
     fs::rename(from_path, &dest).map_err(|e| e.to_string())?;

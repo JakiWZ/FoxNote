@@ -199,4 +199,34 @@ describe("Dashboard", () => {
     setup([]);
     expect(await screen.findByText(/Stato dei repo non disponibile/)).toBeTruthy();
   });
+
+  describe("with modules", () => {
+    // Earlier tests leave calls on the shared mocks; keep their implementations.
+    beforeEach(() => vi.clearAllMocks());
+    const show = (modules: ("git" | "dev" | "lavoro" | "vita")[]) =>
+      render(<Dashboard vault="/v" mdFiles={files} recent={[]} openFile={vi.fn()} openDailyNote={vi.fn()} openTerminal={vi.fn()} repoFolders={[]} openRepos={vi.fn()} lifeProps={[]} lifeDays={30} modules={modules} />);
+
+    it("leaves out the Developer tile and its scans when Sviluppo is off", async () => {
+      show(["git", "vita"]);
+      expect(await screen.findByLabelText("Vita")).toBeTruthy();
+      expect(screen.queryByLabelText("Developer")).toBeNull();
+      expect(localRepos).not.toHaveBeenCalled();
+      expect(codeNotes).not.toHaveBeenCalled();
+      expect(gitIsRepo).not.toHaveBeenCalled();
+    });
+
+    it("leaves out the vault's git state when Git is off", async () => {
+      show(["dev"]);
+      expect(screen.getByLabelText("Developer")).toBeTruthy();
+      expect(screen.queryByText("Git del vault")).toBeNull();
+      await waitFor(() => expect(localRepos).toHaveBeenCalled());
+      expect(gitIsRepo).not.toHaveBeenCalled();
+    });
+
+    it("leaves out the Vita tile when Vita is off", () => {
+      show([]);
+      expect(screen.queryByLabelText("Vita")).toBeNull();
+      expect(screen.getByLabelText("Oggi e progetti")).toBeTruthy();
+    });
+  });
 });

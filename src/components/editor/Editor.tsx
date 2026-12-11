@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, forwardRef } from "react";
-import { EditorState, EditorSelection, type SelectionRange } from "@codemirror/state";
+import { Annotation, EditorState, EditorSelection, type SelectionRange } from "@codemirror/state";
 import { EditorView, keymap, highlightActiveLine, lineNumbers } from "@codemirror/view";
 import { autocompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from "@codemirror/commands";
@@ -14,6 +14,9 @@ import { slashComplete, slashAddToOptions } from "./slashComplete";
 import { savePastedImage } from "../../lib/api";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
+
+/** Marks the doc changes that come from the `content` prop, not from typing. */
+const fromOutside = Annotation.define<boolean>();
 interface Props {
   path: string;
   content: string;
@@ -211,6 +214,8 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       EditorView.updateListener.of((u) => {
         if (!u.docChanged) return;
         emittedRef.current = u.state.doc.toString();
+        // Text the app put in (a reload, a task toggle) is no typing: reporting it marks the note edited.
+        if (u.transactions.some((t) => t.annotation(fromOutside))) return;
         onChangeRef.current(emittedRef.current);
       }),
       // Inline `[[wikilink]]` styling + a data-wiki attribute the click handler
@@ -302,6 +307,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
     if (current !== content) {
       view.dispatch({
         changes: { from: 0, to: current.length, insert: content },
+        annotations: fromOutside.of(true),
       });
     }
   }, [content]);

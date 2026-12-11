@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   createFile as apiCreateFile,
   createFolder as apiCreateFolder,
   writeFile as apiWriteFile,
+  quitApp,
 } from "./lib/api";
 import type { EditorHandle } from "./components/editor/Editor";
 import Welcome from "./components/shell/Welcome";
+import ModulePicker from "./components/shell/ModulePicker";
 import AppModals from "./components/shell/AppModals";
 import MainShell from "./components/shell/MainShell";
 import {
@@ -16,6 +19,7 @@ import {
 } from "./lib/panels";
 import { EMBED_EVENT } from "./components/editor/slashComplete";
 import { buildCommands } from "./lib/commands";
+import { featureOn, gateCommands, shownView, toggleModule } from "./lib/modules";
 import {
   useSettings,
   useToast,
@@ -61,7 +65,7 @@ export default function App() {
   } = useVaultSession({
     autoOpenLastVault: settings.autoOpenLastVault,
     // These come from hooks below that need `vault`; the session calls them later, through a ref.
-    dirtyCount: () => tabs.filter((t) => t.dirty).length,
+    saveAll: () => flushAll(),
     askConfirm,
     onLeave: () => saveBeforeLeave(),
     onNeedsUnlock: (needed) => setNeedsUnlock(needed),
@@ -123,9 +127,9 @@ export default function App() {
   const [showHelp, setShowHelp] = useState(false);
 
   // ---- Persistent UI state (localStorage-backed hooks) ----
-  const { starred, toggle: toggleStar } = useStarred();
-  const { recent, remember: rememberRecent } = useRecent();
-  const { workspaces, save: saveWorkspaceList, load: loadWorkspaceList } = useWorkspaces();
+  const { starred, toggle: toggleStar, follow: followStar } = useStarred(vault);
+  const { recent, remember: rememberRecent, follow: followRecent } = useRecent();
+  const { workspaces, save: saveWorkspaceList, load: loadWorkspaceList } = useWorkspaces(vault);
 
   // ---- Vault data (tree, mdFiles, encrypted, watcher) ----
   const { tree, mdFiles, encrypted, refreshKey, refresh: refreshTree } = useVaultTree(vault);
@@ -153,9 +157,10 @@ export default function App() {
     pinned,
     setPinned,
     rightTab,
-    setRightTab,
+    closeRight,
     openFile: openTab,
     closeTab,
+    saveAll,
     followPath,
     updateContent,
     saveTab,
@@ -193,10 +198,14 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vault]);
 
-  useDiskReconcile({ vault, activePath, refreshKey, reloadFromDisk, forceReload, askConfirm });
+  // The view actually drawn: the reconcile must see the switch back to the editor.
+  const view = shownView(settings.modules, center);
+  useDiskReconcile({ vault, activePath, refreshKey, view, reloadFromDisk, forceReload, askConfirm });
 
   // ---- Git automation (auto-commit, idle commit, pull on startup) ----
-  const { autoCommit: gitAutoCommit } = useGitAutomation(vault, settings, tabs, notify, () =>
+  // With the Git module off nothing runs: no timers, no pull on opening.
+  const gitVault = featureOn(settings.modules, "git") ? vault : null;
+  const { autoCommit: gitAutoCommit } = useGitAutomation(gitVault, settings, tabs, notify, () =>
     setGitRefresh((n) => n + 1)
   );
 
@@ -237,12 +246,15 @@ export default function App() {
     void reloadCanvas();
   }, [refreshKey, reloadCanvas]);
   // The open board follows its file too: its autosave would write the old path back.
+  // Stars and recents follow it so they do not point at a file that is gone.
   const followAll = useCallback(
     (from: string, to: string | null) => {
       followPath(from, to);
       followCanvas(from, to);
+      followStar(from, to);
+      followRecent(from, to);
     },
-    [followPath, followCanvas]
+    [followPath, followCanvas, followStar, followRecent]
   );
 
   const { knownNotes, resolveNotePath } = useNoteIndex(mdFiles);
@@ -285,6 +297,27 @@ export default function App() {
     const p = navForward();
     if (p) openFile(p, true);
   };
+
+  const canvasFlush = useRef<(() => void | Promise<void>) | null>(null);
+  /** Writes the open board and every edited note now, before leaving the vault or quitting. */
+  const flushAll = useCallback(async () => {
+    await canvasFlush.current?.();
+    return saveAll();
+  }, [saveAll]);
+  // Quitting (Cmd+Q, closing the window) waits for this: the autosave may not
+  // have written the last typing yet, and encrypted notes keep no draft.
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let gone = false;
+    listen("quit-requested", async () => {
+      await flushAll();
+      await quitApp();
+    }).then((u) => (gone ? u() : (off = u)));
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, [flushAll]);
 
   // ---- Per-vault tab persistence (save on leave, restore on enter) ----
   const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openNote, setActivePath);
@@ -435,14 +468,14 @@ export default function App() {
       setPaletteCmd(false);
       setPalette((p) => !p);
     },
-    terminal: () => setShowTerminal((s) => !s),
+    terminal: () => featureOn(settings.modules, "terminal") && setShowTerminal((s) => !s),
     daily: openDailyNote,
     settings: () => setShowSettings(true),
   });
 
   const commands = useMemo(
     () =>
-      buildCommands({
+      gateCommands(buildCommands({
         vault,
         workspaces,
         activeTab: activeTab ?? null,
@@ -470,7 +503,9 @@ export default function App() {
         refreshTree,
         notify,
         setGitRefresh,
-      }),
+      }), settings.modules, (id) =>
+        setSettings({ ...settings, modules: toggleModule(settings.modules, id, true) })
+      ),
     [
       vault, workspaces, activeTab,
       createNoteRoot, createFolder, createCanvas, openDailyNote, openGraph,
@@ -481,21 +516,29 @@ export default function App() {
     ]
   );
 
+  // Asked once, on top of whatever screen is showing.
+  const modulePicker = settings.modules === null && (
+    <ModulePicker onPick={(modules) => setSettings({ ...settings, modules })} />
+  );
+
   if (!vault) {
     // Avoid flashing the picker while we check whether to auto-open.
     if (!bootstrapped) return <div className="app" />;
     return (
-      <Welcome
-        vaults={vaults}
-        missing={missingVault}
-        autoOpen={settings.autoOpenLastVault}
-        onOpenVault={openVault}
-        onBrowseLocation={browseVaultLocation}
-        onCreateVaultAt={createVaultAt}
-        onPickVault={pickVault}
-        onForgetVault={forgetVaultEntry}
-        onToggleAutoOpen={(v) => setSettings({ ...settings, autoOpenLastVault: v })}
-      />
+      <>
+        <Welcome
+          vaults={vaults}
+          missing={missingVault}
+          autoOpen={settings.autoOpenLastVault}
+          onOpenVault={openVault}
+          onBrowseLocation={browseVaultLocation}
+          onCreateVaultAt={createVaultAt}
+          onPickVault={pickVault}
+          onForgetVault={forgetVaultEntry}
+          onToggleAutoOpen={(v) => setSettings({ ...settings, autoOpenLastVault: v })}
+        />
+        {modulePicker}
+      </>
     );
   }
 
@@ -529,7 +572,7 @@ export default function App() {
         vaults={vaults}
         onSwitchVault={onSwitchVault}
         onOpenPalette={() => setPalette(true)}
-        center={center}
+        center={view}
         graph={graph}
         graphMode={graphMode}
         graphScope={graphScope}
@@ -542,6 +585,7 @@ export default function App() {
         canvasKey={canvasKey}
         canvasData={canvasData}
         saveCanvas={saveCanvas}
+        canvasFlush={canvasFlush}
         mdFiles={mdFiles}
         vault={vault}
         tabs={tabs}
@@ -579,7 +623,7 @@ export default function App() {
         backlinks={backlinks}
         unlinked={unlinked}
         rightTab={rightTab}
-        setRightTab={setRightTab}
+        closeRight={closeRight}
         saveRight={saveRight}
         updateRight={updateRight}
         showTerminal={showTerminal}
@@ -636,6 +680,7 @@ export default function App() {
         notify={notify}
         askConfirm={askConfirm}
       />
+      {modulePicker}
     </>
   );
 }

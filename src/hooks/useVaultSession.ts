@@ -23,8 +23,11 @@ const LS_VAULT = "foxnote.vault";
 
 export interface VaultSessionDeps {
   autoOpenLastVault: boolean;
-  /** Notes with unsaved changes, counted when the user tries to leave the vault. */
-  dirtyCount: () => number;
+  /**
+   * Writes pending edits (board and notes) when the user leaves the vault: the
+   * autosave may not have run yet. Returns how many notes are still unsaved.
+   */
+  saveAll: () => Promise<number>;
   askConfirm: (message: string) => Promise<boolean>;
   /** Persists the tabs of the vault being left. */
   onLeave: () => void;
@@ -107,6 +110,10 @@ export function useVaultSession(deps: VaultSessionDeps) {
       // provando a canonicalizzare una stringa vuota). `parentDir` invece
       // esiste già per davvero (scelto con "Sfoglia"), quindi va bene come
       // root per il controllo.
+      // A folder already there may hold notes, and a Benvenuto.md of its own.
+      if (await dirExists(path)) {
+        return "Esiste già una cartella con questo nome: per usarla scegli «Apri cartella come vault».";
+      }
       await apiCreateFolder(parentDir, path);
       await apiWriteFile(path, `${path}/Benvenuto.md`, BENVENUTO_CONTENT);
       switchToVault(path);
@@ -141,7 +148,7 @@ export function useVaultSession(deps: VaultSessionDeps) {
     `Hai ${dirty} ${dirty === 1 ? "nota non salvata" : "note non salvate"}`;
 
   const goHome = useCallback(async () => {
-    const dirty = depsRef.current.dirtyCount();
+    const dirty = await depsRef.current.saveAll();
     if (dirty > 0) {
       const ok = await depsRef.current.askConfirm(
         `${unsavedWarning(dirty)}. ` +
@@ -157,7 +164,7 @@ export function useVaultSession(deps: VaultSessionDeps) {
   const switchVault = useCallback(
     async (path: string) => {
       if (path === vault) return;
-      const dirty = depsRef.current.dirtyCount();
+      const dirty = await depsRef.current.saveAll();
       if (dirty > 0) {
         const ok = await depsRef.current.askConfirm(
           `${unsavedWarning(dirty)} nel vault corrente. Cambiarlo comunque?`

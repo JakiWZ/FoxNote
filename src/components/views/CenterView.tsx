@@ -1,7 +1,7 @@
 // Center view router: picks one of graph / canvas / base / kanban based on
 // the `center` prop, falls back to the editor (which is rendered by App.tsx
 // so it can own the editor ref and the toolbar).
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, type MutableRefObject } from "react";
 import Icon from "../shell/Icon";
 const GraphView = lazy(() => import("./GraphView"));
 const Canvas = lazy(() => import("./Canvas"));
@@ -12,6 +12,7 @@ const Repos = lazy(() => import("./Repos"));
 import type { GraphNode, GraphLink } from "./GraphView";
 import type { CanvasData } from "./Canvas";
 import type { GraphMode } from "../../hooks/useGraph";
+import type { ModuleId } from "../../lib/modules";
 
 type CenterViewKind = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
 
@@ -33,6 +34,8 @@ interface Props {
   canvasKey: number;
   canvasData: CanvasData;
   saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<void>;
+  /** Filled by the open board with its pending write (see Canvas). */
+  canvasFlush: MutableRefObject<(() => void | Promise<void>) | null>;
   // Base / Kanban
   mdFiles: [string, string][];
   vault: string;
@@ -44,6 +47,7 @@ interface Props {
   repoFolders: string[];
   lifeProps: string[];
   lifeDays: number;
+  modules: ModuleId[] | null;
   openTerminalAt: (dir: string) => void;
   setCenter: (v: CenterViewKind) => void;
   updateContent: (path: string, content: string) => void;
@@ -63,8 +67,8 @@ function Lazy({ children }: { children: React.ReactNode }) {
 export default function CenterView(props: Props) {
   const {
     center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
-    onFitReady, onFit, canvasPath, canvasKey, canvasData, saveCanvas, mdFiles, vault,
-    activeTab, openFile, recent, openDailyNote, openTerminal, repoFolders, lifeProps, lifeDays, openTerminalAt, setCenter, updateContent, writeFile, notify,
+    onFitReady, onFit, canvasPath, canvasKey, canvasData, saveCanvas, canvasFlush, mdFiles, vault,
+    activeTab, openFile, recent, openDailyNote, openTerminal, repoFolders, lifeProps, lifeDays, modules, openTerminalAt, setCenter, updateContent, writeFile, notify,
     dark,
   } = props;
 
@@ -142,6 +146,7 @@ export default function CenterView(props: Props) {
               noteNames={mdFiles}
               onSave={(data) => saveCanvas(data, canvasPath)}
               onOpenNote={openFile}
+              flushRef={canvasFlush}
             />
           </div>
         </>
@@ -214,7 +219,7 @@ export default function CenterView(props: Props) {
             </div>
           </div>
           <div className="editor-host">
-            <Dashboard vault={vault} mdFiles={mdFiles} recent={recent} openFile={openFile} openDailyNote={openDailyNote} openTerminal={openTerminal} repoFolders={repoFolders} openRepos={() => setCenter("repos")} lifeProps={lifeProps} lifeDays={lifeDays} />
+            <Dashboard vault={vault} mdFiles={mdFiles} recent={recent} openFile={openFile} openDailyNote={openDailyNote} openTerminal={openTerminal} repoFolders={repoFolders} openRepos={() => setCenter("repos")} lifeProps={lifeProps} lifeDays={lifeDays} modules={modules} />
           </div>
         </>
       </Lazy>

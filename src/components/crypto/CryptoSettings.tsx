@@ -404,8 +404,8 @@ export default function CryptoSettings({ vault, onChanged, onBeforeLock }: Props
                         } catch {
                           /* localStorage non disponibile: best-effort */
                         }
+                        setBackupAt(Date.now());
                       }, "Copia della chiave salvata.");
-                      setBackupAt(Date.now());
                     }
                   }}
                 >

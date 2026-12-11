@@ -7,6 +7,7 @@ function setup(status: Awaited<ReturnType<DiskReconcileDeps["reloadFromDisk"]>>,
     vault: "/v",
     activePath: "/v/A.md" as string | null,
     refreshKey: 0,
+    view: "editor",
     reloadFromDisk: vi.fn(async () => status),
     forceReload: vi.fn(async () => {}),
     askConfirm: vi.fn(async () => confirm),
@@ -51,5 +52,17 @@ describe("useDiskReconcile", () => {
     const { deps, rerender } = setup("clean-reloaded");
     rerender({ activePath: "/v/B.md" });
     await waitFor(() => expect(deps.reloadFromDisk).toHaveBeenCalledWith("/v/B.md"));
+  });
+
+  // A Base or Kanban writes the note through the backend, and the watcher skips
+  // the app's own writes: coming back to the editor must read the disk again,
+  // or the next autosave writes the old properties back.
+  it("coming back from another view reconciles the active note", async () => {
+    const { deps, rerender } = setup("clean-reloaded");
+    rerender({ view: "base" });
+    await new Promise((r) => setTimeout(r, 0));
+    deps.reloadFromDisk.mockClear();
+    rerender({ view: "editor" });
+    await waitFor(() => expect(deps.reloadFromDisk).toHaveBeenCalledWith("/v/A.md"));
   });
 });

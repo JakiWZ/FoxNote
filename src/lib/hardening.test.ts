@@ -73,9 +73,15 @@ describe("Capability", () => {
     const allowed = new Set(capabilities.permissions);
     for (const p of allowed) {
       expect(
-        ["core:default", "opener:default", "dialog:default", "updater:default"]
+        ["core:default", "core:webview:allow-print", "opener:default", "dialog:default", "updater:default"]
       ).toContain(p);
     }
+  });
+
+  // On macOS Tauri turns `window.print()` into `plugin:webview|print`, which
+  // `core:default` does not grant: without it «Esporta PDF» does nothing.
+  it("lets «Esporta PDF» open the print dialog", () => {
+    expect(capabilities.permissions).toContain("core:webview:allow-print");
   });
 
   it("does not expose shell or filesystem plugins to the webview", () => {

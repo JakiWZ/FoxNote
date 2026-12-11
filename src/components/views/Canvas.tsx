@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import Icon from "../shell/Icon";
 
 // Obsidian-compatible .canvas format (JSON Canvas 1.0).
@@ -29,8 +29,10 @@ interface Props {
   data: CanvasData;
   dark: boolean;
   noteNames: [string, string][]; // [name, path]
-  onSave: (data: CanvasData) => void;
+  onSave: (data: CanvasData) => void | Promise<void>;
   onOpenNote: (path: string) => void;
+  /** Set to a function that writes the edit still waiting, e.g. before the app quits. */
+  flushRef?: MutableRefObject<(() => void | Promise<void>) | null>;
 }
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -43,7 +45,7 @@ const signature = (d: CanvasData) => JSON.stringify({ nodes: d.nodes, edges: d.e
 
 const centre = (n: CanvasNode) => ({ x: n.x + n.width / 2, y: n.y + n.height / 2 });
 
-export default function Canvas({ data, noteNames, onSave, onOpenNote }: Props) {
+export default function Canvas({ data, noteNames, onSave, onOpenNote, flushRef }: Props) {
   const [nodes, setNodes] = useState<CanvasNode[]>(data.nodes);
   const [edges, setEdges] = useState<CanvasEdge[]>(data.edges);
   const [pan, setPan] = useState({ x: 200, y: 160 });
@@ -62,14 +64,32 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote }: Props) {
   const savedSig = useRef(dataSig);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
+  // The edit not yet written: closing the board or quitting writes it at once.
+  const pending = useRef<CanvasData | null>(null);
+  const flush = useRef(() => {
+    const d = pending.current;
+    if (!d) return;
+    pending.current = null;
+    savedSig.current = signature(d);
+    return onSaveRef.current(d);
+  });
   useEffect(() => {
-    if (signature({ nodes, edges }) === savedSig.current) return;
-    const t = setTimeout(() => {
-      savedSig.current = signature({ nodes, edges });
-      onSaveRef.current({ nodes, edges });
-    }, 500);
+    if (signature({ nodes, edges }) === savedSig.current) {
+      pending.current = null;
+      return;
+    }
+    pending.current = { nodes, edges };
+    const t = setTimeout(flush.current, 500);
     return () => clearTimeout(t);
   }, [nodes, edges]);
+  useEffect(() => {
+    const write = flush.current;
+    if (flushRef) flushRef.current = write;
+    return () => {
+      if (flushRef?.current === write) flushRef.current = null;
+      void write();
+    };
+  }, [flushRef]);
 
   // Sync incoming `data` into local edit state. Bug fix: previously only the
   // initial value of `data` was used (the component is keyed by canvasPath in

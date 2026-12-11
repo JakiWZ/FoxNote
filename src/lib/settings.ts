@@ -1,4 +1,6 @@
 // User settings, persisted to localStorage.
+import { parseModules, type ModuleId } from "./modules";
+
 export interface Hotkeys {
   palette: string;
   save: string;
@@ -78,6 +80,8 @@ export interface Settings {
   lifeProps: string[];
   /** The pies count notes changed in the last `lifeDays` days. */
   lifeDays: number;
+  /** Optional modules switched on; null until the user picks them on first launch. */
+  modules: ModuleId[] | null;
   hotkeys: Hotkeys;
 }
 
@@ -108,6 +112,7 @@ export const DEFAULT_SETTINGS: Settings = {
   repoFolders: [],
   lifeProps: ["umore", "abitudini"],
   lifeDays: 30,
+  modules: null,
   hotkeys: {
     palette: "mod+p",
     save: "mod+s",
@@ -143,6 +148,7 @@ export function loadSettings(): Settings {
     if (!Array.isArray(merged.repoFolders)) merged.repoFolders = [];
     if (!Array.isArray(merged.lifeProps)) merged.lifeProps = DEFAULT_SETTINGS.lifeProps;
     merged.lifeDays = parseDays(String(merged.lifeDays));
+    merged.modules = parseModules(merged.modules);
     return merged;
   } catch {
     return DEFAULT_SETTINGS;

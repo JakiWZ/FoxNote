@@ -1,12 +1,18 @@
 // Starred notes (pinned to the favourites panel) — a list of paths persisted
 // to localStorage.
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { useLocalStorage } from "./useLocalStorage";
+import { followedPath, insideVault } from "../lib/vaults";
 
 const LS_KEY = "foxnote.starred";
 
-export function useStarred() {
-  const [starred, setStarred] = useLocalStorage<string[]>(LS_KEY, []);
+export function useStarred(vault: string | null) {
+  // One list for every vault, of absolute paths: each vault shows its own.
+  const [all, setStarred] = useLocalStorage<string[]>(LS_KEY, []);
+  const starred = useMemo(
+    () => (vault ? all.filter((p) => insideVault(vault, p)) : []),
+    [all, vault]
+  );
 
   const toggle = useCallback(
     (path: string) =>
@@ -16,10 +22,12 @@ export function useStarred() {
     [setStarred]
   );
 
-  const remove = useCallback(
-    (path: string) => setStarred((s) => s.filter((p) => p !== path)),
+  /** A rename or move (`to`) or a delete (`null`) of a file or folder. */
+  const follow = useCallback(
+    (from: string, to: string | null) =>
+      setStarred((s) => s.flatMap((p) => followedPath(p, from, to) ?? [])),
     [setStarred]
   );
 
-  return { starred, toggle, remove };
+  return { starred, toggle, follow };
 }

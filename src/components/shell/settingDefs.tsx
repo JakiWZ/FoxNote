@@ -8,9 +8,11 @@ import {
   parseFolders,
 } from "../../lib/settings";
 import { type IconName } from "./Icon";
+import { MODULES, isOn, toggleModule, type ModuleId } from "../../lib/modules";
 
 export type Category =
   | "generale"
+  | "moduli"
   | "aspetto"
   | "editor"
   | "git"
@@ -18,11 +20,12 @@ export type Category =
   | "scorciatoie"
   | "info";
 
-export const CATEGORIES: { id: Category; label: string; icon: IconName }[] = [
+export const CATEGORIES: { id: Category; label: string; icon: IconName; module?: ModuleId }[] = [
   { id: "generale", label: "Generale", icon: "folder" },
+  { id: "moduli", label: "Moduli", icon: "sparkles" },
   { id: "aspetto", label: "Aspetto", icon: "sun" },
   { id: "editor", label: "Editor", icon: "pen" },
-  { id: "git", label: "Git", icon: "branch" },
+  { id: "git", label: "Git", icon: "branch", module: "git" },
   { id: "crittografia", label: "Crittografia", icon: "lock" },
   { id: "scorciatoie", label: "Scorciatoie", icon: "command" },
   { id: "info", label: "Info", icon: "fox" },
@@ -58,11 +61,27 @@ export interface SettingDef {
   group?: string;
   title: string;
   hint?: string;
+  /** Shown only while this module is on. */
+  module?: ModuleId;
   render: (draft: Settings, set: SetFn) => React.ReactNode;
 }
 
 /** Every setting but the shortcuts, whose rows need the panel's capture state. */
 export const SETTING_DEFS: SettingDef[] = [
+  // ---- moduli ----
+  ...MODULES.map<SettingDef>((m) => ({
+    cat: "moduli",
+    title: m.title,
+    hint: m.hint,
+    render: (d, set) => (
+      <input
+        type="checkbox"
+        aria-label={m.title}
+        checked={isOn(d.modules, m.id)}
+        onChange={(e) => set("modules", toggleModule(d.modules, m.id, e.target.checked))}
+      />
+    ),
+  })),
   // ---- generale ----
   {
     cat: "generale",
@@ -91,6 +110,7 @@ export const SETTING_DEFS: SettingDef[] = [
   {
     cat: "generale",
     title: "Cartelle dei repository",
+    module: "dev",
     hint: "Oltre a ~/Progetti, ~/Developer, ~/Code… Una cartella per riga, ~/ va bene.",
     render: (d, set) => (
       <textarea
@@ -105,6 +125,7 @@ export const SETTING_DEFS: SettingDef[] = [
   {
     cat: "generale",
     title: "Grafici del riquadro Vita",
+    module: "vita",
     hint: "Proprietà del frontmatter da disegnare come torta, una per riga (es. umore, abitudini).",
     render: (d, set) => (
       <textarea
@@ -118,6 +139,7 @@ export const SETTING_DEFS: SettingDef[] = [
   {
     cat: "generale",
     title: "Periodo dei grafici (giorni)",
+    module: "vita",
     hint: "Contano le note modificate negli ultimi N giorni (da 1 a 3650).",
     render: (d, set) => (
       <input

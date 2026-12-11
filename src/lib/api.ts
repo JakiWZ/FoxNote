@@ -94,6 +94,9 @@ export const readFile = (root: string, path: string) =>
   invoke<string>("read_file", { root, path }).then((t) => t.replace(/^\uFEFF/, ""));
 export const writeFile = (root: string, path: string, content: string) =>
   invoke<void>("write_file", { root, path, content });
+/** Writes an exported note anywhere the user chose; Rust accepts only `.html`/`.htm`. */
+export const exportHtml = (dest: string, html: string) =>
+  invoke<void>("export_html", { dest, html });
 export const createFile = (root: string, path: string) =>
   invoke<void>("create_file", { root, path });
 export const createFolder = (root: string, path: string) =>
@@ -165,6 +168,8 @@ export const unlinkedMentions = (root: string, name: string, exclude: string) =>
 export const deletePath = (root: string, path: string) =>
   invoke<void>("delete_path", { root, path });
 export const watchVault = (path: string) => invoke<void>("watch_vault", { path });
+/** Ends the app, once the open notes are saved (see `quit-requested`). */
+export const quitApp = () => invoke<void>("quit");
 export const searchVault = (root: string, query: string) =>
   invoke<SearchHit[]>("search_vault", { root, query });
 export const listMarkdownFiles = (root: string) =>

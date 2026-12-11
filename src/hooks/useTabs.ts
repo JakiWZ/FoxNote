@@ -223,14 +223,25 @@ export function useTabs(
     historyRef.current = historyRef.current.map((p) => moved(p) ?? p);
   }, []);
 
-  const closeTab = useCallback((path: string) => {
+  const closeTab = useCallback(async (path: string) => {
+    // Typing not yet autosaved goes to disk first; if that fails the tab stays
+    // open, with its draft. A recovered note is never saved on its own.
+    const tab = tabsRef.current.find((t) => t.path === path);
+    if (tab?.dirty && !tab.recovered) {
+      try {
+        await apiWriteFile(vaultRef.current ?? "", path, tab.content);
+      } catch (e) {
+        opts.notify(`Errore nel salvataggio: ${String(e)}`);
+        return;
+      }
+    }
     // Bug fix: setActivePath was previously queued from inside the setTabs
     // updater — an impure updater that React may run twice in concurrent mode,
-    // picking the wrong active path. Compute the next active path from the
-    // closure `tabs` and call the two setStates separately. Also drop any
-    // crash-recovery draft left for this path so reopening the note doesn't
-    // prompt "restore unsaved draft?" for a tab the user closed deliberately.
-    const remaining = tabs.filter((t) => t.path !== path);
+    // picking the wrong active path. Also drop any crash-recovery draft left
+    // for this path so reopening the note doesn't prompt "restore unsaved
+    // draft?" for a tab the user closed deliberately.
+    const remaining = tabsRef.current.filter((t) => t.path !== path);
+    tabsRef.current = remaining;
     setTabs(remaining);
     setActivePath((cur) =>
       cur === path ? (remaining.length ? remaining[remaining.length - 1].path : null) : cur
@@ -240,7 +251,7 @@ export function useTabs(
     } catch {
       /* best-effort */
     }
-  }, [tabs]);
+  }, [opts]);
 
   const updateContent = useCallback((path: string, content: string) => {
     setTabs((ts) =>
@@ -279,6 +290,35 @@ export function useTabs(
   // Read by sealTabs, which runs from a timer: it must see the pane as it is now.
   const rightRef = useRef(rightTab);
   rightRef.current = rightTab;
+
+  /**
+   * Writes every edited tab and the right pane now, before leaving the vault or
+   * quitting. Returns how many notes are still unsaved (failed or recovered).
+   */
+  const saveAll = useCallback(async () => {
+    const root = vaultRef.current ?? "";
+    const r = rightRef.current;
+    const tabs = tabsRef.current;
+    const edited = [...tabs, ...(r ? [r] : [])].filter((t) => t.dirty && !t.recovered);
+    const written: Tab[] = [];
+    // One at a time, left pane first: the right one holds the later typing of a shared note.
+    for (const t of edited) {
+      try {
+        await apiWriteFile(root, t.path, t.content);
+        written.push(t);
+      } catch {
+        /* the draft is still there; quitting must not wait on a failed write */
+      }
+    }
+    // Text typed while a write was in flight is still unsaved.
+    const clean = (t: Tab) =>
+      written.some((w) => w.path === t.path && w.content === t.content)
+        ? { ...t, saved: t.content, dirty: false }
+        : t;
+    setTabs((ts) => ts.map(clean));
+    setRightTab((p) => p && clean(p));
+    return tabs.filter((t) => t.dirty && !written.includes(t)).length;
+  }, []);
 
   /**
    * Before the vault locks: save the open notes among `encrypted` (the key is
@@ -327,14 +367,17 @@ export function useTabs(
   // a ref, or any re-render restarts the wait and the note is not saved.
   const saveTabRef = useRef(saveTab);
   saveTabRef.current = saveTab;
+  // Every edited tab, not only the active one: switching tabs within the wait
+  // used to cancel the save of the one just left.
+  const unsaved = tabs.filter((t) => t.dirty && !t.recovered).map((t) => t.path).join("\n");
   useEffect(() => {
-    if (!activeTab?.dirty || activeTab.recovered) return;
+    if (!unsaved) return;
     clearTimeout(autosaveTimer.current);
     autosaveTimer.current = window.setTimeout(() => {
-      void saveTabRef.current(activeTab.path);
+      for (const p of unsaved.split("\n")) void saveTabRef.current(p);
     }, 1800);
     return () => clearTimeout(autosaveTimer.current);
-  }, [activeTab?.content, activeTab?.dirty, activeTab?.recovered, activeTab?.path]);
+  }, [unsaved, activeTab?.content]);
 
   // Right pane (split view) — independent autosave.
   const rightAutosaveTimer = useRef<number | undefined>(undefined);
@@ -348,13 +391,9 @@ export function useTabs(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rightTab?.content, rightTab?.dirty, rightTab?.path]);
 
-  const openInRightPane = useCallback(
-    (source: Tab) => setRightTab({ ...source }),
-    []
-  );
-
-  const saveRight = useCallback(async () => {
-    if (!rightTab) return;
+  /** True when the pane's text is on disk (or there is no pane). */
+  const writeRight = useCallback(async () => {
+    if (!rightTab) return true;
     try {
       await writeFile(rightTab.path, rightTab.content);
       setRightTab((r) =>
@@ -376,10 +415,34 @@ export function useTabs(
               : { ...t, content: rightTab.content, saved: rightTab.content, dirty: false }
         )
       );
+      return true;
     } catch (e) {
       opts.notify(`Errore nel salvataggio: ${String(e)}`);
+      return false;
     }
   }, [rightTab, opts]);
+
+  const saveRight = useCallback(async () => {
+    await writeRight();
+  }, [writeRight]);
+
+  // Closing or replacing the pane first writes what the autosave has not;
+  // if that fails, the pane stays as it is.
+  const writeRightRef = useRef(writeRight);
+  writeRightRef.current = writeRight;
+  // Synchronous when there is nothing to write.
+  const leaveRight = useCallback((then: () => void) => {
+    const r = rightRef.current;
+    if (!r?.dirty || r.recovered) return then();
+    return writeRightRef.current().then((ok) => {
+      if (ok) then();
+    });
+  }, []);
+  const openInRightPane = useCallback(
+    (source: Tab) => leaveRight(() => setRightTab({ ...source })),
+    [leaveRight]
+  );
+  const closeRight = useCallback(() => leaveRight(() => setRightTab(null)), [leaveRight]);
 
   const updateRight = useCallback((content: string) => {
     setRightTab((r) => (r ? { ...r, content, dirty: true } : r));
@@ -490,10 +553,12 @@ export function useTabs(
     setRightTab,
     openFile,
     closeTab,
+    saveAll,
     followPath,
     updateContent,
     saveTab,
     saveRight,
+    closeRight,
     updateRight,
     openInRightPane,
     canGoBack,

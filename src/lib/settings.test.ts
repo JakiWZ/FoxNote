@@ -32,6 +32,13 @@ describe("loadSettings", () => {
     expect(s.gitAutoCommitMinutes).toBe(DEFAULT_SETTINGS.gitAutoCommitMinutes);
   });
 
+  it("keeps the chosen modules and cleans a hand-edited list", () => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ modules: ["dev", "nope", "dev"] }));
+    expect(loadSettings().modules).toEqual(["dev"]);
+    localStorage.setItem("foxnote.settings", JSON.stringify({ modules: "git" }));
+    expect(loadSettings().modules).toBeNull();
+  });
+
   it("merges hotkeys instead of replacing the whole block", () => {
     localStorage.setItem(
       "foxnote.settings",

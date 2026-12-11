@@ -102,11 +102,17 @@ pub(crate) fn read_note(path: &Path, keys: &KeySet) -> Option<(String, NoteState
     String::from_utf8(bytes).ok().map(|t| (t, NoteState::Plain))
 }
 
-pub(crate) fn note_state(path: &Path) -> NoteState {
+/// Only a missing file is a new, plain note: one that cannot be read may be
+/// encrypted, and guessing "plain" would write it back in clear.
+pub(crate) fn note_state(path: &Path) -> Result<NoteState, String> {
     match fs::read(path) {
-        Ok(b) if crypto::is_supported(&b) => NoteState::Encrypted,
-        Ok(b) if crypto::is_encrypted(&b) => NoteState::UnknownVersion,
-        _ => NoteState::Plain,
+        Ok(b) if crypto::is_supported(&b) => Ok(NoteState::Encrypted),
+        Ok(b) if crypto::is_encrypted(&b) => Ok(NoteState::UnknownVersion),
+        Ok(_) => Ok(NoteState::Plain),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(NoteState::Plain),
+        Err(e) => Err(format!(
+            "Impossibile leggere la nota prima di salvarla: {e}"
+        )),
     }
 }
 

@@ -120,3 +120,14 @@ export function composeVaultPath(parent: string, name: string): string {
   }
   return `${parent}/${trimmed}`;
 }
+
+/** Whether `path` lies in `vault`: "/a/Work Old/x.md" is not in "/a/Work". */
+export function insideVault(vault: string, path: string): boolean {
+  return path.startsWith(vault) && "/\\".includes(path[vault.length] ?? "-");
+}
+
+/** Where `path` is after `from` became `to` (a rename or move), or null if `from` was deleted. */
+export function followedPath(path: string, from: string, to: string | null): string | null {
+  if (path !== from && !path.startsWith(`${from}/`)) return path;
+  return to === null ? null : to + path.slice(from.length);
+}

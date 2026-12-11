@@ -15,17 +15,21 @@ export function useSearch(
   useEffect(() => {
     if (!open || !vault) return;
     const q = search.trim();
+    let stale = false; // a newer query owns the hits: drop this one's late answer
+    const show = (h: SearchHit[]) => {
+      if (!stale) setHits(h);
+    };
     const h = setTimeout(async () => {
-      if (!q) return setHits([]);
+      if (!q) return show([]);
       // Operators: file:name, path:frag, tag:foo — otherwise full-text.
       const op = q.match(/^(file|path|tag):(.*)$/i);
       if (op) {
         const kind = op[1].toLowerCase();
         const term = op[2].trim().toLowerCase();
         if (kind === "tag") {
-          setHits(await searchVault(vault, "#" + term));
+          show(await searchVault(vault, "#" + term));
         } else {
-          setHits(
+          show(
             mdFiles
               .filter(([name, path]) =>
                 (kind === "file" ? name : path).toLowerCase().includes(term)
@@ -34,10 +38,13 @@ export function useSearch(
           );
         }
       } else {
-        setHits(await searchVault(vault, q));
+        show(await searchVault(vault, q));
       }
     }, 220);
-    return () => clearTimeout(h);
+    return () => {
+      stale = true;
+      clearTimeout(h);
+    };
   }, [search, open, vault, mdFiles, refreshKey]);
 
   return { search, setSearch, hits };

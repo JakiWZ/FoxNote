@@ -25,6 +25,14 @@ describe("Editor — testo esterno e digitazione", () => {
     expect(viewOf(container).state.doc.toString()).toBe("dal disco");
   });
 
+  // Reported as typing, a reload marked the note edited and wrote it again.
+  it("text replaced from outside is not reported back as typing", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<Editor {...base} content="uno" onChange={onChange} />);
+    rerender(<Editor {...base} content="dal disco" onChange={onChange} />);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("typed text reaches the app and stays in the editor", () => {
     const seen: string[] = [];
     function Host() {

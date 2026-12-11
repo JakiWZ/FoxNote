@@ -6,6 +6,7 @@ import {
 } from "../../lib/api";
 import { describeGit, summarizeRepos } from "../../lib/repos";
 import LifeTile from "./LifeTile";
+import { isOn, type ModuleId } from "../../lib/modules";
 
 /** Vault git state: null while loading, "none" when the vault is not a repository. */
 type VaultGit = { branch: GitBranch; changed: number } | "none" | null;
@@ -32,25 +33,30 @@ interface Props {
   openRepos: () => void;
   lifeProps: string[];
   lifeDays: number;
+  /** Tiles of switched-off modules are left out, and so is their loading. */
+  modules?: ModuleId[] | null;
 }
 
-export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyNote, openTerminal, repoFolders, openRepos, lifeProps, lifeDays }: Props) {
+export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyNote, openTerminal, repoFolders, openRepos, lifeProps, lifeDays, modules = null }: Props) {
+  const dev = isOn(modules, "dev");
+  const git = dev && isOn(modules, "git");
   // Recent paths can point to deleted notes or another vault: keep only notes of this vault.
   const names = new Map(mdFiles.map(([name, path]) => [path, name]));
   const [tasks, setTasks] = useState<SearchHit[] | null>(null);
   const [projects, setProjects] = useState<Project[] | null>(null);
-  const [git, setGit] = useState<VaultGit>(null);
+  const [vaultGit, setGit] = useState<VaultGit>(null);
   const [code, setCode] = useState<CodeNote[] | null>(null);
   const [repos, setRepos] = useState<string | null>(null);
   const folders = repoFolders.join("\n");
   useEffect(() => {
+    if (!dev) return;
     let cancelled = false;
     localRepos(folders ? folders.split("\n") : [])
       .then((l) => repoStates(l.map((r) => r.path)))
       .then((s) => { if (!cancelled) setRepos(summarizeRepos(s)); })
       .catch(() => { if (!cancelled) setRepos("Stato dei repo non disponibile"); });
     return () => { cancelled = true; };
-  }, [folders]);
+  }, [folders, dev]);
   useEffect(() => {
     let cancelled = false;
     openTasks(vault)
@@ -59,19 +65,23 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
     loadProjects(vault)
       .then((p) => { if (!cancelled) setProjects(p); })
       .catch(() => { if (!cancelled) setProjects([]); });
-    loadGit(vault)
-      .then((g) => { if (!cancelled) setGit(g); })
-      .catch(() => { if (!cancelled) setGit("none"); });
-    codeNotes(vault)
-      .then((c) => { if (!cancelled) setCode(c); })
-      .catch(() => { if (!cancelled) setCode([]); });
+    if (git) {
+      loadGit(vault)
+        .then((g) => { if (!cancelled) setGit(g); })
+        .catch(() => { if (!cancelled) setGit("none"); });
+    }
+    if (dev) {
+      codeNotes(vault)
+        .then((c) => { if (!cancelled) setCode(c); })
+        .catch(() => { if (!cancelled) setCode([]); });
+    }
     return () => { cancelled = true; };
-  }, [vault]);
+  }, [vault, dev, git]);
   const shown = recent.filter((p) => names.has(p)).slice(0, RECENT_SHOWN);
   return (
     <div className="dashboard">
       {/* Instant data first: lists that load later only push down what is below them. */}
-      <section className="dashboard-tile" aria-label="Developer">
+      {dev && <section className="dashboard-tile" aria-label="Developer">
         <h2 className="dashboard-title">Developer</h2>
         <button className="dashboard-link" onClick={openTerminal}>Apri terminale</button>
         <div>
@@ -79,13 +89,17 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
             Repository<span className="dashboard-muted"> — {repos ?? "Caricamento…"}</span>
           </button>
         </div>
-        <h3 className="dashboard-subtitle">Git del vault</h3>
-        {git === null ? (
-          <p className="dashboard-empty">Caricamento…</p>
-        ) : git === "none" ? (
-          <p className="dashboard-empty">Il vault non è un repository git</p>
-        ) : (
-          <p className="dashboard-git">{describeGit(git.branch, git.changed)}</p>
+        {git && (
+          <>
+            <h3 className="dashboard-subtitle">Git del vault</h3>
+            {vaultGit === null ? (
+              <p className="dashboard-empty">Caricamento…</p>
+            ) : vaultGit === "none" ? (
+              <p className="dashboard-empty">Il vault non è un repository git</p>
+            ) : (
+              <p className="dashboard-git">{describeGit(vaultGit.branch, vaultGit.changed)}</p>
+            )}
+          </>
         )}
         <h3 className="dashboard-subtitle">Note con codice{code && code.length > TASKS_SHOWN ? ` (${code.length})` : ""}</h3>
         {code === null ? (
@@ -104,7 +118,7 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
             ))}
           </ul>
         )}
-      </section>
+      </section>}
       <section className="dashboard-tile" aria-label="Oggi e progetti">
         <h2 className="dashboard-title">Oggi e progetti</h2>
         <button className="dashboard-link" onClick={openDailyNote}>Nota di oggi</button>
@@ -153,7 +167,7 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
           </ul>
         )}
       </section>
-      <LifeTile vault={vault} props={lifeProps} days={lifeDays} openFile={openFile} />
+      {isOn(modules, "vita") && <LifeTile vault={vault} props={lifeProps} days={lifeDays} openFile={openFile} />}
     </div>
   );
 }

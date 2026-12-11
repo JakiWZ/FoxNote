@@ -306,6 +306,15 @@ pub fn collect_tags_keyed(root: &str, keys: &KeySet) -> Result<Vec<(String, usiz
     Ok(tags)
 }
 
+/// The note a `[[link]]` names, lowercase: `[[Fox.md]]` names Fox, as the editor opens it.
+fn link_target(raw: &str) -> String {
+    let name = raw.trim().to_lowercase();
+    match name.strip_suffix(".md") {
+        Some(stem) => stem.to_string(),
+        None => name,
+    }
+}
+
 /// Every `[[link]]` between notes of the vault as (from, to) lowercase note
 /// names: links to missing notes and to the note itself are left out, and
 /// each pair appears once. One call instead of the frontend reading every note.
@@ -330,7 +339,7 @@ pub(crate) fn graph_links_keyed(root: &str, keys: &KeySet) -> Vec<(String, Strin
         let from = stem(path);
         if let Some((content, _)) = read_note(path, keys) {
             for c in link_re.captures_iter(&content) {
-                let to = c[1].trim().to_lowercase();
+                let to = link_target(&c[1]);
                 if to != from && names.contains(&to) {
                     links.insert((from.clone(), to));
                 }
@@ -371,7 +380,7 @@ pub(crate) fn backlinks_keyed(
         if let Some((content, _)) = read_note(Path::new(&path), keys) {
             if link_re
                 .captures_iter(&content)
-                .any(|c| c[1].trim().to_lowercase() == target)
+                .any(|c| link_target(&c[1]) == target)
             {
                 found.push(path);
             }
@@ -622,13 +631,15 @@ pub fn unlinked_mentions(
     unlinked_mentions_keyed(&root, &name, &exclude, &state.keys())
 }
 
-fn unlinked_mentions_keyed(
+pub(crate) fn unlinked_mentions_keyed(
     root: &str,
     name: &str,
     exclude: &str,
     keys: &KeySet,
 ) -> Result<Vec<SearchHit>, String> {
-    let word_re = regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(name)))
+    // Not glued to a letter or digit on either side. `\b` would need the name
+    // itself to start and end with one, and "C++" would never match.
+    let word_re = regex::Regex::new(&format!(r"(?i)(?:^|\W){}(?:\W|$)", regex::escape(name)))
         .map_err(|e| e.to_string())?;
     let link_re = regex::Regex::new(&format!(r"(?i)\[\[[^\]]*{}[^\]]*\]\]", regex::escape(name)))
         .map_err(|e| e.to_string())?;

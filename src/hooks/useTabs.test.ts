@@ -381,3 +381,151 @@ describe("note cifrate quando il vault si blocca", () => {
     expect(hook.result.current.tabs).toHaveLength(2);
   });
 });
+
+describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
+  const OTHER = "/v/Altra.md";
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+  });
+
+  async function twoNotes() {
+    const hook = renderHook(() => useTabs("/v", opts));
+    await act(async () => {
+      await hook.result.current.openFile(NOTE);
+      await hook.result.current.openFile(OTHER);
+      hook.result.current.setActivePath(NOTE);
+    });
+    return hook;
+  }
+
+  it("saves a note edited just before switching to another tab", async () => {
+    const { result } = await twoNotes();
+    vi.useFakeTimers();
+    try {
+      act(() => result.current.updateContent(NOTE, "uno due"));
+      act(() => result.current.setActivePath(OTHER));
+      act(() => vi.advanceTimersByTime(2000));
+      await act(async () => {});
+      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("saves a note edited just before its tab is closed", async () => {
+    const { result } = await twoNotes();
+    act(() => result.current.updateContent(NOTE, "uno due"));
+    await act(async () => result.current.closeTab(NOTE));
+    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due");
+  });
+
+  it("keeps the tab open when that save fails", async () => {
+    const { result } = await twoNotes();
+    act(() => result.current.updateContent(NOTE, "uno due"));
+    vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
+    await act(async () => result.current.closeTab(NOTE));
+    expect(result.current.tabs.map((t) => t.path)).toContain(NOTE);
+    expect(localStorage.getItem(draftKey(NOTE))).toBe("uno due");
+  });
+
+  it("closes a saved tab without writing", async () => {
+    const { result } = await twoNotes();
+    await act(async () => result.current.closeTab(NOTE));
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(result.current.tabs.map((t) => t.path)).toEqual([OTHER]);
+  });
+});
+
+describe("saveAll, prima di uscire dall'app", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+  });
+
+  it("writes every edited tab and the right pane, even if one write fails", async () => {
+    const { result } = renderHook(() => useTabs("/v", opts));
+    await act(async () => {
+      await result.current.openFile(NOTE);
+      await result.current.openFile("/v/Altra.md");
+      await result.current.openFile("/v/Pulita.md");
+    });
+    act(() => result.current.updateContent(NOTE, "uno A"));
+    act(() => result.current.updateContent("/v/Altra.md", "uno B"));
+    act(() => result.current.openInRightPane(result.current.tabs[2]));
+    act(() => result.current.updateRight("uno C"));
+    vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
+    await act(async () => result.current.saveAll());
+    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno A");
+    expect(writeFile).toHaveBeenCalledWith("/v", "/v/Altra.md", "uno B");
+    expect(writeFile).toHaveBeenCalledWith("/v", "/v/Pulita.md", "uno C");
+    expect(writeFile).toHaveBeenCalledTimes(3);
+  });
+
+  // Leaving a vault counts what is still unsaved after this: a written tab must
+  // not be counted, the one whose write failed must.
+  it("marks the written tabs saved and returns how many are still unsaved", async () => {
+    const { result } = renderHook(() => useTabs("/v", opts));
+    await act(async () => {
+      await result.current.openFile(NOTE);
+      await result.current.openFile("/v/Altra.md");
+    });
+    act(() => result.current.updateContent(NOTE, "uno A"));
+    act(() => result.current.updateContent("/v/Altra.md", "uno B"));
+    vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
+    let left: unknown;
+    await act(async () => {
+      left = await result.current.saveAll();
+    });
+    expect(left).toBe(1);
+    expect(result.current.tabs.map((t) => [t.path, t.dirty])).toEqual([
+      [NOTE, true],
+      ["/v/Altra.md", false],
+    ]);
+  });
+});
+
+describe("riquadro destro chiuso o sostituito prima dell'autosalvataggio", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+  });
+
+  async function split() {
+    const hook = renderHook(() => useTabs("/v", opts));
+    await act(async () => {
+      await hook.result.current.openFile(NOTE);
+      await hook.result.current.openFile("/v/Altra.md");
+    });
+    act(() => hook.result.current.openInRightPane(hook.result.current.tabs[0]));
+    act(() => hook.result.current.updateRight("uno destra"));
+    return hook;
+  }
+
+  it("writes the edit when the pane is closed", async () => {
+    const { result } = await split();
+    await act(async () => result.current.closeRight());
+    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno destra");
+    expect(result.current.rightTab).toBeNull();
+  });
+
+  it("writes the edit when another note replaces it", async () => {
+    const { result } = await split();
+    await act(async () => result.current.openInRightPane(result.current.tabs[1]));
+    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno destra");
+    expect(result.current.rightTab?.path).toBe("/v/Altra.md");
+  });
+
+  it("keeps the pane open when that write fails", async () => {
+    const { result } = await split();
+    vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
+    await act(async () => result.current.closeRight());
+    expect(result.current.rightTab?.content).toBe("uno destra");
+  });
+});

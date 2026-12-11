@@ -325,6 +325,33 @@ fn renaming_a_note_preserves_its_content() {
 }
 
 #[test]
+fn renaming_a_note_rewrites_links_written_with_md() {
+    let dir = tempdir("rename_md_links");
+    let file = dir.join("Idea.md");
+    fs::write(&file, "x").unwrap();
+    let other = dir.join("Altra.md");
+    fs::write(
+        &other,
+        "[[Idea.md]] e ![[idea.MD|foto]] e [[Idea.md#Titolo]]",
+    )
+    .unwrap();
+
+    rename_note_keyed(
+        &dir.to_string_lossy(),
+        &file.to_string_lossy(),
+        "Progetto",
+        &no_keys(),
+    )
+    .unwrap();
+
+    assert_eq!(
+        fs::read_to_string(&other).unwrap(),
+        "[[Progetto.md]] e ![[Progetto.MD|foto]] e [[Progetto.md#Titolo]]",
+        "link with .md not rewritten"
+    );
+}
+
+#[test]
 fn moving_a_note_preserves_its_content() {
     let dir = tempdir("move_keeps");
     let sub = dir.join("sotto cartella");
@@ -648,6 +675,70 @@ fn renaming_a_folder_rewrites_relative_markdown_links_into_it() {
         "il link relativo non è stato aggiornato dopo la rename della cartella"
     );
     assert!(result.unresolved_links.is_empty());
+}
+
+// A `$` in the new name is plain text, not a regex group reference.
+#[test]
+fn a_dollar_in_a_renamed_note_reaches_the_links() {
+    let dir = tempdir("rename_dollar_note");
+    let file = dir.join("Budget.md");
+    fs::write(&file, "x").unwrap();
+    let other = dir.join("Altra.md");
+    fs::write(&other, "[[Budget]]").unwrap();
+    rename_note_keyed(
+        &dir.to_string_lossy(),
+        &file.to_string_lossy(),
+        "Budget $2025",
+        &no_keys(),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(&other).unwrap(),
+        "[[Budget $2025]]",
+        "dollar"
+    );
+}
+
+#[test]
+fn a_dollar_in_a_renamed_file_reaches_the_links() {
+    let dir = tempdir("rename_dollar_file");
+    let file = dir.join("foto.png");
+    fs::write(&file, "png").unwrap();
+    let note = dir.join("n.md");
+    fs::write(&note, "![[foto.png]] ![a](foto.png)").unwrap();
+    rename_file_keyed(
+        &dir.to_string_lossy(),
+        &file.to_string_lossy(),
+        "foto $1.png",
+        &no_keys(),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(&note).unwrap(),
+        "![[foto $1.png]] ![a](foto $1.png)",
+        "dollar"
+    );
+}
+
+#[test]
+fn a_dollar_in_a_renamed_folder_reaches_the_links() {
+    let dir = tempdir("rename_dollar_dir");
+    fs::create_dir_all(dir.join("assets")).unwrap();
+    fs::write(dir.join("assets/img.png"), "png").unwrap();
+    let note = dir.join("n.md");
+    fs::write(&note, "![a](assets/img.png)").unwrap();
+    rename_path_keyed(
+        &dir.to_string_lossy(),
+        &dir.join("assets").to_string_lossy(),
+        &dir.join("cose $1").to_string_lossy(),
+        &no_keys(),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(&note).unwrap(),
+        "![a](cose $1/img.png)",
+        "dollar"
+    );
 }
 
 #[test]
@@ -2304,6 +2395,53 @@ fn backlinks_count_links_to_a_heading() {
     assert_eq!(found, expected, "heading links are links to the note");
 }
 
+// The editor opens [[Fox.md]] as a link to Fox: backlinks and graph must agree.
+#[test]
+fn backlinks_count_links_written_with_md() {
+    let root = tempdir("backlinks_md");
+    let a = root.join("a.md");
+    fs::write(&a, "see [[Fox.md]]").unwrap();
+    fs::write(root.join("Fox.md"), "x").unwrap();
+    let keys = crate::crypto::KeySet::new();
+    let found = backlinks_keyed(root.to_str().unwrap(), "Fox", "", &keys).unwrap();
+    assert_eq!(found, vec![a.to_string_lossy().to_string()], "md link");
+}
+
+#[test]
+fn graph_links_count_links_written_with_md() {
+    let root = tempdir("graph_md");
+    fs::write(root.join("a.md"), "see [[Fox.MD|volpe]]").unwrap();
+    fs::write(root.join("Fox.md"), "x").unwrap();
+    let keys = crate::crypto::KeySet::new();
+    let links = graph_links_keyed(root.to_str().unwrap(), &keys);
+    assert_eq!(links, vec![("a".to_string(), "fox".to_string())], "md link");
+}
+
+fn mention_lines(root: &Path, name: &str) -> Vec<usize> {
+    let keys = crate::crypto::KeySet::new();
+    let hits = unlinked_mentions_keyed(root.to_str().unwrap(), name, "", &keys).unwrap();
+    hits.into_iter().map(|h| h.line).collect()
+}
+
+#[test]
+fn unlinked_mentions_are_whole_words_not_already_linked() {
+    let root = tempdir("unlinked_words");
+    fs::write(
+        root.join("a.md"),
+        "una fox qui\nFoxes non conta\ngià [[Fox]] collegata\nalias [[fox|la volpe]]",
+    )
+    .unwrap();
+    assert_eq!(mention_lines(&root, "Fox"), vec![1]);
+}
+
+#[test]
+fn unlinked_mentions_find_a_name_that_ends_in_a_symbol() {
+    let root = tempdir("unlinked_symbol");
+    fs::write(root.join("a.md"), "uso C++ ogni giorno\nC++11 no\n(C#) sì").unwrap();
+    assert_eq!(mention_lines(&root, "C++"), vec![1], "symbol name");
+    assert_eq!(mention_lines(&root, "C#"), vec![3], "symbol name");
+}
+
 #[test]
 fn graph_links_lists_each_link_between_existing_notes_once() {
     let root = tempdir("graph_links");
@@ -2877,4 +3015,165 @@ fn renaming_onto_another_note_is_still_refused() {
     .unwrap_err();
     assert!(err.contains("Esiste già"), "{err}");
     assert_eq!(fs::read_to_string(dir.join("b.md")).unwrap(), "B");
+}
+
+#[test]
+fn export_html_writes_outside_any_vault() {
+    let dir = tempdir("export_html");
+    let dest = dir.join("Nota.HTML");
+    export_html(dest.to_string_lossy().into(), "<p>ciao</p>".into()).unwrap();
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "<p>ciao</p>");
+    // Exporting again replaces the old export.
+    export_html(dest.to_string_lossy().into(), "<p>due</p>".into()).unwrap();
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "<p>due</p>");
+}
+
+#[test]
+fn export_html_refuses_other_files() {
+    let dir = tempdir("export_html_refuse");
+    let rc = dir.join(".zshrc");
+    fs::write(&rc, "originale").unwrap();
+    for dest in [
+        rc.clone(),
+        dir.join("nota.md"),
+        dir.join("senza_estensione"),
+    ] {
+        assert!(export_html(dest.to_string_lossy().into(), "x".into()).is_err());
+    }
+    assert!(export_html("relativo.html".into(), "x".into()).is_err());
+    assert_eq!(fs::read_to_string(&rc).unwrap(), "originale");
+    assert!(!dir.join("nota.md").exists());
+}
+
+#[test]
+fn export_inlines_vault_images_only() {
+    let root = tempdir("export_inline");
+    fs::write(root.join("volpe.png"), b"png").unwrap();
+    fs::write(root.join("nota.md"), b"# segreta").unwrap();
+    let src = |p: &Path| {
+        percent_encoding::utf8_percent_encode(
+            &p.to_string_lossy(),
+            percent_encoding::NON_ALPHANUMERIC,
+        )
+        .to_string()
+    };
+    let html = format!(
+        r#"<img src="vault://localhost/{}"><img src="http://vault.localhost/{}"><img src="vault://localhost/{}"><img src="vault://localhost/{}"><img src="https://x.org/a.png">"#,
+        src(&root.join("volpe.png")),
+        src(&root.join("volpe.png")),
+        src(&root.join("nota.md")),
+        src(&root.join("manca.png")),
+    );
+    let out = inline_vault_images(&html, &root);
+    // "png" in base64.
+    assert_eq!(
+        out.matches(r#"src="data:image/png;base64,cG5n""#).count(),
+        2
+    );
+    // A note is not an image and a missing file has nothing to inline: both stay.
+    assert!(out.contains(&src(&root.join("nota.md"))));
+    assert!(out.contains(&src(&root.join("manca.png"))));
+    assert!(!out.contains("c2VncmV0YQ"));
+    assert!(out.contains(r#"src="https://x.org/a.png""#));
+    assert_eq!(inline_vault_images("", &root), "");
+}
+
+// An encrypted note that cannot be read for a moment (an iCloud file not yet
+// downloaded, a permission change) must not be saved back as plain text.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_encrypted_note_is_not_saved_in_clear() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir("unreadable_enc");
+    let file = dir.join("segreta.md");
+    write_encrypted(&file, "prima versione");
+    let before = fs::read(&file).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let res = write_file_keyed(&file.to_string_lossy(), "testo in chiaro", &test_keys());
+
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(res.is_err(), "saved while unreadable");
+    assert_eq!(fs::read(&file).unwrap(), before);
+}
+
+/// A broken symlink in the vault is still an entry: restoring over it would
+/// silently replace it, because `exists()` follows the link and says "no".
+#[cfg(unix)]
+#[test]
+fn restoring_onto_a_broken_symlink_refuses_instead_of_replacing_it() {
+    let root = tempdir("trash_onto_broken_link");
+    let trash = root.join(".trash");
+    fs::create_dir_all(&trash).unwrap();
+    fs::write(trash.join("note.md"), "trashed").unwrap();
+    let link = root.join("note.md");
+    std::os::unix::fs::symlink(root.join("missing.md"), &link).unwrap();
+
+    let res = restore_trash(root.to_string_lossy().to_string(), "note.md".into());
+
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the link was replaced"
+    );
+    assert!(res.is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn moving_or_creating_onto_a_broken_symlink_refuses_instead_of_replacing_it() {
+    let root = tempdir("move_onto_broken_link");
+    let sub = root.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    let file = root.join("note.md");
+    fs::write(&file, "hi").unwrap();
+    let moved_link = sub.join("note.md");
+    std::os::unix::fs::symlink(root.join("missing.md"), &moved_link).unwrap();
+    let created_link = root.join("new.md");
+    std::os::unix::fs::symlink(root.join("missing2.md"), &created_link).unwrap();
+    let r = root.to_string_lossy().to_string();
+
+    let moved = move_path(
+        r.clone(),
+        file.to_string_lossy().to_string(),
+        sub.to_string_lossy().to_string(),
+    );
+    let created = create_file(r, created_link.to_string_lossy().to_string());
+
+    for link in [&moved_link, &created_link] {
+        assert!(
+            fs::symlink_metadata(link).unwrap().file_type().is_symlink(),
+            "{} was replaced",
+            link.display()
+        );
+    }
+    assert!(moved.is_err() && created.is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn trashing_next_to_a_trashed_broken_symlink_keeps_both() {
+    let root = tempdir("trash_next_to_broken_link");
+    let trash = root.join(".trash");
+    fs::create_dir_all(&trash).unwrap();
+    let link = trash.join("note.md");
+    std::os::unix::fs::symlink(root.join("missing.md"), &link).unwrap();
+    let file = root.join("note.md");
+    fs::write(&file, "hi").unwrap();
+
+    delete_path(
+        root.to_string_lossy().to_string(),
+        file.to_string_lossy().to_string(),
+    )
+    .unwrap();
+
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the trashed link was replaced"
+    );
 }

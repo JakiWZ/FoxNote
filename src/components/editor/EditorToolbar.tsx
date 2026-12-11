@@ -19,6 +19,8 @@ interface Props {
   openInRightPane: (tab: Tab) => void;
   exportNote: (fmt: "html" | "pdf", activeTab: Tab) => Promise<void>;
   saveTab: () => void;
+  /** Off when the Lavoro module is switched off. */
+  kanban?: boolean;
 }
 
 const MODES: ReadonlyArray<[EditorMode, string]> = [
@@ -30,7 +32,7 @@ const MODES: ReadonlyArray<[EditorMode, string]> = [
 
 export default function EditorToolbar({
   mode, setMode, editorRef, activeTab, toolbarMenu, setToolbarMenu,
-  setCenter, openInRightPane, exportNote, saveTab,
+  setCenter, openInRightPane, exportNote, saveTab, kanban = true,
 }: Props) {
   return (
     <div className="editor-toolbar">
@@ -98,14 +100,16 @@ export default function EditorToolbar({
         </button>
         {toolbarMenu && (
           <div className="toolbar-menu">
-            <button
-              onClick={() => {
-                setToolbarMenu(() => false);
-                setCenter("kanban");
-              }}
-            >
-              <Icon name="list" size={14} /> Vista Kanban
-            </button>
+            {kanban && (
+              <button
+                onClick={() => {
+                  setToolbarMenu(() => false);
+                  setCenter("kanban");
+                }}
+              >
+                <Icon name="list" size={14} /> Vista Kanban
+              </button>
+            )}
             <button
               onClick={() => {
                 setToolbarMenu(() => false);

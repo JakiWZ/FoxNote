@@ -5,6 +5,7 @@
 // vede testo vecchio.
 import { useCallback, useEffect, useRef } from "react";
 import type { Tab } from "./useTabs";
+import { insideVault } from "../lib/vaults";
 
 const PREFIX = "foxnote.tabs.";
 
@@ -131,7 +132,7 @@ export function useVaultTabs(
   // never goes through saveBeforeLeave. Keyed on paths, not on tabs, so
   // typing in a note does not write to localStorage on every key.
   const inVault = vault
-    ? tabs.filter((t) => t.path.startsWith(vault) && "/\\".includes(t.path[vault.length] ?? "-"))
+    ? tabs.filter((t) => insideVault(vault, t.path))
     : [];
   const pathsKey = inVault.map((t) => t.path).join("\n");
   useEffect(() => {

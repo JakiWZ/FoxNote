@@ -5,6 +5,7 @@ import { useCallback, useRef } from "react";
 import { flushSync } from "react-dom";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
+  exportHtml,
   movePath,
 } from "../lib/api";
 import type { CanvasData } from "../components/views/Canvas";
@@ -94,13 +95,14 @@ export function useFileOps(deps: FileOpsDeps) {
     if (!name) return;
     const path = `${vault}/${name.trim().replace(/\.canvas$/, "")}.canvas`;
     try {
+      await createFile(path); // refuses a taken name: a plain write would empty that board
       await writeFile(path, JSON.stringify({ nodes: [], edges: [] }, null, 2));
       await refreshTree(vault);
       openFile(path);
     } catch (e) {
       notify(`Errore nella creazione della lavagna: ${String(e)}`);
     }
-  }, [vault, askInput, writeFile, refreshTree, notify, openFile]);
+  }, [vault, askInput, createFile, writeFile, refreshTree, notify, openFile]);
 
   // Create a new note in the vault root (used by the command palette).
   const createNoteRoot = useCallback(async () => {
@@ -127,7 +129,7 @@ export function useFileOps(deps: FileOpsDeps) {
     const file = ensureExt(name);
     const content = tpl
       .replace(/\{\{date\}\}/g, today)
-      .replace(/\{\{title\}\}/g, file.slice(0, -".md".length));
+      .replace(/\{\{title\}\}/g, () => file.slice(0, -".md".length)); // a function: `$&` in a name is text
     const path = `${vault}/${file}`;
     try {
       await createFile(path);
@@ -165,19 +167,21 @@ export function useFileOps(deps: FileOpsDeps) {
       return;
     }
     const inner = document.querySelector(".preview")?.innerHTML ?? "";
-    const doc = `<!doctype html><html><head><meta charset="utf-8"><title>${activeTab.name}</title><style>body{font-family:-apple-system,sans-serif;max-width:820px;margin:40px auto;padding:0 24px;line-height:1.7;color:#222}pre{background:#f4f4f4;padding:14px;border-radius:8px;overflow-x:auto}code{font-family:monospace}blockquote{border-left:3px solid #e07b39;padding-left:14px;color:#666}img{max-width:100%}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px 10px}</style></head><body>${inner}</body></html>`;
+    const title = document.createElement("title");
+    title.textContent = activeTab.name; // escapes `&` and `<` in the note name
+    const doc = `<!doctype html><html><head><meta charset="utf-8">${title.outerHTML}<style>body{font-family:-apple-system,sans-serif;max-width:820px;margin:40px auto;padding:0 24px;line-height:1.7;color:#222}pre{background:#f4f4f4;padding:14px;border-radius:8px;overflow-x:auto}code{font-family:monospace}blockquote{border-left:3px solid #e07b39;padding-left:14px;color:#666}img{max-width:100%}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:6px 10px}</style></head><body>${inner}</body></html>`;
     const path = await save({
       defaultPath: `${activeTab.name}.html`,
       filters: [{ name: "HTML", extensions: ["html"] }],
     });
     if (path) {
       try {
-        await writeFile(path as string, doc);
+        await exportHtml(path, doc);
       } catch (e) {
         notify(`Errore nell'esportazione: ${String(e)}`);
       }
     }
-  }, [setMode, writeFile, notify]);
+  }, [setMode, notify]);
 
   // Resolve a [[wikilink]]: open existing note or create it in the vault root.
   const openWiki = useCallback(async (name: string) => {

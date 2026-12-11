@@ -1,0 +1,37 @@
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import EditorToolbar from "./EditorToolbar";
+
+const menu = (kanban?: boolean) => {
+  const setCenter = vi.fn();
+  render(
+    <EditorToolbar
+      mode="live"
+      setMode={vi.fn()}
+      editorRef={{ current: null }}
+      activeTab={{ path: "/v/a.md", name: "a", content: "", dirty: false }}
+      toolbarMenu
+      setToolbarMenu={vi.fn()}
+      setCenter={setCenter}
+      openInRightPane={vi.fn()}
+      exportNote={async () => {}}
+      saveTab={vi.fn()}
+      kanban={kanban}
+    />
+  );
+  return setCenter;
+};
+
+describe("EditorToolbar — Kanban", () => {
+  it("offers the Kanban view by default", () => {
+    const setCenter = menu();
+    fireEvent.click(screen.getByText("Vista Kanban"));
+    expect(setCenter).toHaveBeenCalledWith("kanban");
+  });
+
+  it("hides it when the Lavoro module is off", () => {
+    menu(false);
+    expect(screen.queryByText("Vista Kanban")).toBeNull();
+    expect(screen.getByText("Apri a lato")).toBeTruthy();
+  });
+});

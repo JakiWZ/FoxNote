@@ -15,3 +15,33 @@ describe("SettingsModal — Crittografia", () => {
     expect(await screen.findAllByText("Blocco automatico")).toHaveLength(1);
   });
 });
+
+describe("SettingsModal — Moduli", () => {
+  it("switches a module off and saves the choice", () => {
+    const onSave = vi.fn();
+    render(<SettingsModal settings={DEFAULT_SETTINGS} onSave={onSave} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /Moduli/ }));
+    const git = screen.getByRole("checkbox", { name: "Git" }) as HTMLInputElement;
+    expect(git.checked).toBe(true); // not chosen yet = all on
+    fireEvent.click(git);
+    fireEvent.click(screen.getByRole("button", { name: "Salva" }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ modules: ["dev", "lavoro", "vita"] })
+    );
+  });
+
+  it("hides the settings of a module as soon as it is switched off", () => {
+    render(<SettingsModal settings={DEFAULT_SETTINGS} onSave={() => {}} onClose={() => {}} />);
+    expect(screen.getByRole("button", { name: /^Git$/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Moduli/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Git" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Diario e abitudini" }));
+    expect(screen.queryByRole("button", { name: /^Git$/ })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText("Cerca impostazione…"), { target: { value: "push" } });
+    expect(screen.getByText(/Nessuna corrispondenza/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("Cerca impostazione…"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /Generale/ }));
+    expect(screen.queryByText("Grafici del riquadro Vita")).toBeNull();
+    expect(screen.getByText("Cartelle dei repository")).toBeTruthy();
+  });
+});

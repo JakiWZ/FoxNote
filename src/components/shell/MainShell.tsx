@@ -3,7 +3,7 @@
 // area centrale (CenterView o editor + tabbar), terminale opzionale,
 // sidepanel destro, ActivityBar di deistra. App.tsx passa le props già
 // preparate; MainShell non possiede stato.
-import { Suspense, lazy, useDeferredValue, useMemo, useState } from "react";
+import { Suspense, lazy, useDeferredValue, useMemo, useState, type MutableRefObject } from "react";
 import type { TerminalRequest } from "../terminal/TerminalPanel";
 import ActivityBar from "../panels/ActivityBar";
 import PanelHost, { type PanelHostProps } from "../panels/PanelHost";
@@ -14,7 +14,8 @@ import EditorArea from "../editor/EditorArea";
 import Icon from "./Icon";
 import { countWords } from "../../lib/noteStats";
 import type { PanelLayout } from "../../lib/panels";
-import { movePanel, togglePanel } from "../../lib/panels";
+import { movePanel, togglePanel, visibleLayout } from "../../lib/panels";
+import { featureOn } from "../../lib/modules";
 import type { Tab } from "../../hooks/useTabs";
 import type { EditorHandle } from "../editor/Editor";
 import type { GraphNode, GraphLink } from "../views/GraphView";
@@ -75,6 +76,7 @@ export interface MainShellProps {
   canvasKey: number;
   canvasData: CanvasData;
   saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<void>;
+  canvasFlush: MutableRefObject<(() => void | Promise<void>) | null>;
   mdFiles: [string, string][];
   vault: string;
   // Tabs / editor
@@ -113,7 +115,7 @@ export interface MainShellProps {
   backlinks: Backlink[];
   unlinked: SearchHit[];
   rightTab: Tab | null;
-  setRightTab: (t: Tab | null) => void;
+  closeRight: () => void | Promise<void>;
   saveRight: () => Promise<void>;
   updateRight: (content: string) => void;
   // Terminal
@@ -160,7 +162,7 @@ export default function MainShell(props: MainShellProps) {
     dark, toggleTheme, setShowTerminal, setShowTrash, setShowSettings, setShowHelp,
     onHome, vaults, onSwitchVault, onOpenPalette,
     center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
-    onFitReady, onFit, canvasPath, canvasKey, canvasData, saveCanvas,
+    onFitReady, onFit, canvasPath, canvasKey, canvasData, saveCanvas, canvasFlush,
     mdFiles, vault,
     tabs, activePath, activeTab, pinned, canGoBack, canGoForward,
     setActivePath, setPinned, closeTab, onNavBack, onNavForward, openFile,
@@ -168,9 +170,13 @@ export default function MainShell(props: MainShellProps) {
     mode, setMode, editorRef, toolbarMenu, setToolbarMenu, setCenter,
     openInRightPane, exportNote, saveTab, settings, updateContent, notify,
     knownNotes, resolveNote, openWiki, openPanel, setSearch, toggleTask,
-    backlinks, unlinked, rightTab, setRightTab, saveRight, updateRight,
-    showTerminal, termH, setTermH,
+    backlinks, unlinked, rightTab, closeRight, saveRight, updateRight,
+    showTerminal: terminalOpen, termH, setTermH,
   } = props;
+  const on = (key: string) => featureOn(settings.modules, key);
+  const shown = visibleLayout(layout, on);
+  const terminalOn = on("terminal");
+  const showTerminal = terminalOpen && terminalOn;
   const [terminalAt, setTerminalAt] = useState<TerminalRequest | null>(null);
   const openTerminalAt = (dir: string) => {
     setTerminalAt((prev) => ({ dir, seq: (prev?.seq ?? 0) + 1 }));
@@ -182,7 +188,7 @@ export default function MainShell(props: MainShellProps) {
       <div className="ribbon-row">
         <ActivityBar
           side="left"
-          layout={layout}
+          layout={shown}
           onToggle={(id) => applyLayout(togglePanel(layout, id))}
           onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
           extras={
@@ -191,9 +197,11 @@ export default function MainShell(props: MainShellProps) {
               <button title="Cambia tema" onClick={toggleTheme}>
                 <Icon name={dark ? "sun" : "moon"} />
               </button>
-              <button onClick={() => setShowTerminal((v) => !v)} title="Terminale">
-                <Icon name="terminal" />
-              </button>
+              {terminalOn && (
+                <button onClick={() => setShowTerminal((v) => !v)} title="Terminale">
+                  <Icon name="terminal" />
+                </button>
+              )}
               <button onClick={() => setShowTrash(true)} title="Cestino">
                 <Icon name="trash" />
               </button>
@@ -215,10 +223,10 @@ export default function MainShell(props: MainShellProps) {
             </>
           }
         />
-        {layout.activeLeft && (
+        {shown.activeLeft && (
           <>
             <div className="sidepanel" style={{ width: sidebarW }}>
-              <PanelHost id={layout.activeLeft} {...panelHostProps} />
+              <PanelHost id={shown.activeLeft} {...panelHostProps} />
             </div>
             <div
               className="resizer-v"
@@ -246,6 +254,7 @@ export default function MainShell(props: MainShellProps) {
               canvasKey={canvasKey}
               canvasData={canvasData}
               saveCanvas={saveCanvas}
+              canvasFlush={canvasFlush}
               mdFiles={mdFiles}
               vault={vault}
               activeTab={activeTab}
@@ -256,6 +265,7 @@ export default function MainShell(props: MainShellProps) {
               repoFolders={settings.repoFolders}
               lifeProps={settings.lifeProps}
               lifeDays={settings.lifeDays}
+              modules={settings.modules}
               openTerminalAt={openTerminalAt}
               setCenter={setCenter}
               updateContent={updateContent}
@@ -309,7 +319,7 @@ export default function MainShell(props: MainShellProps) {
                     unlinked={unlinked}
                     openFile={openFile}
                     rightTab={rightTab}
-                    setRightTab={setRightTab}
+                    closeRight={closeRight}
                     saveRight={saveRight}
                     updateRight={updateRight}
                   />
@@ -342,7 +352,7 @@ export default function MainShell(props: MainShellProps) {
             </Lazy>
           )}
         </div>
-        {layout.activeRight && (
+        {shown.activeRight && (
           <>
             <div
               className="resizer-v"
@@ -355,14 +365,14 @@ export default function MainShell(props: MainShellProps) {
               }
             />
             <div className="sidepanel sidepanel-right" style={{ width: rightSidebarW }}>
-              <PanelHost id={layout.activeRight} {...panelHostProps} />
+              <PanelHost id={shown.activeRight} {...panelHostProps} />
             </div>
           </>
         )}
 
         <ActivityBar
           side="right"
-          layout={layout}
+          layout={shown}
           onToggle={(id) => applyLayout(togglePanel(layout, id))}
           onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
         />
@@ -375,12 +385,14 @@ export default function MainShell(props: MainShellProps) {
         <span className="clickable statusitem" onClick={onOpenPalette}>
           <Icon name="command" size={12} /> Apri nota
         </span>
-        <span
-          className="clickable statusitem"
-          onClick={() => setShowTerminal((v) => !v)}
-        >
-          <Icon name="terminal" size={12} /> Terminale
-        </span>
+        {terminalOn && (
+          <span
+            className="clickable statusitem"
+            onClick={() => setShowTerminal((v) => !v)}
+          >
+            <Icon name="terminal" size={12} /> Terminale
+          </span>
+        )}
       </div>
     </div>
   );

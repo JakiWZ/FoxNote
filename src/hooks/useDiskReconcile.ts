@@ -6,6 +6,8 @@ export interface DiskReconcileDeps {
   vault: string | null;
   activePath: string | null;
   refreshKey: number;
+  /** The center view: a Base or Kanban writes notes the watcher does not report. */
+  view: string;
   reloadFromDisk: (path: string) => Promise<ReloadStatus>;
   forceReload: (path: string) => Promise<void>;
   askConfirm: (message: string) => Promise<boolean>;
@@ -13,13 +15,14 @@ export interface DiskReconcileDeps {
 
 // Reconcile the active note with disk whenever the watcher reports a vault
 // change (external editor, git pull, sync tool, another FoxNote window) and
-// when a tab becomes active, since background tabs miss those events.
+// when a tab becomes active, since background tabs miss those events, and when
+// coming back from another view, which writes notes as the app's own.
 // Without this, the in-memory tab would survive until the next autosave and
 // then silently overwrite the external change — a real data-loss path.
 export function useDiskReconcile(deps: DiskReconcileDeps) {
   const ref = useRef(deps);
   ref.current = deps;
-  const { vault, activePath, refreshKey } = deps;
+  const { vault, activePath, refreshKey, view } = deps;
   useEffect(() => {
     if (!vault || !activePath) return;
     let cancelled = false;
@@ -39,5 +42,5 @@ export function useDiskReconcile(deps: DiskReconcileDeps) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshKey, activePath]);
+  }, [refreshKey, activePath, view]);
 }

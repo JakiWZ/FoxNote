@@ -42,7 +42,8 @@ export default function ContextMenu({
       }}
       onClick={(e) => e.stopPropagation()}
     >
-      {ACTIONS.map(([action, icon, labelKey]) => {
+      {/* The starred panel opens a star as a note: a folder cannot be one. */}
+      {ACTIONS.filter(([action]) => !(action === "star" && node.is_dir)).map(([action, icon, labelKey]) => {
         const label =
           labelKey === "starred-toggle"
             ? starred.includes(node.path)
