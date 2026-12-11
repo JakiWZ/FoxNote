@@ -331,8 +331,18 @@ export const terminalClose = (id: string) => invoke<void>("terminal_close", { id
 
 // ---- Local AI (bundled llama-server on 127.0.0.1, started on demand from Rust) ----
 export interface ChatMessage {
-  role: "system" | "user" | "assistant";
+  role: "system" | "user" | "assistant" | "tool";
   content: string;
+  /** Assistant turn that asked for tools: the calls in OpenAI form. */
+  tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[];
+  /** Tool turn: the call it answers. */
+  tool_call_id?: string;
+}
+/** A tool call the model asked for; `arguments` is unchecked JSON text. */
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: string;
 }
 export interface AiStatus {
   running: boolean;
@@ -348,8 +358,9 @@ export const aiChat = (
   id: string,
   modelId: string,
   messages: ChatMessage[],
-  idleMinutes: number
-) => invoke<void>("ai_chat", { id, modelId, messages, idleMinutes });
+  idleMinutes: number,
+  tools?: unknown[]
+) => invoke<void>("ai_chat", { id, modelId, messages, idleMinutes, tools: tools ?? null });
 export const aiCancel = (id: string) => invoke<void>("ai_cancel", { id });
 export const aiUnload = () => invoke<void>("ai_unload");
 export const aiModels = () => invoke<AiModel[]>("ai_models");

@@ -27,6 +27,20 @@ pub struct AiManager {
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
+    /// On an assistant turn that asked for tools: the calls, as the engine sent them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<serde_json::Value>,
+    /// On a `tool` turn: which call this is the result of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+}
+
+/// A tool call the model asked for; `arguments` is the JSON text, checked by the frontend.
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+pub struct ToolCall {
+    id: String,
+    name: String,
+    arguments: String,
 }
 
 #[derive(Serialize)]
@@ -42,9 +56,11 @@ struct AiChunk {
 }
 
 #[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 struct AiDone {
     id: String,
     error: Option<String>,
+    tool_calls: Vec<ToolCall>,
 }
 
 fn agent() -> ureq::Agent {
@@ -57,6 +73,8 @@ fn agent() -> ureq::Agent {
 #[derive(Debug, PartialEq)]
 enum Line {
     Chunk(String),
+    /// Pieces of tool calls: (index, id, name, arguments fragment).
+    Tools(Vec<(usize, Option<String>, Option<String>, String)>),
     Done,
     Error(String),
 }
@@ -65,8 +83,22 @@ enum Line {
 /// `None` for lines that carry no text: blanks, `: ping` comments, deltas without content.
 fn parse_line(line: &str) -> Result<Option<Line>, String> {
     #[derive(Deserialize)]
+    struct Function {
+        name: Option<String>,
+        arguments: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct ToolDelta {
+        #[serde(default)]
+        index: usize,
+        id: Option<String>,
+        function: Option<Function>,
+    }
+    #[derive(Deserialize)]
     struct Delta {
         content: Option<String>,
+        #[serde(default)]
+        tool_calls: Vec<ToolDelta>,
     }
     #[derive(Deserialize)]
     struct Choice {
@@ -93,27 +125,68 @@ fn parse_line(line: &str) -> Result<Option<Line>, String> {
     if let Some(e) = raw.error {
         return Ok(Some(Line::Error(e.message)));
     }
-    Ok(raw
-        .choices
-        .into_iter()
-        .next()
-        .and_then(|c| c.delta)
-        .and_then(|d| d.content)
-        .filter(|c| !c.is_empty())
-        .map(Line::Chunk))
+    let Some(delta) = raw.choices.into_iter().next().and_then(|c| c.delta) else {
+        return Ok(None);
+    };
+    if !delta.tool_calls.is_empty() {
+        return Ok(Some(Line::Tools(
+            delta
+                .tool_calls
+                .into_iter()
+                .map(|t| {
+                    let f = t.function.unwrap_or(Function {
+                        name: None,
+                        arguments: None,
+                    });
+                    (t.index, t.id, f.name, f.arguments.unwrap_or_default())
+                })
+                .collect(),
+        )));
+    }
+    Ok(delta.content.filter(|c| !c.is_empty()).map(Line::Chunk))
 }
 
-/// Streams a chat reply, calling `on_chunk` per piece, until done or cancelled.
+/// Joins streamed pieces into whole calls, by their index.
+fn add_tool_pieces(
+    calls: &mut Vec<ToolCall>,
+    pieces: Vec<(usize, Option<String>, Option<String>, String)>,
+) {
+    for (index, id, name, args) in pieces {
+        // A broken engine could send a huge index: drop it rather than allocate.
+        if index > 32 {
+            continue;
+        }
+        if calls.len() <= index {
+            calls.resize(index + 1, ToolCall::default());
+        }
+        let call = &mut calls[index];
+        if let Some(id) = id {
+            call.id = id;
+        }
+        if let Some(name) = name {
+            call.name = name;
+        }
+        call.arguments.push_str(&args);
+    }
+}
+
+/// Streams a chat reply, calling `on_chunk` per piece, until done or cancelled;
+/// returns the tool calls the model asked for (none when `tools` is None).
 /// Users only see generic errors; the details go to stderr (never the key or the messages).
 fn stream_chat(
     base: &str,
     key: &str,
     model: &str,
     messages: &[ChatMessage],
+    tools: Option<&serde_json::Value>,
     cancel: &AtomicBool,
     mut on_chunk: impl FnMut(String),
-) -> Result<(), String> {
-    let body = json!({ "model": model, "messages": messages, "stream": true });
+) -> Result<Vec<ToolCall>, String> {
+    let mut body = json!({ "model": model, "messages": messages, "stream": true });
+    if let Some(tools) = tools {
+        body["tools"] = tools.clone();
+    }
+    let mut calls = Vec::new();
     let resp = agent()
         .post(format!("{base}/v1/chat/completions"))
         .header("Authorization", format!("Bearer {key}"))
@@ -134,7 +207,7 @@ fn stream_chat(
     for line in reader.lines() {
         // Dropping the connection is what makes the engine stop generating.
         if cancel.load(Ordering::Relaxed) {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let line = line.map_err(|e| {
             eprintln!("ai_chat: {e}");
@@ -146,7 +219,8 @@ fn stream_chat(
         })?;
         match parsed {
             Some(Line::Chunk(c)) => on_chunk(c),
-            Some(Line::Done) => return Ok(()),
+            Some(Line::Tools(pieces)) => add_tool_pieces(&mut calls, pieces),
+            Some(Line::Done) => return Ok(calls),
             Some(Line::Error(e)) => {
                 eprintln!("ai_chat: engine error: {e}");
                 return Err(CHAT_FAILED.to_string());
@@ -185,6 +259,7 @@ pub fn ai_chat(
     id: String,
     model_id: String,
     messages: Vec<ChatMessage>,
+    tools: Option<serde_json::Value>,
     idle_minutes: u64,
 ) -> Result<(), String> {
     let cancel = Arc::new(AtomicBool::new(false));
@@ -210,13 +285,14 @@ pub fn ai_chat(
             })
             .and_then(|(port, key)| {
                 if cancel.load(Ordering::Relaxed) {
-                    return Ok(());
+                    return Ok(Vec::new());
                 }
                 stream_chat(
                     &format!("http://127.0.0.1:{port}"),
                     &key,
                     &model_id,
                     &messages,
+                    tools.as_ref(),
                     &cancel,
                     |content| {
                         let _ = app.emit(
@@ -229,11 +305,16 @@ pub fn ai_chat(
                     },
                 )
             });
+        let (tool_calls, error) = match result {
+            Ok(calls) => (calls, None),
+            Err(e) => (Vec::new(), Some(e)),
+        };
         let _ = app.emit(
             "ai_done",
             AiDone {
                 id: id.clone(),
-                error: result.err(),
+                error,
+                tool_calls,
             },
         );
         if let Some(m) = app.try_state::<AiManager>() {
@@ -320,6 +401,8 @@ mod tests {
         vec![ChatMessage {
             role: "user".into(),
             content: "ciao".into(),
+            tool_calls: None,
+            tool_call_id: None,
         }]
     }
 
@@ -331,7 +414,118 @@ mod tests {
     }
 
     fn run(base: &str, cancel: &AtomicBool, got: &mut Vec<String>) -> Result<(), String> {
-        stream_chat(base, "k3y", "fast", &msgs(), cancel, |c| got.push(c))
+        stream_chat(base, "k3y", "fast", &msgs(), None, cancel, |c| got.push(c)).map(|_| ())
+    }
+
+    /// One streamed piece of a tool call, as llama-server sends it.
+    fn tool_sse(index: usize, id: Option<&str>, name: Option<&str>, args: &str) -> String {
+        let mut f = json!({ "arguments": args });
+        if let Some(n) = name {
+            f["name"] = json!(n);
+        }
+        let mut t = json!({ "index": index, "function": f });
+        if let Some(i) = id {
+            t["id"] = json!(i);
+        }
+        format!(
+            "data: {}\n\n",
+            json!({ "choices": [{ "delta": { "tool_calls": [t] } }] })
+        )
+    }
+
+    #[test]
+    fn joins_streamed_tool_calls_and_sends_the_tools() {
+        let body = format!(
+            "{}{}{}{}{}data: [DONE]\n\n",
+            sse("Va bene"),
+            tool_sse(0, Some("c1"), Some("set_theme"), "{\"theme"),
+            tool_sse(0, None, None, "\":\"light\"}"),
+            tool_sse(1, Some("c2"), Some("open_view"), "{\"view\":\"graph\"}"),
+            r#"data: {"choices":[{"finish_reason":"tool_calls","delta":{}}]}"#.to_string() + "\n\n",
+        );
+        let (base, server) = fake_engine(vec![http("200 OK", &body)]);
+        let tools = json!([{ "type": "function", "function": { "name": "set_theme" } }]);
+        let mut got = vec![];
+        let calls = stream_chat(
+            &base,
+            "k",
+            "fast",
+            &msgs(),
+            Some(&tools),
+            &AtomicBool::new(false),
+            |c| got.push(c),
+        )
+        .unwrap();
+        assert_eq!(got, vec!["Va bene"]);
+        assert_eq!(
+            calls,
+            vec![
+                ToolCall {
+                    id: "c1".into(),
+                    name: "set_theme".into(),
+                    arguments: r#"{"theme":"light"}"#.into()
+                },
+                ToolCall {
+                    id: "c2".into(),
+                    name: "open_view".into(),
+                    arguments: r#"{"view":"graph"}"#.into()
+                },
+            ]
+        );
+        let req = req_json(&server.join().unwrap()[0]);
+        assert_eq!(req["tools"][0]["function"]["name"], "set_theme");
+    }
+
+    #[test]
+    fn without_tools_the_request_has_no_tools_field() {
+        let (base, server) = fake_engine(vec![http("200 OK", "data: [DONE]\n\n")]);
+        run(&base, &AtomicBool::new(false), &mut vec![]).unwrap();
+        let req = req_json(&server.join().unwrap()[0]);
+        assert!(req.get("tools").is_none(), "{req}");
+    }
+
+    #[test]
+    fn tool_turns_reach_the_engine_with_their_ids() {
+        let (base, server) = fake_engine(vec![http("200 OK", "data: [DONE]\n\n")]);
+        let turns = vec![
+            ChatMessage {
+                role: "assistant".into(),
+                content: String::new(),
+                tool_calls: Some(json!([{ "id": "c1", "type": "function",
+                    "function": { "name": "set_theme", "arguments": "{}" } }])),
+                tool_call_id: None,
+            },
+            ChatMessage {
+                role: "tool".into(),
+                content: "fatto".into(),
+                tool_calls: None,
+                tool_call_id: Some("c1".into()),
+            },
+        ];
+        stream_chat(
+            &base,
+            "k",
+            "fast",
+            &turns,
+            None,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        let req = req_json(&server.join().unwrap()[0]);
+        assert_eq!(req["messages"][0]["tool_calls"][0]["id"], "c1");
+        assert_eq!(req["messages"][1]["tool_call_id"], "c1");
+        assert!(req["messages"][1].get("tool_calls").is_none());
+    }
+
+    #[test]
+    fn an_absurd_tool_index_is_dropped() {
+        let mut calls = vec![];
+        add_tool_pieces(
+            &mut calls,
+            vec![(1_000_000, Some("x".into()), None, "{}".into())],
+        );
+        assert!(calls.is_empty());
     }
 
     #[test]

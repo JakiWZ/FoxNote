@@ -16,7 +16,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 const aiChat = vi.fn();
 vi.mock("./api", () => ({ aiChat: (...a: unknown[]) => aiChat(...a) }));
 
-import { streamChat } from "./ai";
+import { chatTurn, streamChat } from "./ai";
 
 const listeners = () => [...handlers.values()].reduce((n, s) => n + s.size, 0);
 const msgs = [{ role: "user" as const, content: "ciao" }];
@@ -24,6 +24,26 @@ const msgs = [{ role: "user" as const, content: "ciao" }];
 beforeEach(() => {
   handlers.clear();
   aiChat.mockReset();
+});
+
+describe("chatTurn", () => {
+  it("offers the tools and returns the calls the model asked for", async () => {
+    const calls = [{ id: "c1", name: "set_theme", arguments: '{"theme":"light"}' }];
+    aiChat.mockImplementation(async (id: string) => {
+      emit("ai_chunk", { id, content: "Fatto" });
+      emit("ai_done", { id, error: null, toolCalls: calls });
+    });
+    const tools = [{ type: "function", function: { name: "set_theme" } }];
+    const turn = await chatTurn({ modelId: "fast", messages: msgs, idleMinutes: 5, id: "t", tools });
+    expect(turn).toEqual({ text: "Fatto", toolCalls: calls });
+    expect(aiChat).toHaveBeenCalledWith("t", "fast", msgs, 5, tools);
+  });
+
+  it("returns no calls when the engine sends none", async () => {
+    aiChat.mockImplementation(async (id: string) => emit("ai_done", { id, error: null }));
+    const turn = await chatTurn({ modelId: "fast", messages: msgs, idleMinutes: 5, tools: [] });
+    expect(turn.toolCalls).toEqual([]);
+  });
 });
 
 describe("streamChat", () => {
