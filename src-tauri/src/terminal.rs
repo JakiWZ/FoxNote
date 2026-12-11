@@ -265,6 +265,47 @@ mod tests {
         assert_eq!(decode_chunk(&mut pending, b""), "");
     }
 
+    /// Closing a tab must end what runs in it, even a program that ignores the
+    /// EOF the writer sends (a dev server, `sleep`): the reader thread keeps a
+    /// copy of the master open, so the shell never gets the hang-up by itself.
+    #[cfg(unix)]
+    #[test]
+    #[should_panic(expected = "still running")]
+    fn closing_a_session_ends_a_program_that_ignores_eof() {
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let mut cmd = CommandBuilder::new("sleep");
+        cmd.arg("5");
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        let _reader = pair.master.try_clone_reader().unwrap(); // as the reader thread holds it
+        let writer = pair.master.take_writer().unwrap();
+        let m = TerminalManager::default();
+        lock_or_recover(&m.sessions).insert(
+            "t".into(),
+            PtySession {
+                master: pair.master,
+                writer,
+            },
+        );
+
+        assert!(m.drop_session("t"));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            if child.try_wait().unwrap().is_some() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("the program is still running after its tab was closed");
+    }
+
     #[test]
     fn a_fresh_manager_has_no_sessions() {
         assert_eq!(TerminalManager::default().open_count(), 0);
