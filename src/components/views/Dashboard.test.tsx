@@ -203,8 +203,8 @@ describe("Dashboard", () => {
   describe("with modules", () => {
     // Earlier tests leave calls on the shared mocks; keep their implementations.
     beforeEach(() => vi.clearAllMocks());
-    const show = (modules: ("git" | "dev" | "lavoro" | "vita")[]) =>
-      render(<Dashboard vault="/v" mdFiles={files} recent={[]} openFile={vi.fn()} openDailyNote={vi.fn()} openTerminal={vi.fn()} repoFolders={[]} openRepos={vi.fn()} lifeProps={[]} lifeDays={30} modules={modules} />);
+    const show = (modules: ("git" | "dev" | "lavoro" | "vita")[], featuresOff: string[] = []) =>
+      render(<Dashboard vault="/v" mdFiles={files} recent={[]} openFile={vi.fn()} openDailyNote={vi.fn()} openTerminal={vi.fn()} repoFolders={[]} openRepos={vi.fn()} lifeProps={[]} lifeDays={30} modules={modules} featuresOff={featuresOff} />);
 
     it("leaves out the Developer tile and its scans when Sviluppo is off", async () => {
       show(["git", "vita"]);
@@ -221,6 +221,21 @@ describe("Dashboard", () => {
       expect(screen.queryByText("Git del vault")).toBeNull();
       await waitFor(() => expect(localRepos).toHaveBeenCalled());
       expect(gitIsRepo).not.toHaveBeenCalled();
+    });
+
+    it("keeps the Developer tile without the links of parts switched off, and skips the repo scan", async () => {
+      show(["dev"], ["terminal", "repos"]);
+      expect(screen.getByLabelText("Developer")).toBeTruthy();
+      expect(screen.queryByText("Apri terminale")).toBeNull();
+      expect(screen.queryByText(/^Repository/)).toBeNull();
+      await waitFor(() => expect(codeNotes).toHaveBeenCalled());
+      expect(localRepos).not.toHaveBeenCalled();
+    });
+
+    it("keeps the terminal link when only the Repository view is off", () => {
+      show(["dev"], ["repos"]);
+      expect(screen.getByText("Apri terminale")).toBeTruthy();
+      expect(screen.queryByText(/^Repository/)).toBeNull();
     });
 
     it("leaves out the Vita tile when Vita is off", () => {

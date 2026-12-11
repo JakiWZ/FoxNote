@@ -86,6 +86,15 @@ describe("loadSettings", () => {
     expect(loadSettings().modules).toBeNull();
   });
 
+  it("keeps the parts switched off and cleans a hand-edited or old value", () => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ featuresOff: ["repos", "x", "repos"] }));
+    expect(loadSettings().featuresOff).toEqual(["repos"]);
+    localStorage.setItem("foxnote.settings", JSON.stringify({ featuresOff: "terminal" }));
+    expect(loadSettings().featuresOff).toEqual([]);
+    localStorage.setItem("foxnote.settings", JSON.stringify({ theme: "dark" }));
+    expect(loadSettings().featuresOff).toEqual([]);
+  });
+
   it("merges hotkeys instead of replacing the whole block", () => {
     localStorage.setItem(
       "foxnote.settings",

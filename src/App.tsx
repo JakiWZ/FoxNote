@@ -19,7 +19,7 @@ import {
 } from "./lib/panels";
 import { EMBED_EVENT } from "./components/editor/slashComplete";
 import { buildCommands } from "./lib/commands";
-import { featureOn, gateCommands, shownView, toggleModule } from "./lib/modules";
+import { enableFeature, featureOn, gateCommands, shownView } from "./lib/modules";
 import {
   useSettings,
   useToast,
@@ -236,7 +236,7 @@ export default function App() {
   }, [vault]);
 
   // The view actually drawn: the reconcile must see the switch back to the editor.
-  const view = shownView(settings.modules, center);
+  const view = shownView(settings.modules, center, settings.featuresOff);
   useDiskReconcile({ vault, activePath, refreshKey, view, reloadFromDisk, forceReload, askConfirm });
 
   // ---- Git automation (auto-commit, idle commit, pull on startup) ----
@@ -505,7 +505,7 @@ export default function App() {
       setPaletteCmd(false);
       setPalette((p) => !p);
     },
-    terminal: () => featureOn(settings.modules, "terminal") && setShowTerminal((s) => !s),
+    terminal: () => featureOn(settings.modules, "terminal", settings.featuresOff) && setShowTerminal((s) => !s),
     daily: openDailyNote,
     settings: () => setShowSettings(true),
   });
@@ -543,9 +543,9 @@ export default function App() {
         localAi: hasLocalAi(),
         openFox,
         runAiAction,
-      }), settings.modules, (id) =>
-        setSettings({ ...settings, modules: toggleModule(settings.modules, id, true) })
-      ),
+      }), settings.modules, (key) =>
+        setSettings({ ...settings, ...enableFeature(settings.modules, settings.featuresOff, key) }),
+      settings.featuresOff),
     [
       vault, workspaces, activeTab,
       createNoteRoot, createFolder, createCanvas, openDailyNote, openGraph,

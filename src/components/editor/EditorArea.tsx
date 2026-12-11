@@ -31,7 +31,7 @@ interface Props {
   saveTab: (path?: string) => Promise<void>;
   vault: string;
   dark: boolean;
-  settings: Pick<Settings, "wrap" | "lineNumbers" | "memorySaver"> & Partial<Pick<Settings, "modules">>;
+  settings: Pick<Settings, "wrap" | "lineNumbers" | "memorySaver"> & Partial<Pick<Settings, "modules" | "featuresOff">>;
   mdFiles: [string, string][];
   updateContent: (path: string, content: string) => void;
   notify: (msg: string) => void;
@@ -81,7 +81,7 @@ export default function EditorArea(props: Props) {
         openInRightPane={openInRightPane}
         exportNote={exportNote}
         saveTab={() => void saveTab()}
-        kanban={featureOn(settings.modules ?? null, "kanban")}
+        kanban={featureOn(settings.modules ?? null, "kanban", settings.featuresOff)}
       />
       <div className="editor-host">
         {mode !== "preview" && (

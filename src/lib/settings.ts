@@ -1,5 +1,5 @@
 // User settings, persisted to localStorage.
-import { parseModules, type ModuleId } from "./modules";
+import { parseFeaturesOff, parseModules, type ModuleId } from "./modules";
 
 export interface Hotkeys {
   palette: string;
@@ -82,6 +82,8 @@ export interface Settings {
   lifeDays: number;
   /** Optional modules switched on; null until the user picks them on first launch. */
   modules: ModuleId[] | null;
+  /** Parts of switched-on modules turned off on their own (keys of FEATURES). */
+  featuresOff: string[];
   // --- Local AI through the bundled engine. Off by default: it needs a model download.
   aiEnabled: boolean;
   /** Show the floating fox that opens the AI chat. */
@@ -123,6 +125,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lifeProps: ["umore", "abitudini"],
   lifeDays: 30,
   modules: null,
+  featuresOff: [],
   aiEnabled: false,
   aiShowFox: true,
   aiChatModel: "fast",
@@ -167,6 +170,7 @@ export function loadSettings(): Settings {
     if (merged.aiChatModel !== "light") merged.aiChatModel = "fast";
     merged.lifeDays = parseDays(String(merged.lifeDays));
     merged.modules = parseModules(merged.modules);
+    merged.featuresOff = parseFeaturesOff(merged.featuresOff);
     // Replaced by aiChatModel: do not carry it along or save it back.
     delete (merged as { aiModel?: unknown }).aiModel;
     return merged;

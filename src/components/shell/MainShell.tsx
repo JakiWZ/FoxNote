@@ -180,7 +180,7 @@ export default function MainShell(props: MainShellProps) {
     backlinks, unlinked, rightTab, closeRight, saveRight, updateRight,
     showTerminal: terminalOpen, termH, setTermH,
   } = props;
-  const on = (key: string) => featureOn(settings.modules, key);
+  const on = (key: string) => featureOn(settings.modules, key, settings.featuresOff);
   const shown = visibleLayout(layout, on);
   const terminalOn = on("terminal");
   const showTerminal = terminalOpen && terminalOn;
@@ -271,6 +271,7 @@ export default function MainShell(props: MainShellProps) {
               lifeProps={settings.lifeProps}
               lifeDays={settings.lifeDays}
               modules={settings.modules}
+              featuresOff={settings.featuresOff}
               openTerminalAt={openTerminalAt}
               setCenter={setCenter}
               updateContent={updateContent}

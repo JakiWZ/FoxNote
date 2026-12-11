@@ -44,4 +44,26 @@ describe("SettingsModal — Moduli", () => {
     expect(screen.queryByText("Grafici del riquadro Vita")).toBeNull();
     expect(screen.getByText("Cartelle dei repository")).toBeTruthy();
   });
+
+  it("switches off one part of a module and keeps the rest", () => {
+    const onSave = vi.fn();
+    render(<SettingsModal settings={DEFAULT_SETTINGS} onSave={onSave} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /Moduli/ }));
+    const terminal = screen.getByRole("checkbox", { name: "Terminale" }) as HTMLInputElement;
+    expect(terminal.checked).toBe(true);
+    fireEvent.click(terminal);
+    fireEvent.click(screen.getByRole("button", { name: "Salva" }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ modules: null, featuresOff: ["terminal"] })
+    );
+  });
+
+  it("shows the parts of a module only while the module is on", () => {
+    render(<SettingsModal settings={DEFAULT_SETTINGS} onSave={() => {}} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /Moduli/ }));
+    expect(screen.getByRole("checkbox", { name: "Kanban" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Database e bacheche" }));
+    expect(screen.queryByRole("checkbox", { name: "Kanban" })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Terminale" })).toBeTruthy();
+  });
 });

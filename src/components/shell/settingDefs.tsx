@@ -9,7 +9,7 @@ import {
 } from "../../lib/settings";
 import { type IconName } from "./Icon";
 import AiModelPicker from "./AiModelPicker";
-import { MODULES, isOn, toggleModule, type ModuleId } from "../../lib/modules";
+import { FEATURES, MODULES, isOn, toggleFeature, toggleModule, type ModuleId } from "../../lib/modules";
 
 export type Category =
   | "generale"
@@ -76,19 +76,35 @@ export interface SettingDef {
 /** Every setting but the shortcuts, whose rows need the panel's capture state. */
 export const SETTING_DEFS: SettingDef[] = [
   // ---- moduli ----
-  ...MODULES.map<SettingDef>((m) => ({
-    cat: "moduli",
-    title: m.title,
-    hint: m.hint,
-    render: (d, set) => (
-      <input
-        type="checkbox"
-        aria-label={m.title}
-        checked={isOn(d.modules, m.id)}
-        onChange={(e) => set("modules", toggleModule(d.modules, m.id, e.target.checked))}
-      />
-    ),
-  })),
+  // Each module, then its own parts: those rows show only while the module is on.
+  ...MODULES.flatMap<SettingDef>((m) => [
+    {
+      cat: "moduli",
+      title: m.title,
+      hint: m.hint,
+      render: (d, set) => (
+        <input
+          type="checkbox"
+          aria-label={m.title}
+          checked={isOn(d.modules, m.id)}
+          onChange={(e) => set("modules", toggleModule(d.modules, m.id, e.target.checked))}
+        />
+      ),
+    },
+    ...FEATURES.filter((f) => f.module === m.id).map<SettingDef>((f) => ({
+      cat: "moduli",
+      module: m.id,
+      title: `${m.title} › ${f.title}`,
+      render: (d, set) => (
+        <input
+          type="checkbox"
+          aria-label={f.title}
+          checked={!d.featuresOff.includes(f.key)}
+          onChange={(e) => set("featuresOff", toggleFeature(d.featuresOff, f.key, e.target.checked))}
+        />
+      ),
+    })),
+  ]),
   // ---- generale ----
   {
     cat: "generale",
