@@ -106,7 +106,8 @@ pub fn restore_trash(root: String, name: String) -> Result<(), String> {
     let restored_name = name.rsplit('/').next().unwrap_or(&name);
     safe_name(restored_name)?;
     let dest = Path::new(&root).join(restored_name);
-    if dest.exists() {
+    // symlink_metadata, not exists(): a broken link is still an entry to keep.
+    if fs::symlink_metadata(&dest).is_ok() {
         return Err("Esiste già un elemento con questo nome nel vault".into());
     }
     fs::rename(&src, &dest).map_err(|e| e.to_string())?;

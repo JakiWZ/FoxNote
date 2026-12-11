@@ -3101,7 +3101,6 @@ fn an_unreadable_encrypted_note_is_not_saved_in_clear() {
 /// silently replace it, because `exists()` follows the link and says "no".
 #[cfg(unix)]
 #[test]
-#[should_panic(expected = "replaced")]
 fn restoring_onto_a_broken_symlink_refuses_instead_of_replacing_it() {
     let root = tempdir("trash_onto_broken_link");
     let trash = root.join(".trash");
