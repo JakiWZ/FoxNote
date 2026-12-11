@@ -192,7 +192,7 @@ describe("prepareCall", () => {
     for (const word of ["Git", "Sviluppo", "Terminale", "Kanban"]) expect(schema).toContain(word);
   });
 
-  it.fails("applies a module change to the settings as they are when «Esegui» is pressed", async () => {
+  it("applies a module change to the settings as they are when «Esegui» is pressed", async () => {
     const p = call("set_module", { target: "git", on: false });
     if (!p.ok) throw new Error(p.error);
     // While the card waits, the user turns Vita off by hand.
@@ -201,7 +201,7 @@ describe("prepareCall", () => {
     expect(deps.settings.modules).toEqual(["dev", "lavoro"]);
   });
 
-  it.fails("undo of a module change puts back only what the fox changed", async () => {
+  it("undo of a module change puts back only what the fox changed", async () => {
     const p = call("set_module", { target: "terminal", on: false });
     if (!p.ok) throw new Error(p.error);
     const out = await p.run();

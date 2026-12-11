@@ -12,7 +12,7 @@ import {
   type ToolCall,
 } from "./api";
 import type { EditorMode, Settings, ThemeMode } from "./settings";
-import { FEATURES, MODULES, enableFeature, toggleFeature, toggleModule, type ModuleId } from "./modules";
+import { FEATURES, MODULES, enableFeature, isOn, toggleFeature, toggleModule, type ModuleId } from "./modules";
 
 export interface ToolDeps {
   vault: string;
@@ -175,22 +175,40 @@ export const TOOLS: Tool[] = [
       const mod = MODULES.find((m) => m.id === target);
       const part = FEATURES.find((f) => f.key === target);
       if (!mod && !part) throw new BadArgs(`Modulo sconosciuto: «${target}».`);
-      const { modules, featuresOff } = deps.settings;
       const verb = on ? "Accendi" : "Spegni";
       return {
         risk: "confirm",
         summary: mod ? `${verb} il modulo ${mod.title}` : `${verb} ${part!.title}`,
         run: async () => {
-          deps.setSettings(
-            mod
-              ? { modules: toggleModule(modules, mod.id as ModuleId, on) }
-              : on
-                ? enableFeature(modules, featuresOff, part!.key)
-                : { featuresOff: toggleFeature(featuresOff, part!.key, false) },
-          );
+          // Read at run time: the user may change modules while the card waits.
+          const owner = mod ? (mod.id as ModuleId) : part!.module;
+          const { modules, featuresOff } = deps.settings;
+          const ownerWasOn = isOn(modules, owner);
+          const partWasOn = part ? !featuresOff.includes(part.key) : true;
+          const patch = mod
+            ? { modules: toggleModule(modules, owner, on) }
+            : on
+              ? enableFeature(modules, featuresOff, part!.key)
+              : { featuresOff: toggleFeature(featuresOff, part!.key, false) };
+          deps.setSettings(patch);
           return {
             result: `${mod ? `Modulo ${mod.title}` : part!.title} ${on ? "acceso" : "spento"}.`,
-            undo: async () => deps.setSettings({ modules, featuresOff }),
+            // Untouched since: put the old value back exactly (null means "never
+            // chosen"). Changed since: flip back only what this call changed.
+            undo: async () => {
+              const now = deps.settings;
+              const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+              deps.setSettings({
+                modules: same(now.modules, patch.modules ?? modules)
+                  ? modules
+                  : toggleModule(now.modules, owner, ownerWasOn),
+                featuresOff: same(now.featuresOff, patch.featuresOff ?? featuresOff)
+                  ? featuresOff
+                  : part
+                    ? toggleFeature(now.featuresOff, part.key, partWasOn)
+                    : now.featuresOff,
+              });
+            },
           };
         },
       };
