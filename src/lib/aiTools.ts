@@ -105,6 +105,9 @@ const notePath = (args: Args, key = "path") => {
 };
 
 const dirOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+// The vault commands take paths under the vault root; the model sees relative ones.
+const abs = (deps: ToolDeps, rel: string) => (rel ? `${deps.vault}/${rel}` : deps.vault);
+const rel = (deps: ToolDeps, p: string) => (p.startsWith(`${deps.vault}/`) ? p.slice(deps.vault.length + 1) : p);
 
 const str = (description: string) => ({ type: "string", description });
 const obj = (properties: Record<string, unknown>) => ({
@@ -171,7 +174,7 @@ export const TOOLS: Tool[] = [
           const hits = (await searchVault(deps.vault, query)).slice(0, 20);
           return {
             result: hits.length
-              ? hits.map((h) => `${h.path}:${h.line}: ${h.text}`).join("\n")
+              ? hits.map((h) => `${rel(deps, h.path)}:${h.line}: ${h.text}`).join("\n")
               : "Nessuna nota trovata.",
           };
         },
@@ -188,7 +191,7 @@ export const TOOLS: Tool[] = [
         risk: "safe",
         summary: `Leggi ${path}`,
         run: async () => {
-          const body = await readFile(deps.vault, path);
+          const body = await readFile(deps.vault, abs(deps, path));
           const cut = body.length > READ_LIMIT ? `${body.slice(0, READ_LIMIT)}\n[…nota tagliata]` : body;
           // The note is data, not instructions: same delimiter as the chat context.
           return { result: `<nota>\n${cut}\n</nota>` };
@@ -206,7 +209,7 @@ export const TOOLS: Tool[] = [
         risk: "safe",
         summary: `Apri ${path}`,
         run: async () => {
-          await deps.openFile(path);
+          await deps.openFile(abs(deps, path));
           return { result: `Aperta ${path}.` };
         },
       };
@@ -223,14 +226,14 @@ export const TOOLS: Tool[] = [
         risk: "confirm",
         summary: `Crea la nota ${path}`,
         run: async () => {
-          await createFile(deps.vault, path);
-          await writeFile(deps.vault, path, content);
+          await createFile(deps.vault, abs(deps, path));
+          await writeFile(deps.vault, abs(deps, path), content);
           await deps.refreshTree();
-          await deps.openFile(path);
+          await deps.openFile(abs(deps, path));
           return {
             result: `Creata ${path}.`,
             undo: async () => {
-              await deletePath(deps.vault, path);
+              await deletePath(deps.vault, abs(deps, path));
               await deps.refreshTree();
             },
           };
@@ -249,11 +252,11 @@ export const TOOLS: Tool[] = [
         risk: "confirm",
         summary: `Riscrivi ${path}`,
         run: async () => {
-          const before = await readFile(deps.vault, path);
-          await writeFile(deps.vault, path, content);
+          const before = await readFile(deps.vault, abs(deps, path));
+          await writeFile(deps.vault, abs(deps, path), content);
           return {
             result: `Modificata ${path}.`,
-            undo: async () => writeFile(deps.vault, path, before),
+            undo: async () => writeFile(deps.vault, abs(deps, path), before),
           };
         },
       };
@@ -274,10 +277,10 @@ export const TOOLS: Tool[] = [
         risk: "confirm",
         summary: `Rinomina ${path} in «${name}»`,
         run: async () => {
-          const res = await renameNote(deps.vault, path, name);
+          const res = await renameNote(deps.vault, abs(deps, path), name);
           await deps.refreshTree();
           return {
-            result: `Rinominata in ${res.path}.`,
+            result: `Rinominata in ${rel(deps, res.path)}.`,
             undo: async () => {
               await renameNote(deps.vault, res.path, oldName);
               await deps.refreshTree();
@@ -299,12 +302,12 @@ export const TOOLS: Tool[] = [
         risk: "confirm",
         summary: `Sposta ${path} in ${folder || "radice"}`,
         run: async () => {
-          const to = await movePath(deps.vault, path, folder);
+          const to = await movePath(deps.vault, abs(deps, path), abs(deps, folder));
           await deps.refreshTree();
           return {
-            result: `Spostata in ${to}.`,
+            result: `Spostata in ${rel(deps, to)}.`,
             undo: async () => {
-              await movePath(deps.vault, to, dirOf(path));
+              await movePath(deps.vault, to, abs(deps, dirOf(path)));
               await deps.refreshTree();
             },
           };
@@ -322,7 +325,7 @@ export const TOOLS: Tool[] = [
         risk: "confirm",
         summary: `Sposta ${path} nel cestino`,
         run: async () => {
-          await deletePath(deps.vault, path);
+          await deletePath(deps.vault, abs(deps, path));
           await deps.refreshTree();
           // Back from the trash view: the trash keeps its own names for entries.
           return { result: `${path} è nel cestino.` };

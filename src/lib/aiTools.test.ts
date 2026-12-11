@@ -80,11 +80,11 @@ describe("prepareCall", () => {
     expect(p.risk).toBe("confirm");
     expect(p.summary).toContain("Idee/Prova 🦊.md");
     const out = await p.run();
-    expect(api.createFile).toHaveBeenCalledWith("/v", "Idee/Prova 🦊.md");
-    expect(api.writeFile).toHaveBeenCalledWith("/v", "Idee/Prova 🦊.md", "ciao");
-    expect(deps.openFile).toHaveBeenCalledWith("Idee/Prova 🦊.md");
+    expect(api.createFile).toHaveBeenCalledWith("/v", "/v/Idee/Prova 🦊.md");
+    expect(api.writeFile).toHaveBeenCalledWith("/v", "/v/Idee/Prova 🦊.md", "ciao");
+    expect(deps.openFile).toHaveBeenCalledWith("/v/Idee/Prova 🦊.md");
     await out.undo!();
-    expect(api.deletePath).toHaveBeenCalledWith("/v", "Idee/Prova 🦊.md");
+    expect(api.deletePath).toHaveBeenCalledWith("/v", "/v/Idee/Prova 🦊.md");
   });
 
   it("edits a note and undo writes back the old text", async () => {
@@ -92,23 +92,23 @@ describe("prepareCall", () => {
     const p = call("edit_note", { path: "a.md", content: "nuovo" });
     if (!p.ok) throw new Error(p.error);
     const out = await p.run();
-    expect(api.writeFile).toHaveBeenLastCalledWith("/v", "a.md", "nuovo");
+    expect(api.writeFile).toHaveBeenLastCalledWith("/v", "/v/a.md", "nuovo");
     await out.undo!();
-    expect(api.writeFile).toHaveBeenLastCalledWith("/v", "a.md", "vecchio");
+    expect(api.writeFile).toHaveBeenLastCalledWith("/v", "/v/a.md", "vecchio");
   });
 
   it("renames and moves with an undo that goes back", async () => {
-    api.renameNote.mockResolvedValue({ path: "b.md", unresolved_links: [], skipped_locked_notes: 0 });
+    api.renameNote.mockResolvedValue({ path: "/v/b.md", unresolved_links: [], skipped_locked_notes: 0 });
     const r = call("rename_note", { path: "a.md", new_name: "b" });
     if (!r.ok) throw new Error(r.error);
     await (await r.run()).undo!();
-    expect(api.renameNote).toHaveBeenLastCalledWith("/v", "b.md", "a");
+    expect(api.renameNote).toHaveBeenLastCalledWith("/v", "/v/b.md", "a");
 
-    api.movePath.mockResolvedValue("Archivio/a.md");
+    api.movePath.mockResolvedValue("/v/Archivio/a.md");
     const m = call("move_note", { path: "Note/a.md", folder: "Archivio" });
     if (!m.ok) throw new Error(m.error);
     await (await m.run()).undo!();
-    expect(api.movePath).toHaveBeenLastCalledWith("/v", "Archivio/a.md", "Note");
+    expect(api.movePath).toHaveBeenLastCalledWith("/v", "/v/Archivio/a.md", "/v/Note");
   });
 
   it("deletes to the trash only after confirmation", async () => {
@@ -117,7 +117,7 @@ describe("prepareCall", () => {
     expect(p.risk).toBe("confirm");
     expect(p.summary).toMatch(/[Cc]estino/);
     await p.run();
-    expect(api.deletePath).toHaveBeenCalledWith("/v", "a.md");
+    expect(api.deletePath).toHaveBeenCalledWith("/v", "/v/a.md");
   });
 
   it("changes an allowed setting after confirmation and undo restores it", async () => {
@@ -146,7 +146,7 @@ describe("prepareCall", () => {
   });
 
   it("searches and reads notes", async () => {
-    api.searchVault.mockResolvedValue([{ path: "a.md", name: "a", line: 1, text: "ciao" }]);
+    api.searchVault.mockResolvedValue([{ path: "/v/a.md", name: "a", line: 1, text: "ciao" }]);
     const s = call("search_notes", { query: "ciao" });
     if (!s.ok) throw new Error(s.error);
     expect((await s.run()).result).toContain("a.md");
@@ -177,7 +177,7 @@ describe("prepareCall", () => {
   });
 
   // The Rust vault commands take paths inside the vault root, not relative ones.
-  it.fails("hands the vault commands absolute paths and shows the model relative ones", async () => {
+  it("hands the vault commands absolute paths and shows the model relative ones", async () => {
     const p = call("create_note", { path: "Idee/x", content: "ciao" });
     if (!p.ok) throw new Error(p.error);
     const out = await p.run();
@@ -192,7 +192,7 @@ describe("prepareCall", () => {
     const p = call("read_note", { path: "  a.md \n" });
     if (!p.ok) throw new Error(p.error);
     await p.run();
-    expect(api.readFile).toHaveBeenCalledWith("/v", "a.md");
+    expect(api.readFile).toHaveBeenCalledWith("/v", "/v/a.md");
   });
 
   it("keeps a long note short for the model", async () => {

@@ -100,7 +100,7 @@ describe("fox agent", () => {
     expect(api.createFile).not.toHaveBeenCalled();
     await act(async () => r().decide(answer(r).id, true));
     await waitFor(() => expect(answer(r).status).toBe("done"));
-    expect(api.createFile).toHaveBeenCalledWith("/v", "Prova.md");
+    expect(api.createFile).toHaveBeenCalledWith("/v", "/v/Prova.md");
     expect(answer(r).pending).toBeUndefined();
   });
 
