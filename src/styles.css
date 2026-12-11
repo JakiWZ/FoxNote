@@ -239,7 +239,7 @@ body {
 }
 
 /* ---- Main editor area ---- */
-.main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
 .tabbar {
   display: flex; background: var(--bg-sidebar);
   border-bottom: 1px solid var(--border); overflow-x: auto;
@@ -1797,14 +1797,17 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
 .ai-models { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; width: 100%; }
 .ai-model-row { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
 
-/* ---- Fox AI: circle in the left bar and its floating chat ---- */
+/* ---- Fox AI: circle floating over the note and its floating chat ---- */
+.fox-float { position: absolute; right: 20px; bottom: calc(var(--fox-lift, 0px) + 16px); z-index: 50; }
 .fox-anchor { position: relative; display: flex; justify-content: center; }
-.activitybar .fox-ai {
-  position: relative; width: 30px; height: 30px; border-radius: 50%;
-  background: var(--accent); color: #fff;
+.fox-ai {
+  position: relative; width: 40px; height: 40px; border-radius: 50%; border: none; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--accent); color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,0.35);
 }
-.activitybar .fox-ai:hover { background: var(--accent); color: #fff; filter: brightness(1.1); }
-.activitybar .fox-ai[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--accent-soft); }
+.fox-ai:hover { filter: brightness(1.1); }
+.fox-ai:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.fox-ai[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--accent-soft); }
 /* Spinning ring while the model loads or answers. */
 .fox-ai.busy::before {
   content: ""; position: absolute; inset: -4px; border-radius: 50%;
@@ -1820,24 +1823,25 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
 .fox-chat {
   position: absolute; right: 6px; bottom: calc(100% + 10px); z-index: 2400;
   width: 340px; max-width: calc(100vw - 24px); height: min(480px, 70vh);
-  max-height: calc(100vh - 120px);
+  /* Room above the circle: window minus title/tab bars, status bar and the terminal. */
+  max-height: calc(100vh - 150px - var(--fox-lift, 0px));
   display: flex; flex-direction: column;
   background: var(--bg-alt); border: 1px solid var(--border); border-radius: 10px;
   box-shadow: 0 12px 36px rgba(0,0,0,0.45);
   font-size: 13px; color: var(--text); text-align: left;
 }
-.activitybar .fox-chat button {
+.fox-chat button {
   width: auto; height: auto; padding: 4px 9px; font-size: 12px; font-family: var(--font-ui);
   color: var(--text-muted); background: none; border: 1px solid var(--border); border-radius: 6px;
 }
-.activitybar .fox-chat button:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
-.activitybar .fox-chat button:disabled { opacity: .5; cursor: default; }
+.fox-chat button:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
+.fox-chat button:disabled { opacity: .5; cursor: default; }
 .fox-chat-head {
   display: flex; align-items: center; gap: 6px;
   padding: 8px 10px; border-bottom: 1px solid var(--border);
 }
 .fox-chat-title { flex: 1; font-weight: 600; color: var(--accent); }
-.activitybar .fox-chat-head button[aria-label="Chiudi"] { border: none; padding: 4px; }
+.fox-chat-head button[aria-label="Chiudi"] { border: none; padding: 4px; }
 .fox-chat-blocked {
   display: flex; align-items: center; gap: 8px; padding: 8px 10px;
   background: var(--accent-soft); font-size: 12.5px;
@@ -1852,7 +1856,7 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
 .fox-msg-note { margin-top: 4px; font-size: 11.5px; color: var(--text-muted); }
 .fox-msg-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
 .fox-chat-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 10px 0; }
-.activitybar .fox-chat .fox-chat-stop { margin-left: auto; color: var(--danger); border-color: var(--danger); }
+.fox-chat .fox-chat-stop { margin-left: auto; color: var(--danger); border-color: var(--danger); }
 .fox-chat-input {
   margin: 8px 10px 10px; resize: none; padding: 7px 9px;
   background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px;

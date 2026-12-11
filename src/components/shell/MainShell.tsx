@@ -3,7 +3,7 @@
 // area centrale (CenterView o editor + tabbar), terminale opzionale,
 // sidepanel destro, ActivityBar di deistra. App.tsx passa le props già
 // preparate; MainShell non possiede stato.
-import { Suspense, lazy, useDeferredValue, useMemo, useState, type MutableRefObject } from "react";
+import { Suspense, lazy, useDeferredValue, useMemo, useState, type CSSProperties, type MutableRefObject } from "react";
 import type { TerminalRequest } from "../terminal/TerminalPanel";
 import ActivityBar from "../panels/ActivityBar";
 import PanelHost, { type PanelHostProps } from "../panels/PanelHost";
@@ -357,6 +357,21 @@ export default function MainShell(props: MainShellProps) {
               </div>
             </Lazy>
           )}
+          {/* Floats over the note, above the terminal when it is open. */}
+          <div
+            className="fox-float"
+            style={{ "--fox-lift": `${showTerminal ? termH + 4 : 0}px` } as CSSProperties}
+          >
+            <FoxButton
+              chat={fox}
+              open={foxOpen}
+              setOpen={setFoxOpen}
+              openSettings={() => setShowSettings(true)}
+              showFox={settings.aiShowFox}
+              focusFallback={() => editorRef.current?.focus()}
+              askConfirm={askConfirm}
+            />
+          </div>
         </div>
         {shown.activeRight && (
           <>
@@ -381,20 +396,6 @@ export default function MainShell(props: MainShellProps) {
           layout={shown}
           onToggle={(id) => applyLayout(togglePanel(layout, id))}
           onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
-          extras={
-            <>
-              <div className="spacer" />
-              <FoxButton
-              chat={fox}
-              open={foxOpen}
-              setOpen={setFoxOpen}
-              openSettings={() => setShowSettings(true)}
-              showFox={settings.aiShowFox}
-              focusFallback={() => editorRef.current?.focus()}
-              askConfirm={askConfirm}
-            />
-            </>
-          }
         />
       </div>
       <div className="statusbar">
