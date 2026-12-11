@@ -3123,7 +3123,6 @@ fn restoring_onto_a_broken_symlink_refuses_instead_of_replacing_it() {
 
 #[cfg(unix)]
 #[test]
-#[should_panic(expected = "replaced")]
 fn moving_or_creating_onto_a_broken_symlink_refuses_instead_of_replacing_it() {
     let root = tempdir("move_onto_broken_link");
     let sub = root.join("sub");

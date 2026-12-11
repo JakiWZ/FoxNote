@@ -126,7 +126,8 @@ pub fn create_file(root: String, path: String) -> Result<(), String> {
             .and_then(|s| s.to_str())
             .unwrap_or(""),
     )?;
-    if Path::new(&path).exists() {
+    // symlink_metadata, not exists(): a broken link is still an entry to keep.
+    if fs::symlink_metadata(&path).is_ok() {
         return Err("Esiste già un file con questo nome".into());
     }
     if let Some(parent) = Path::new(&path).parent() {
@@ -534,7 +535,7 @@ pub fn move_path(root: String, from: String, to_dir: String) -> Result<String, S
     if dest == from_path {
         return Ok(from.clone());
     }
-    if dest.exists() {
+    if fs::symlink_metadata(&dest).is_ok() {
         return Err("Nella cartella esiste già un elemento con questo nome".into());
     }
     fs::rename(from_path, &dest).map_err(|e| e.to_string())?;
