@@ -558,7 +558,9 @@ export default function App() {
 
   // Asked once, on top of whatever screen is showing.
   const modulePicker = settings.modules === null && (
-    <ModulePicker onPick={(modules) => setSettings({ ...settings, modules })} />
+    <ModulePicker
+      onPick={(modules, ai) => setSettings({ ...settings, modules, aiEnabled: ai })}
+    />
   );
 
   if (!vault) {
