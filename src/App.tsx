@@ -27,6 +27,7 @@ import {
 } from "./state";
 import { useVaultTree } from "./hooks/useVaultTree";
 import { useCryptoSession } from "./hooks/useCryptoSession";
+import { useAiUnload } from "./hooks/useAiUnload";
 import { useGitAutomation } from "./hooks/useGitAutomation";
 import { useTabs } from "./hooks/useTabs";
 import { useGraph } from "./hooks/useGraph";
@@ -45,6 +46,10 @@ import { useNoteIndex } from "./hooks/useNoteIndex";
 import { useSearch } from "./hooks/useSearch";
 import { useGlobalHotkeys } from "./hooks/useGlobalHotkeys";
 import { useDiskReconcile } from "./hooks/useDiskReconcile";
+import { useFoxChat } from "./hooks/useFoxChat";
+import { useFoxShell } from "./hooks/useFoxShell";
+import { hasLocalAi } from "./lib/platform";
+import type { AiAction } from "./lib/aiPrompts";
 import "./styles.css";
 
 type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
@@ -191,6 +196,38 @@ export default function App() {
         "È stata trovata una bozza non salvata di questa nota (probabile chiusura anomala). Ripristinarla?"
       ),
   });
+
+  // ---- Fox AI chat: one conversation for the whole session ----
+  const [foxOpen, setFoxOpen] = useState(false);
+  const fox = useFoxChat({
+    settings,
+    getNote: useCallback(
+      () => (activeTab ? { path: activeTab.path, name: activeTab.name, text: activeTab.content } : null),
+      [activeTab]
+    ),
+    getTarget: useCallback(() => editorRef.current?.getAiTarget() ?? null, []),
+    applyAi: useCallback((t, result, mode) => editorRef.current?.applyAi(t, result, mode) ?? null, []),
+    notify,
+  });
+  // ---- Local AI: free the model's memory when FoxNote is not in use ----
+  useAiUnload(settings, fox.busy);
+  const closeFox = useCallback(() => setFoxOpen(false), []);
+  const closeSettingsModal = useCallback(() => setShowSettings(false), []);
+  const { closeSettings } = useFoxShell({
+    recheck: fox.recheck,
+    open: foxOpen,
+    onCloseChat: closeFox,
+    onCloseSettings: closeSettingsModal,
+  });
+  const openFox = useCallback(() => setFoxOpen(true), []);
+  const { runAction: foxRunAction } = fox;
+  const runAiAction = useCallback(
+    (action: AiAction) => {
+      setFoxOpen(true);
+      foxRunAction(action);
+    },
+    [foxRunAction]
+  );
 
   // Reset tabs and history when the vault changes.
   useEffect(() => {
@@ -503,6 +540,9 @@ export default function App() {
         refreshTree,
         notify,
         setGitRefresh,
+        localAi: hasLocalAi(),
+        openFox,
+        runAiAction,
       }), settings.modules, (id) =>
         setSettings({ ...settings, modules: toggleModule(settings.modules, id, true) })
       ),
@@ -512,7 +552,7 @@ export default function App() {
       setCenter, openPanel, saveWorkspace, loadWorkspace, setShowTerminal,
       toggleTheme, settings, setSettings, exportNote, saveTab, setShowTrash, setShowSettings,
       openVault, gitAutoCommit, resetTabs, askInput, refreshTree, notify,
-      setGitRefresh,
+      setGitRefresh, openFox, runAiAction,
     ]
   );
 
@@ -569,6 +609,10 @@ export default function App() {
         setShowSettings={setShowSettings}
         setShowHelp={setShowHelp}
         onHome={onHome}
+        fox={fox}
+        foxOpen={foxOpen}
+        setFoxOpen={setFoxOpen}
+        askConfirm={askConfirm}
         vaults={vaults}
         onSwitchVault={onSwitchVault}
         onOpenPalette={() => setPalette(true)}
@@ -649,7 +693,7 @@ export default function App() {
         settings={settings}
         vault={vault}
         onSettingsSave={(s) => setSettings(s)}
-        onSettingsClose={() => setShowSettings(false)}
+        onSettingsClose={closeSettings}
         onCryptoChanged={() => { setNeedsUnlock(false); void refreshTree(vault); }}
         onBeforeLock={() => sealOnLock.current()}
         menu={menu}

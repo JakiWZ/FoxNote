@@ -1,6 +1,10 @@
+mod ai;
 pub(crate) mod crypto;
+mod engine;
 mod fuzz;
 mod git;
+mod models;
+mod nav_guard;
 mod repos;
 mod terminal;
 #[cfg(test)]
@@ -13,9 +17,12 @@ mod watcher;
 // misuriamo prendono un `KeySet` invece dello State di Tauri, così non serve
 // una runtime Tauri per provarle.
 pub use crypto::KeySet;
+pub use engine::engine_guard;
 pub use vault::{collect_tags_keyed, list_markdown_files, search_vault_keyed};
 
+use ai::AiManager;
 use crypto::CryptoState;
+use engine::Engine;
 use tauri::Manager;
 use terminal::TerminalManager;
 use watcher::WatcherState;
@@ -26,6 +33,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(nav_guard::init())
+        .manage(AiManager::default())
+        .manage(Engine::default())
+        .manage(models::Downloads::default())
         .manage(TerminalManager::default())
         .manage(WatcherState::default())
         // La master key del vault vive qui, solo in memoria, per la sessione.
@@ -50,6 +61,10 @@ pub fn run() {
         })
         .setup(|app| {
             unfurl::prune_cache(app.handle());
+            // The engine only ever runs on macOS.
+            if cfg!(target_os = "macos") {
+                engine::clean_leftover();
+            }
             #[cfg(target_os = "macos")]
             app.set_menu(menu_with_quit(app.handle())?)?;
             Ok(())
@@ -144,6 +159,14 @@ pub fn run() {
             unfurl::vault_pdf,
             // watcher
             watcher::watch_vault,
+            // ai
+            ai::ai_status,
+            ai::ai_chat,
+            ai::ai_cancel,
+            ai::ai_unload,
+            models::ai_models,
+            models::ai_download,
+            models::ai_download_cancel,
             // terminal
             terminal::terminal_create,
             terminal::terminal_write,
@@ -160,16 +183,17 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|app, event| {
+        .run(|app, event| match event {
             // `code` is None for Cmd+Q and the like, Some for `quit` below.
-            if let tauri::RunEvent::ExitRequested {
+            tauri::RunEvent::ExitRequested {
                 api, code: None, ..
-            } = event
-            {
+            } => {
                 if start_quit(app) {
                     api.prevent_exit();
                 }
             }
+            tauri::RunEvent::Exit => app.state::<Engine>().stop(),
+            _ => {}
         });
 }
 

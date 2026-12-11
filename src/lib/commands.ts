@@ -6,6 +6,7 @@ import {
   gitPush,
 } from "./api";
 import type { Command } from "../components/panels/CommandPalette";
+import { ACTION_LABELS, type AiAction } from "./aiPrompts";
 
 export interface CommandDeps {
   vault: string | null;
@@ -35,6 +36,9 @@ export interface CommandDeps {
   refreshTree: (root: string) => Promise<void>;
   notify: (msg: string) => void;
   setGitRefresh: (updater: (n: number) => number) => void;
+  localAi: boolean;
+  openFox: () => void;
+  runAiAction: (action: AiAction) => void;
 }
 
 export function buildCommands(deps: CommandDeps): Command[] {
@@ -43,7 +47,7 @@ export function buildCommands(deps: CommandDeps): Command[] {
     openDailyNote, openGraph, setCenter, openPanel, saveWorkspace, loadWorkspace,
     setShowTerminal, toggleTheme, memorySaver, setMemorySaver, exportNote, saveTab, setShowTrash,
     setShowSettings, openVault, gitAutoCommit, resetTabs, askInput,
-    refreshTree, notify, setGitRefresh,
+    refreshTree, notify, setGitRefresh, localAi, openFox, runAiAction,
   } = deps;
 
   return [
@@ -94,6 +98,16 @@ export function buildCommands(deps: CommandDeps): Command[] {
     { id: "trash", label: "Apri il cestino", run: () => setShowTrash(true) },
     { id: "settings", label: "Apri le impostazioni", run: () => setShowSettings(true) },
     { id: "vault", label: "Apri un altro vault", run: openVault },
+    ...(localAi
+      ? [
+          { id: "ai-chat", label: "IA: Apri chat", run: openFox },
+          ...(Object.keys(ACTION_LABELS) as AiAction[]).map((action) => ({
+            id: "ai-" + action,
+            label: `IA: ${ACTION_LABELS[action]}`,
+            run: () => runAiAction(action),
+          })),
+        ]
+      : []),
     { id: "git-panel", label: "Git: apri il pannello", run: () => openPanel("git") },
     {
       id: "git-commit",

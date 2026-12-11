@@ -82,6 +82,16 @@ export interface Settings {
   lifeDays: number;
   /** Optional modules switched on; null until the user picks them on first launch. */
   modules: ModuleId[] | null;
+  // --- Local AI through the bundled engine. Off by default: it needs a model download.
+  aiEnabled: boolean;
+  /** Show the floating fox that opens the AI chat. */
+  aiShowFox: boolean;
+  /** Chat model of the fox (chat, selection commands, «Prova»); actions keep the agent model. */
+  aiChatModel: "fast" | "light";
+  /** The engine frees the model after this many idle minutes. */
+  aiIdleMinutes: number;
+  /** Free the model after the app has been in the background this long. */
+  aiBackgroundSeconds: number;
   hotkeys: Hotkeys;
 }
 
@@ -113,6 +123,11 @@ export const DEFAULT_SETTINGS: Settings = {
   lifeProps: ["umore", "abitudini"],
   lifeDays: 30,
   modules: null,
+  aiEnabled: false,
+  aiShowFox: true,
+  aiChatModel: "fast",
+  aiIdleMinutes: 2,
+  aiBackgroundSeconds: 60,
   hotkeys: {
     palette: "mod+p",
     save: "mod+s",
@@ -147,8 +162,13 @@ export function loadSettings(): Settings {
     }
     if (!Array.isArray(merged.repoFolders)) merged.repoFolders = [];
     if (!Array.isArray(merged.lifeProps)) merged.lifeProps = DEFAULT_SETTINGS.lifeProps;
+    // The first AI branch stored the chat model as `aiModel`.
+    if (parsed.aiChatModel === undefined && parsed.aiModel === "light") merged.aiChatModel = "light";
+    if (merged.aiChatModel !== "light") merged.aiChatModel = "fast";
     merged.lifeDays = parseDays(String(merged.lifeDays));
     merged.modules = parseModules(merged.modules);
+    // Replaced by aiChatModel: do not carry it along or save it back.
+    delete (merged as { aiModel?: unknown }).aiModel;
     return merged;
   } catch {
     return DEFAULT_SETTINGS;

@@ -13,6 +13,8 @@ import CenterView from "../views/CenterView";
 import EditorArea from "../editor/EditorArea";
 import Icon from "./Icon";
 import { countWords } from "../../lib/noteStats";
+import FoxButton from "../ai/FoxButton";
+import type { FoxChatState } from "../ai/FoxChat";
 import type { PanelLayout } from "../../lib/panels";
 import { movePanel, togglePanel, visibleLayout } from "../../lib/panels";
 import { featureOn } from "../../lib/modules";
@@ -58,6 +60,11 @@ export interface MainShellProps {
   setShowHelp: (v: boolean) => void;
   // Home button (ActivityBar left, fondo)
   onHome: () => void;
+  // Fox AI chat (state lives in App so it survives note switches)
+  fox: FoxChatState;
+  foxOpen: boolean;
+  setFoxOpen: (open: boolean) => void;
+  askConfirm: (title: string, message?: string) => Promise<boolean>;
   // Status bar (in fondo alla finestra)
   vaults: RecentVault[];
   onSwitchVault: (path: string) => void;
@@ -160,7 +167,7 @@ export default function MainShell(props: MainShellProps) {
     layout, applyLayout, panelHostProps,
     sidebarW, setSidebarW, rightSidebarW, setRightSidebarW,
     dark, toggleTheme, setShowTerminal, setShowTrash, setShowSettings, setShowHelp,
-    onHome, vaults, onSwitchVault, onOpenPalette,
+    onHome, fox, foxOpen, setFoxOpen, askConfirm, vaults, onSwitchVault, onOpenPalette,
     center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasKey, canvasData, saveCanvas, canvasFlush,
     mdFiles, vault,
@@ -211,8 +218,6 @@ export default function MainShell(props: MainShellProps) {
               <button onClick={() => setShowHelp(true)} title="Aiuto">
                 <Icon name="command" />
               </button>
-              {/* Home in fondo assoluto: secondo spacer + bottone volpe. */}
-              <div className="spacer" />
               <button
                 className="home-btn"
                 onClick={onHome}
@@ -375,6 +380,20 @@ export default function MainShell(props: MainShellProps) {
           layout={shown}
           onToggle={(id) => applyLayout(togglePanel(layout, id))}
           onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
+          extras={
+            <>
+              <div className="spacer" />
+              <FoxButton
+              chat={fox}
+              open={foxOpen}
+              setOpen={setFoxOpen}
+              openSettings={() => setShowSettings(true)}
+              showFox={settings.aiShowFox}
+              focusFallback={() => editorRef.current?.focus()}
+              askConfirm={askConfirm}
+            />
+            </>
+          }
         />
       </div>
       <div className="statusbar">

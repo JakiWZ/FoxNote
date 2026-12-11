@@ -28,3 +28,6 @@ dist-ssr
 src-tauri/fuzz/corpus/
 src-tauri/fuzz/artifacts/
 src-tauri/fuzz/target/
+
+# Sidecar engine built by scripts/build-llama-server.sh
+src-tauri/binaries/

@@ -18,6 +18,7 @@ import {
   type SetFn,
   type SettingDef,
 } from "./settingDefs";
+import { hasLocalAi } from "../../lib/platform";
 
 interface Props {
   settings: Settings;
@@ -49,7 +50,6 @@ export default function SettingsModal({
   const [capturing, setCapturing] = useState<keyof Hotkeys | null>(null);
   const [cat, setCat] = useState<Category>("generale");
   const [query, setQuery] = useState("");
-
   const set: SetFn = (key, value) =>
     setDraft((d) => ({ ...d, [key]: value }));
 
@@ -88,6 +88,7 @@ export default function SettingsModal({
 
   // Categories and settings of switched-off modules leave as soon as the box is unticked.
   const catOn = (id: Category) => {
+    if (id === "ia" && !hasLocalAi()) return false;
     const m = CATEGORIES.find((c) => c.id === id)?.module;
     return !m || isOn(draft.modules, m);
   };
@@ -130,7 +131,7 @@ export default function SettingsModal({
           key={group || "card"}
         >
           {items.map((d) => (
-            <Row title={d.title} hint={d.hint} key={d.title}>
+            <Row title={d.title} hint={d.hint} stacked={d.stacked} key={d.title}>
               {d.render(draft, set)}
             </Row>
           ))}

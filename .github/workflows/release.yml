@@ -53,6 +53,10 @@ jobs:
       - name: Install frontend dependencies
         run: npm install
 
+      - name: Build llama-server sidecar
+        if: contains(matrix.platform, 'macos')
+        run: bash scripts/build-llama-server.sh universal-apple-darwin
+
       - name: Build and release
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:

@@ -85,6 +85,7 @@ function Overlay<P>({
 interface DialogState {
   kind: "input" | "confirm";
   title: string;
+  message?: string;
   initial: string;
 }
 
@@ -141,7 +142,7 @@ interface Props {
   onDialogConfirm: (v: string) => void;
   // Misc
   notify: (msg: string) => void;
-  askConfirm: (title: string) => Promise<boolean>;
+  askConfirm: (title: string, message?: string) => Promise<boolean>;
 }
 
 export default function AppModals(props: Props) {
@@ -273,6 +274,7 @@ export default function AppModals(props: Props) {
           key={dialog.title}
           kind={dialog.kind}
           title={dialog.title}
+          message={dialog.message}
           initial={dialog.initial}
           onCancel={onDialogCancel}
           onConfirm={onDialogConfirm}

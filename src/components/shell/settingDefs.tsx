@@ -8,6 +8,7 @@ import {
   parseFolders,
 } from "../../lib/settings";
 import { type IconName } from "./Icon";
+import AiModelPicker from "./AiModelPicker";
 import { MODULES, isOn, toggleModule, type ModuleId } from "../../lib/modules";
 
 export type Category =
@@ -17,11 +18,13 @@ export type Category =
   | "editor"
   | "git"
   | "crittografia"
+  | "ia"
   | "scorciatoie"
   | "info";
 
 export const CATEGORIES: { id: Category; label: string; icon: IconName; module?: ModuleId }[] = [
   { id: "generale", label: "Generale", icon: "folder" },
+  { id: "ia", label: "IA locale", icon: "sparkles" },
   { id: "moduli", label: "Moduli", icon: "sparkles" },
   { id: "aspetto", label: "Aspetto", icon: "sun" },
   { id: "editor", label: "Editor", icon: "pen" },
@@ -35,14 +38,17 @@ export const CATEGORIES: { id: Category; label: string; icon: IconName; module?:
 export function Row({
   title,
   hint,
+  stacked,
   children,
 }: {
   title: string;
   hint?: string;
+  /** Wide control: goes under the description instead of beside it. */
+  stacked?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <div className="setting-row">
+    <div className={"setting-row" + (stacked ? " stacked" : "")}>
       <div className="setting-info">
         <div className="setting-title">{title}</div>
         {hint && <div className="setting-hint">{hint}</div>}
@@ -61,6 +67,7 @@ export interface SettingDef {
   group?: string;
   title: string;
   hint?: string;
+  stacked?: boolean;
   /** Shown only while this module is on. */
   module?: ModuleId;
   render: (draft: Settings, set: SetFn) => React.ReactNode;
@@ -467,6 +474,94 @@ export const SETTING_DEFS: SettingDef[] = [
         checked={d.autoLockOnBlur}
         onChange={(e) => set("autoLockOnBlur", e.target.checked)}
       />
+    ),
+  },
+  // ---- ia ----
+  {
+    cat: "ia",
+    title: "Usa l'IA locale",
+    hint: "Comandi IA con un modello sul tuo Mac: le note non escono dal computer.",
+    render: (d, set) => (
+      <input
+        type="checkbox"
+        checked={d.aiEnabled}
+        onChange={(e) => set("aiEnabled", e.target.checked)}
+      />
+    ),
+  },
+  {
+    cat: "ia",
+    title: "Mostra la volpe dell'IA",
+    hint: "La volpe in un angolo apre la chat sulla nota aperta.",
+    render: (d, set) => (
+      <input
+        type="checkbox"
+        aria-label="Mostra la volpe dell'IA"
+        checked={d.aiShowFox}
+        onChange={(e) => set("aiShowFox", e.target.checked)}
+      />
+    ),
+  },
+  {
+    cat: "ia",
+    title: "Modello della volpe",
+    hint: "Per chat, comandi sul testo e «Prova». Rapido risponde meglio, Leggero usa meno RAM.",
+    render: (d, set) => (
+      <select
+        aria-label="Modello della volpe"
+        value={d.aiChatModel}
+        onChange={(e) => set("aiChatModel", e.target.value as Settings["aiChatModel"])}
+      >
+        <option value="fast">Rapido</option>
+        <option value="light">Leggero</option>
+      </select>
+    ),
+  },
+  {
+    cat: "ia",
+    title: "Modelli",
+    stacked: true,
+    hint: "Il modello della volpe fa chat e comandi sul testo, Agente fa le azioni. Serve la connessione solo per il download.",
+    render: (d) => <AiModelPicker idleMinutes={d.aiIdleMinutes} chatModel={d.aiChatModel} />,
+  },
+  {
+    cat: "ia",
+    group: "Memoria",
+    title: "Libera la memoria dopo",
+    hint: "Minuti senza richieste dopo i quali il motore scarica il modello.",
+    render: (d, set) => (
+      <div className="slider-row">
+        <input
+          type="range"
+          min={1}
+          max={60}
+          value={d.aiIdleMinutes}
+          onChange={(e) => set("aiIdleMinutes", Number(e.target.value))}
+        />
+        <span className="slider-value">{d.aiIdleMinutes} min</span>
+      </div>
+    ),
+  },
+  {
+    cat: "ia",
+    group: "Memoria",
+    title: "In secondo piano, libera dopo",
+    hint:
+      "Secondi fuori da FoxNote (cmd-tab) prima di scaricare il modello. Ridurre a icona o nascondere l'app lo scarica subito.",
+    render: (d, set) => (
+      <div className="slider-row">
+        <input
+          type="range"
+          min={0}
+          max={600}
+          step={15}
+          value={d.aiBackgroundSeconds}
+          onChange={(e) => set("aiBackgroundSeconds", Number(e.target.value))}
+        />
+        <span className="slider-value">
+          {d.aiBackgroundSeconds === 0 ? "subito" : `${d.aiBackgroundSeconds}s`}
+        </span>
+      </div>
     ),
   },
 ];

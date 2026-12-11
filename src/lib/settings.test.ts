@@ -13,6 +13,53 @@ import {
 beforeEach(() => localStorage.clear());
 
 describe("loadSettings", () => {
+  it("chats with the fast model by default", () => {
+    expect(DEFAULT_SETTINGS.aiChatModel).toBe("fast");
+    expect(loadSettings().aiChatModel).toBe("fast");
+  });
+
+  it("keeps a stored light chat model", () => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ aiChatModel: "light" }));
+    expect(loadSettings().aiChatModel).toBe("light");
+  });
+
+  it.each(["agent", "", 7, null])("falls back to fast for the stored chat model %j", (v) => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ aiChatModel: v }));
+    expect(loadSettings().aiChatModel).toBe("fast");
+  });
+
+  it("carries an old light aiModel over to aiChatModel", () => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ aiModel: "light" }));
+    const s = loadSettings();
+    expect(s.aiChatModel).toBe("light");
+    expect(s).not.toHaveProperty("aiModel");
+  });
+
+  it("lets a stored aiChatModel win over an old aiModel", () => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ aiModel: "light", aiChatModel: "fast" }));
+    expect(loadSettings().aiChatModel).toBe("fast");
+  });
+
+  it("ignores any other old aiModel", () => {
+    for (const aiModel of ["fast", "agent", "LIGHT", 1, null]) {
+      localStorage.setItem("foxnote.settings", JSON.stringify({ aiModel }));
+      const s = loadSettings();
+      expect(s.aiChatModel).toBe("fast");
+      expect(s).not.toHaveProperty("aiModel");
+    }
+  });
+
+  it("frees the model after 2 idle minutes by default, keeping a stored value", () => {
+    expect(DEFAULT_SETTINGS.aiIdleMinutes).toBe(2);
+    localStorage.setItem("foxnote.settings", JSON.stringify({ aiIdleMinutes: 5 }));
+    expect(loadSettings().aiIdleMinutes).toBe(5);
+  });
+
+  it("shows the fox by default", () => {
+    expect(DEFAULT_SETTINGS.aiShowFox).toBe(true);
+    expect(loadSettings().aiShowFox).toBe(true);
+  });
+
   it("returns the defaults when nothing is stored", () => {
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
   });
@@ -177,5 +224,16 @@ describe("repository folders", () => {
     expect(parseDays("1")).toBe(1);
     expect(parseDays("3650")).toBe(3650);
     for (const bad of ["", "0", "-3", "2.5", "3651", "abc", "1e3x", "🦊"]) expect(parseDays(bad)).toBe(30);
+  });
+});
+
+describe("loadSettings obsolete keys", () => {
+  it("drops the old aiModel key and does not save it back", () => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ aiModel: "fast", aiChatModel: "light" }));
+    const s = loadSettings();
+    expect("aiModel" in s).toBe(false);
+    expect(s.aiChatModel).toBe("light");
+    saveSettings(s);
+    expect(localStorage.getItem("foxnote.settings")).not.toContain("aiModel");
   });
 });

@@ -91,7 +91,8 @@ export function loadLayout(): PanelLayout {
   try {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return DEFAULT_LAYOUT;
-    return normalize(JSON.parse(raw));
+    // The right panel always starts closed; its icons and order are kept.
+    return { ...normalize(JSON.parse(raw)), activeRight: null };
   } catch {
     return DEFAULT_LAYOUT;
   }

@@ -12,7 +12,7 @@ interface Props {
   layout: PanelLayout;
   onToggle: (id: PanelId) => void;
   onMove: (id: PanelId, to: Side) => void;
-  /** Extra buttons pinned to the bottom (theme, settings…). Left bar only. */
+  /** Extra buttons pinned to the bottom (theme, settings…). */
   extras?: ReactNode;
 }
 
