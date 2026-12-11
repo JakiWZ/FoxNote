@@ -91,3 +91,8 @@ export function gateCommands<C extends { id: string; label: string; run: () => v
     };
   });
 }
+
+/** The center view as drawn: one whose module is off falls back to the editor. */
+export function shownView<V extends string>(modules: ModuleId[] | null, view: V): V | "editor" {
+  return featureOn(modules, view) ? view : "editor";
+}

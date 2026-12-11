@@ -19,7 +19,7 @@ import {
 } from "./lib/panels";
 import { EMBED_EVENT } from "./components/editor/slashComplete";
 import { buildCommands } from "./lib/commands";
-import { featureOn, gateCommands, toggleModule } from "./lib/modules";
+import { featureOn, gateCommands, shownView, toggleModule } from "./lib/modules";
 import {
   useSettings,
   useToast,
@@ -198,7 +198,9 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vault]);
 
-  useDiskReconcile({ vault, activePath, refreshKey, view: center, reloadFromDisk, forceReload, askConfirm });
+  // The view actually drawn: the reconcile must see the switch back to the editor.
+  const view = shownView(settings.modules, center);
+  useDiskReconcile({ vault, activePath, refreshKey, view, reloadFromDisk, forceReload, askConfirm });
 
   // ---- Git automation (auto-commit, idle commit, pull on startup) ----
   // With the Git module off nothing runs: no timers, no pull on opening.
@@ -570,7 +572,7 @@ export default function App() {
         vaults={vaults}
         onSwitchVault={onSwitchVault}
         onOpenPalette={() => setPalette(true)}
-        center={center}
+        center={view}
         graph={graph}
         graphMode={graphMode}
         graphScope={graphScope}

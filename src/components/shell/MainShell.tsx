@@ -177,8 +177,6 @@ export default function MainShell(props: MainShellProps) {
   const shown = visibleLayout(layout, on);
   const terminalOn = on("terminal");
   const showTerminal = terminalOpen && terminalOn;
-  // A view whose module was just switched off falls back to the editor.
-  const view = on(center) ? center : "editor";
   const [terminalAt, setTerminalAt] = useState<TerminalRequest | null>(null);
   const openTerminalAt = (dir: string) => {
     setTerminalAt((prev) => ({ dir, seq: (prev?.seq ?? 0) + 1 }));
@@ -243,7 +241,7 @@ export default function MainShell(props: MainShellProps) {
         <div className="main">
           <Lazy>
             <CenterView
-              center={view}
+              center={center}
               graph={graph}
               graphMode={graphMode}
               graphScope={graphScope}
@@ -278,7 +276,7 @@ export default function MainShell(props: MainShellProps) {
               notify={notify}
               dark={dark}
             />
-            {(view === "editor" || (view === "kanban" && !activeTab)) && (
+            {(center === "editor" || (center === "kanban" && !activeTab)) && (
               <>
                 <TabBar
                   tabs={tabs}

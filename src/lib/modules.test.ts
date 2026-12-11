@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ALL_MODULES, PRESETS, featureOn, gateCommands, isOn, parseModules, toggleModule } from "./modules";
+import { ALL_MODULES, PRESETS, featureOn, gateCommands, isOn, parseModules, shownView, toggleModule } from "./modules";
 
 describe("isOn", () => {
   it("keeps every module on until the user has chosen", () => {
@@ -103,10 +103,9 @@ describe("gateCommands", () => {
 describe("shownView", () => {
   // The view drawn must also be the one the disk reconcile sees: a Base left
   // open while its module is switched off would otherwise keep a stale note.
-  it.fails("falls back to the editor when the view's module is off", async () => {
-    const m = (await import("./modules")) as unknown as Record<string, (...a: unknown[]) => string>;
-    expect(m.shownView(["git"], "base")).toBe("editor");
-    expect(m.shownView(["git"], "graph")).toBe("graph");
-    expect(m.shownView(null, "kanban")).toBe("kanban");
+  it("falls back to the editor when the view's module is off", () => {
+    expect(shownView(["git"], "base")).toBe("editor");
+    expect(shownView(["git"], "graph")).toBe("graph");
+    expect(shownView(null, "kanban")).toBe("kanban");
   });
 });
