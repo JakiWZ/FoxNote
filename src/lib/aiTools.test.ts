@@ -176,6 +176,17 @@ describe("prepareCall", () => {
     expect(call("read_note", "[1,2]")).toMatchObject({ ok: false });
   });
 
+  // The Rust vault commands take paths inside the vault root, not relative ones.
+  it.fails("hands the vault commands absolute paths and shows the model relative ones", async () => {
+    const p = call("create_note", { path: "Idee/x", content: "ciao" });
+    if (!p.ok) throw new Error(p.error);
+    const out = await p.run();
+    expect(api.createFile).toHaveBeenCalledWith("/v", "/v/Idee/x.md");
+    expect(api.writeFile).toHaveBeenCalledWith("/v", "/v/Idee/x.md", "ciao");
+    expect(deps.openFile).toHaveBeenCalledWith("/v/Idee/x.md");
+    expect(out.result).toBe("Creata Idee/x.md.");
+  });
+
   it("trims paths pasted with spaces", async () => {
     api.readFile.mockResolvedValue("x");
     const p = call("read_note", { path: "  a.md \n" });
