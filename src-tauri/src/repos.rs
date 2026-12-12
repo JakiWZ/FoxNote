@@ -119,7 +119,7 @@ pub(crate) fn parse_gitlab(out: &str) -> Result<Vec<RemoteRepo>, String> {
 fn api(tool: &str, path: &str) -> Result<String, String> {
     let bin = tool_binary(tool)
         .ok_or_else(|| format!("{tool} non trovato: installalo con `brew install {tool}`"))?;
-    let out = crate::git::no_window(&mut Command::new(bin))
+    let out = crate::git::external(&mut Command::new(bin))
         .args(["api", "--paginate", path])
         .output()
         .map_err(|e| format!("Impossibile eseguire {tool}: {e}"))?;

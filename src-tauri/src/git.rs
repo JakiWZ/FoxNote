@@ -14,15 +14,56 @@ fn git_binary() -> Option<PathBuf> {
     tool_binary("git")
 }
 
-/// Keeps Windows from flashing a console window for each command-line tool we start.
-pub(crate) fn no_window(cmd: &mut Command) -> &mut Command {
+/// Sets up a program that is not ours: no console window flashing on Windows, and
+/// none of the folders an AppImage adds to the environment for its own libraries.
+pub(crate) fn external(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
+    for (key, value) in without_appimage() {
+        match value {
+            Some(v) => cmd.env(key, v),
+            None => cmd.env_remove(key),
+        };
+    }
     cmd
+}
+
+/// The variables to change for a program started from inside an AppImage: with its
+/// libraries, the system's git or shell may not start. None means remove it.
+pub(crate) fn without_appimage() -> Vec<(String, Option<String>)> {
+    match std::env::var("APPDIR") {
+        Ok(dir) if cfg!(target_os = "linux") => strip_dir(
+            std::env::vars_os()
+                .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))),
+            &dir,
+        ),
+        _ => Vec::new(),
+    }
+}
+
+/// Drops the `:`-separated parts inside `dir` from each variable that has any.
+fn strip_dir(
+    vars: impl Iterator<Item = (String, String)>,
+    dir: &str,
+) -> Vec<(String, Option<String>)> {
+    let dir = std::path::Path::new(dir);
+    if !dir.is_absolute() || dir.parent().is_none() {
+        return Vec::new();
+    }
+    vars.filter_map(|(key, value)| {
+        let kept: Vec<&str> = value
+            .split(':')
+            .filter(|part| !std::path::Path::new(part).starts_with(dir))
+            .collect();
+        let kept = kept.join(":");
+        // An empty part would mean the current folder: a list left empty is removed.
+        (kept != value).then(|| (key, Some(kept).filter(|k| !k.trim_matches(':').is_empty())))
+    })
+    .collect()
 }
 
 /// Finds a command-line tool (`git`, `gh`, `glab`) the same way for all of them.
@@ -40,7 +81,7 @@ pub(crate) fn tool_binary(name: &str) -> Option<PathBuf> {
         }
     }
     // Last resort: let the OS resolve it from whatever PATH exists.
-    no_window(&mut Command::new(name))
+    external(&mut Command::new(name))
         .arg("--version")
         .output()
         .ok()
@@ -78,7 +119,7 @@ pub(crate) fn command(bin: impl AsRef<std::ffi::OsStr>) -> Command {
     }
     // A GUI app has no terminal to answer a login prompt: fail instead of hanging.
     cmd.env("GIT_TERMINAL_PROMPT", "0");
-    no_window(&mut cmd);
+    external(&mut cmd);
     cmd
 }
 
@@ -116,7 +157,7 @@ pub struct GitAvailability {
 pub fn git_available() -> GitAvailability {
     match git_binary() {
         Some(bin) => {
-            let version = no_window(&mut Command::new(&bin))
+            let version = external(&mut Command::new(&bin))
                 .arg("--version")
                 .output()
                 .ok()
@@ -519,6 +560,35 @@ pub fn git_set_remote(root: String, url: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn appimage_folders_leave_the_environment_of_other_programs() {
+        let vars = [
+            ("PATH", "/tmp/.mount_Fox/usr/bin:/usr/bin:/home/ada/bin"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_Fox/usr/lib:"),
+            ("GSETTINGS_SCHEMA_DIR", "/tmp/.mount_Fox/usr/share"),
+            ("XDG_DATA_DIRS", "/usr/share:/tmp/.mount_Foxy/share"),
+            ("HOME", "/home/ada 🦊"),
+            ("EMPTY", ""),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()));
+        let changed = strip_dir(vars.clone().into_iter(), "/tmp/.mount_Fox");
+        assert_eq!(
+            changed,
+            [
+                (
+                    "PATH".to_string(),
+                    Some("/usr/bin:/home/ada/bin".to_string())
+                ),
+                ("LD_LIBRARY_PATH".to_string(), None),
+                ("GSETTINGS_SCHEMA_DIR".to_string(), None),
+            ]
+        );
+        for odd in ["", "/", "relative"] {
+            assert!(strip_dir(vars.clone().into_iter(), odd).is_empty());
+        }
+    }
 
     #[test]
     fn git_commands_drop_variables_that_point_at_another_repository() {

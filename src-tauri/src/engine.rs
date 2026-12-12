@@ -159,7 +159,7 @@ fn run_guard(
         clean_leftover_at(pid_file, &app, bin);
     }
     // Null stdio: the engine logs every request, which would leak prompts to our stderr.
-    let spawned = crate::git::no_window(&mut Command::new(bin))
+    let spawned = crate::git::external(&mut Command::new(bin))
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
