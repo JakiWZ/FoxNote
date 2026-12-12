@@ -2654,7 +2654,6 @@ fn count_nodes(nodes: &[FileNode]) -> usize {
 /// gave 32 nested copies of the vault, two never finished.
 #[cfg(unix)]
 #[test]
-#[should_panic(expected = "a linked folder is walked once")]
 fn a_link_to_its_own_folder_does_not_repeat_the_vault() {
     let dir = tempdir("link_loop");
     fs::write(dir.join("nota.md"), "x").unwrap();
@@ -2664,6 +2663,47 @@ fn a_link_to_its_own_folder_does_not_repeat_the_vault() {
         count_nodes(&scan.tree) <= 4,
         "a linked folder is walked once"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn links_at_each_other_do_not_multiply_the_tree() {
+    use std::os::unix::fs::symlink;
+    let dir = tempdir("link_web");
+    for name in ["a", "b", "c"] {
+        fs::create_dir(dir.join(name)).unwrap();
+        fs::write(dir.join(name).join("nota.md"), "x").unwrap();
+        for to in ["a", "b", "c"] {
+            symlink(dir.join(to), dir.join(name).join(format!("verso-{to}"))).unwrap();
+        }
+        symlink(&*dir, dir.join(format!("su-{name}"))).unwrap();
+    }
+    let scan = scan_vault(dir.to_string_lossy().into()).unwrap();
+    let nodes = count_nodes(&scan.tree);
+    assert!(nodes < 60, "{nodes} nodes for 18 entries");
+    assert_eq!(scan.notes.len(), 3, "{:?}", scan.notes);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_opens_inside_the_vault_only() {
+    use std::os::unix::fs::symlink;
+    let dir = tempdir("link_inside");
+    let outside = tempdir("link_inside_outside");
+    fs::write(outside.join("fuori.md"), "x").unwrap();
+    fs::create_dir(dir.join("Vera 🦊")).unwrap();
+    fs::write(dir.join("Vera 🦊/nota.md"), "x").unwrap();
+    symlink(dir.join("Vera 🦊"), dir.join("dentro")).unwrap();
+    symlink(&*outside, dir.join("fuori")).unwrap();
+    symlink(dir.join("manca"), dir.join("rotto")).unwrap();
+    let scan = scan_vault(dir.to_string_lossy().into()).unwrap();
+    let children = |name: &str| {
+        let node = scan.tree.iter().find(|n| n.name == name).unwrap();
+        count_nodes(&node.children)
+    };
+    assert_eq!(children("dentro"), 1);
+    assert_eq!(children("fuori"), 0, "its files could not be opened anyway");
+    assert_eq!(children("rotto"), 0);
 }
 
 #[test]
