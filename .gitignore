@@ -16,6 +16,21 @@ dist-ssr
 .env
 .env.*
 !.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+# A vault's keyfile; the test ones hold no real key.
+.foxnote-key
+!src-tauri/crypto/tests/fixtures/**/.foxnote-key
+
+# Claude's working files stay on this computer
+CLAUDE.md
+CLAUDE.local.md
+CHECKPOINT.md
+.claude/
+.superpowers/
+.mcp.json
 
 # Editor directories and files
 .vscode/*
@@ -33,3 +48,6 @@ dist-ssr
 src-tauri/fuzz/corpus/
 src-tauri/fuzz/artifacts/
 src-tauri/fuzz/target/
+
+# Sidecar engine built by scripts/build-llama-server.sh
+src-tauri/binaries/
