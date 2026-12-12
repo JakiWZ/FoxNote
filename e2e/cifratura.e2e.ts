@@ -17,6 +17,7 @@ async function apriVault() {
     );
     const s = JSON.parse(localStorage.getItem("foxnote.settings") || "{}");
     s.autoOpenLastVault = true;
+    s.modules = []; // already chosen: the first-launch question would cover the app
     localStorage.setItem("foxnote.settings", JSON.stringify(s));
   }, sandboxVault);
   await browser.refresh();
