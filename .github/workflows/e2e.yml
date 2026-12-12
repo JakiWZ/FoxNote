@@ -10,10 +10,16 @@ name: Test end-to-end
 # releases.
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Tag di una release (anche bozza): prova i suoi installer su Windows e Linux, IA compresa"
 
+permissions:
+  contents: read
 
 jobs:
   e2e:
+    if: ${{ !inputs.release }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,3 +68,77 @@ jobs:
       # Xvfb serve perché l'app apre una finestra vera.
       - name: Test end-to-end
         run: xvfb-run --auto-servernum npm run test:e2e
+
+  installed:
+    if: ${{ inputs.release }}
+    permissions:
+      contents: write # draft releases are visible only with write access
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.release }}
+      FOXNOTE_E2E_AI: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: cargo install tauri-driver --locked
+
+      - name: Install the app (Linux)
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$TAG" -p '*.deb' -D pkg
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ./pkg/*.deb webkit2gtk-driver xvfb
+          echo "FOXNOTE_E2E_APP=/usr/bin/foxnote-app" >> "$GITHUB_ENV"
+
+      # msedgedriver must have the version of the WebView2 runtime, not of Edge.
+      - name: Install the app and its driver (Windows)
+        if: runner.os == 'Windows'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          gh release download $env:TAG -p '*-setup.exe' -D pkg
+          Start-Process -Wait (Get-Item pkg/*-setup.exe).FullName /S
+          "FOXNOTE_E2E_APP=$env:LOCALAPPDATA\FoxNote\foxnote-app.exe" >> $env:GITHUB_ENV
+          $v = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv
+          "WebView2 $v"
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip" -OutFile driver.zip
+          Expand-Archive driver.zip "$env:RUNNER_TEMP\driver"
+          "$env:RUNNER_TEMP\driver" >> $env:GITHUB_PATH
+
+      - name: Test end-to-end
+        shell: bash
+        run: |
+          git config --global user.name "FoxNote e2e"
+          git config --global user.email "e2e@example.invalid"
+          export FOXNOTE_E2E_SHOTS="$PWD/shots"
+          mkdir -p "$FOXNOTE_E2E_SHOTS"
+          if [ "$RUNNER_OS" = Linux ]; then
+            dbus-run-session -- xvfb-run --auto-servernum -s "-screen 0 1280x820x24" npm run test:e2e
+          else
+            npm run test:e2e
+          fi
+
+      - name: No engine left running
+        if: always()
+        shell: bash
+        run: |
+          sleep 10
+          if [ "$RUNNER_OS" = Linux ]; then ! pgrep -a llama-server
+          else ! tasklist | grep -i llama-server; fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: e2e-${{ matrix.platform }}
+          path: shots

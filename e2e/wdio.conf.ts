@@ -6,11 +6,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const projectRoot = resolve(import.meta.dirname, "..");
-const binary = join(
-  projectRoot,
-  "src-tauri/target/release",
-  process.platform === "win32" ? "foxnote-app.exe" : "foxnote-app"
-);
+// FOXNOTE_E2E_APP: an installed app to test instead of the local build.
+const binary =
+  process.env.FOXNOTE_E2E_APP ??
+  join(
+    projectRoot,
+    "src-tauri/target/release",
+    process.platform === "win32" ? "foxnote-app.exe" : "foxnote-app"
+  );
 
 let driver: ChildProcess | null = null;
 /**
