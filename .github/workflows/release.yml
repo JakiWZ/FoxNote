@@ -113,3 +113,16 @@ jobs:
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/rpm/*.rpm
             src-tauri/target/release/bundle/appimage/*.AppImage
+
+      # On the real installers: does the app open, does the AI answer?
+      - name: Try the installed app
+        if: ${{ !contains(matrix.platform, 'macos') }}
+        shell: bash
+        run: bash scripts/smoke-installed.sh "$RUNNER_TEMP/smoke"
+
+      - name: Upload what the try produced
+        if: ${{ always() && !contains(matrix.platform, 'macos') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-${{ matrix.platform }}
+          path: ${{ runner.temp }}/smoke
