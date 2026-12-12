@@ -7,6 +7,8 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/test-setup.ts"],
     globals: false,
+    // Vitest empties CSS files by default, even `?raw`: hardening.test.ts reads this one.
+    css: { include: [/src\/styles\.css/] },
     include: ["src/**/*.test.{ts,tsx}"],
     // e2e needs a real binary + tauri-driver; run it with `npm run test:e2e`.
     exclude: ["e2e/**"],
