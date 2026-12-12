@@ -829,4 +829,28 @@ mod tests {
         assert_eq!(log.unwrap().trim(), "uno");
         again.unwrap();
     }
+
+    #[test]
+    #[should_panic(expected = "branch of a new repository")]
+    fn a_repository_without_commits_can_be_used() {
+        let dir = std::env::temp_dir().join(format!("foxnote_unborn_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        run(&root, &["init", "-b", "main"]).unwrap();
+        std::fs::write(dir.join("a.md"), "a").unwrap();
+
+        let branch = git_branch(root.clone());
+        git_stage(root.clone(), vec!["a.md".into()]).unwrap();
+        let unstaged = git_unstage(root.clone(), vec!["a.md".into()]);
+        let status = git_status(root.clone()).unwrap();
+        let log = git_log(root, 10);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let branch = branch.expect("branch of a new repository");
+        assert_eq!((branch.name.as_str(), branch.upstream), ("main", None));
+        unstaged.unwrap();
+        assert!(status.len() == 1 && status[0].untracked);
+        assert!(log.unwrap().is_empty());
+    }
 }

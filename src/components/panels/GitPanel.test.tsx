@@ -129,6 +129,20 @@ describe("GitPanel — repository con modifiche", () => {
     expect(calls.some((c) => c.cmd === "git_push")).toBe(false);
   });
 
+  it.fails("after a commit whose push failed, shows what is left to commit", async () => {
+    const handlers: Record<string, unknown> = {
+      ...withChanges([file("a.md", "M", " ")]),
+      git_commit: "ok",
+      git_push: new Error("nessun remote"),
+    };
+    mockGit(handlers);
+    render(<GitPanel vault="/v" onNotify={() => {}} />);
+    fireEvent.change(await screen.findByPlaceholderText(/messaggio di commit/i), { target: { value: "prova" } });
+    handlers.git_status = [];
+    fireEvent.click(screen.getByRole("button", { name: "Commit e push" }));
+    expect(await screen.findByText("Nessuna modifica.")).toBeTruthy();
+  });
+
   it("reports a failure instead of swallowing it", async () => {
     const notify = vi.fn();
     mockGit({
