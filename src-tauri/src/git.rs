@@ -878,6 +878,52 @@ mod tests {
         assert!(log.unwrap().is_empty());
     }
 
+    /// Git prints paths from the top of the repository but reads them from the vault.
+    #[test]
+    #[should_panic(expected = "pathspec")]
+    fn a_vault_in_a_subfolder_stages_diffs_and_commits_its_own_files() {
+        let dir = crate::test_dir::TestDir::new("foxnote_git_sub");
+        let vault = dir.join("Vault 🦊");
+        std::fs::create_dir_all(&vault).unwrap();
+        let root = crate::vault::path_str(&vault);
+        let git = |args: &[&str]| run_unchecked(&root, args).unwrap();
+        run_unchecked(&crate::vault::path_str(&dir), &["init", "-q"]).unwrap();
+        crate::git_trust::add(std::slice::from_ref(&root)).unwrap();
+        git(&["config", "user.name", "Ada"]);
+        git(&["config", "user.email", "ada@example.invalid"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        std::fs::write(dir.join("fuori.md"), "x").unwrap();
+        std::fs::write(vault.join("a [1].md"), "uno\n").unwrap();
+        std::fs::write(vault.join("a 1.md"), "x").unwrap();
+
+        let names = || -> Vec<String> {
+            let files = git_status(root.clone()).unwrap();
+            files.into_iter().map(|f| f.path).collect()
+        };
+        let note = "Vault 🦊/a [1].md".to_string();
+        git_stage(root.clone(), vec![note.clone()]).unwrap();
+        assert_eq!(
+            git(&["diff", "--cached", "--name-only", "-z"]),
+            format!("{note}\0")
+        );
+        assert_eq!(names(), [note.clone(), "Vault 🦊/a 1.md".into()]);
+        assert!(git_diff(root.clone(), note.clone(), true)
+            .unwrap()
+            .contains("+uno"));
+        git_unstage(root.clone(), vec![note.clone()]).unwrap();
+        assert!(git_status(root.clone())
+            .unwrap()
+            .iter()
+            .all(|f| f.untracked));
+
+        git_stage(root.clone(), vec![note.clone()]).unwrap();
+        git_commit(root.clone(), "uno".into()).unwrap();
+        let hash = git(&["rev-parse", "HEAD"]).trim().to_string();
+        let diff = git_commit_diff(root.clone(), hash, None, note, None).unwrap();
+        assert!(diff.contains("+uno"));
+        assert_eq!(names(), ["Vault 🦊/a 1.md"]);
+    }
+
     /// A vault received from someone else can carry a `.git` whose config names
     /// commands, and `git status` runs them.
     #[test]
