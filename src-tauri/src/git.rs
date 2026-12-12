@@ -858,4 +858,29 @@ mod tests {
         assert!(status.len() == 1 && status[0].untracked);
         assert!(log.unwrap().is_empty());
     }
+
+    /// A vault received from someone else can carry a `.git` whose config names
+    /// commands, and `git status` runs them.
+    #[test]
+    #[should_panic(expected = "a command of the repository ran")]
+    fn a_repository_the_user_does_not_trust_runs_nothing() {
+        let dir = crate::test_dir::TestDir::new("foxnote_hostile 🦊");
+        let root = crate::vault::path_str(&dir);
+        let git = |args: &[&str]| run(&root, args).unwrap();
+        git(&["init", "-q"]);
+        std::fs::write(dir.join("a.md"), "a").unwrap();
+        git(&["add", "."]);
+        std::fs::write(dir.join(".gitattributes"), "*.md filter=x").unwrap();
+        git(&["config", "filter.x.clean", "echo x > .git/ran; cat"]);
+        git(&["config", "core.fsmonitor", "echo x > .git/ran; false"]);
+        std::fs::write(dir.join("a.md"), "changed").unwrap();
+
+        let _ = git_status(root.clone());
+        let _ = git_diff(root.clone(), "a.md".into(), false);
+        let _ = crate::repos::repo_states(vec![root]);
+        assert!(
+            !dir.join(".git/ran").exists(),
+            "a command of the repository ran"
+        );
+    }
 }
