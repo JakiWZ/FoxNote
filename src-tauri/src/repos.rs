@@ -566,7 +566,7 @@ mod tests {
             .map(|r| {
                 (
                     r.path
-                        .strip_prefix(root.to_str().unwrap())
+                        .strip_prefix(&crate::vault::path_str(&root))
                         .unwrap()
                         .to_string(),
                     r.key.clone(),

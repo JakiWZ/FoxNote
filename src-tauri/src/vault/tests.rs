@@ -257,11 +257,7 @@ fn every_vault_walk_sees_the_notes_of_a_vault_inside_a_hidden_folder() {
         .into_iter()
         .map(|f| f.1)
         .collect();
-    assert_eq!(
-        listed,
-        vec![a.to_string_lossy().to_string()],
-        "hidden parent: quick open"
-    );
+    assert_eq!(listed, vec![path_str(&a)], "hidden parent: quick open");
     assert_eq!(list_bases(r).unwrap().len(), 1, "hidden parent: bases");
 }
 
@@ -2335,7 +2331,7 @@ fn backlinks_finds_only_real_wikilinks_to_the_name() {
     let note = |name: &str, text: &str| {
         let p = root.join(format!("{name}.md"));
         fs::write(&p, text).unwrap();
-        p.to_string_lossy().to_string()
+        path_str(&p)
     };
     let target = note("Fox", "the note itself links [[Fox]]");
     let plain = note("plain", "see [[Fox]] here");
@@ -2366,7 +2362,7 @@ fn backlinks_handles_short_and_unicode_names_and_an_empty_vault() {
         .is_empty());
     let ox = root.join("a.md");
     fs::write(&ox, "[[ox]] and [[Volpe 🦊]]").unwrap();
-    let ox = ox.to_string_lossy().to_string();
+    let ox = path_str(&ox);
     // Two letters: the trigram index cannot filter, every note is read.
     assert_eq!(
         backlinks_keyed(root.to_str().unwrap(), "Ox", "", &keys).unwrap(),
@@ -2388,10 +2384,7 @@ fn backlinks_count_links_to_a_heading() {
     let keys = crate::crypto::KeySet::new();
     let mut found = backlinks_keyed(root.to_str().unwrap(), "Fox", "", &keys).unwrap();
     found.sort();
-    let expected = vec![
-        a.to_string_lossy().to_string(),
-        b.to_string_lossy().to_string(),
-    ];
+    let expected = vec![path_str(&a), path_str(&b)];
     assert_eq!(found, expected, "heading links are links to the note");
 }
 
@@ -2404,7 +2397,7 @@ fn backlinks_count_links_written_with_md() {
     fs::write(root.join("Fox.md"), "x").unwrap();
     let keys = crate::crypto::KeySet::new();
     let found = backlinks_keyed(root.to_str().unwrap(), "Fox", "", &keys).unwrap();
-    assert_eq!(found, vec![a.to_string_lossy().to_string()], "md link");
+    assert_eq!(found, vec![path_str(&a)], "md link");
 }
 
 #[test]
@@ -2620,6 +2613,7 @@ fn one_scan_gives_the_same_notes_and_locks_as_the_separate_walks() {
     walked.sort();
     assert_eq!(notes, walked);
     assert_eq!(notes.len(), 3, "{notes:?}");
+    #[cfg(unix)]
     assert!(
         scan.tree.iter().any(|n| n.name == "collegata" && n.is_dir),
         "a linked folder shows"
@@ -2649,7 +2643,7 @@ fn open_tasks_lists_only_unchecked_tasks_with_their_line() {
         .map(|h| (h.name.as_str(), h.line, h.text.as_str()))
         .collect();
     assert_eq!(got, vec![("Spesa 🦊", 2, "latte"), ("Spesa 🦊", 4, "uova")]);
-    assert_eq!(hits[0].path, a.to_string_lossy());
+    assert_eq!(hits[0].path, path_str(&a));
 }
 
 #[test]
@@ -2674,7 +2668,7 @@ fn projects_are_notes_typed_as_project_with_their_status() {
     )
     .unwrap();
     let got = projects(r.into()).unwrap();
-    let path = |n: &str| root.join(n).to_string_lossy().to_string();
+    let path = |n: &str| path_str(&root.join(n));
     assert_eq!(
         got,
         vec![
@@ -2711,7 +2705,7 @@ fn repo_notes_link_a_repository_by_any_url_form() {
     fs::write(root.join("Num.md"), "---\nrepo: 42\n---\n").unwrap();
     fs::write(root.join("Body.md"), "repo: https://github.com/me/body").unwrap();
     let got = repo_notes(r.into()).unwrap();
-    let path = |n: &str| root.join(n).to_string_lossy().to_string();
+    let path = |n: &str| path_str(&root.join(n));
     assert!(
         !got.contains_key("github.com/me/body"),
         "only the frontmatter counts"

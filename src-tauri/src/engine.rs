@@ -974,7 +974,11 @@ mod tests {
     fn fake_engine(dir: &Path) -> (PathBuf, Child) {
         let fake = dir.join("llama-server");
         std::os::unix::fs::symlink("/bin/sleep", &fake).unwrap();
-        let child = Command::new(&fake).arg("30").spawn().unwrap();
+        let mut cmd = Command::new(&fake);
+        // Recent Ubuntu has one binary for all its tools, which goes by argv[0].
+        #[cfg(target_os = "linux")]
+        std::os::unix::process::CommandExt::arg0(&mut cmd, "sleep");
+        let child = cmd.arg("30").spawn().unwrap();
         (fake, child)
     }
 
