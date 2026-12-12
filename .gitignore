@@ -20,9 +20,26 @@ dist-ssr
 *.pem
 *.p12
 *.pfx
+*.p8
+*.cer
+*.mobileprovision
+id_rsa*
+id_ed25519*
+.npmrc
+.pypirc
+.netrc
 # A vault's keyfile; the test ones hold no real key.
 .foxnote-key
 !src-tauri/crypto/tests/fixtures/**/.foxnote-key
+
+# Local data, dumps and crash reports
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.bak
+*.crash
+*.ips
 
 # Claude's working files stay on this computer
 CLAUDE.md
