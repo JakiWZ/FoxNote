@@ -38,7 +38,6 @@ function Harness({ busy = false, showFox = true, initial = false, focusFallback 
 const circle = () => screen.queryByRole("button", { name: "Apri la volpe IA" });
 
 beforeEach(() => {
-  vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -74,9 +73,9 @@ describe("FoxButton", () => {
     expect(focusFallback).toHaveBeenCalledTimes(1);
   });
 
-  it("hides the circle off macOS", () => {
+  it("shows the circle on every system", () => {
     vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     render(<Harness />);
-    expect(circle()).toBeNull();
+    expect(circle()).toBeTruthy();
   });
 });

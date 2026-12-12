@@ -273,7 +273,7 @@ fn rewrite_folder_path_links(
                 if replaced != content
                     && write_note(path, replaced.as_ref(), note_state_val, keys).is_err()
                 {
-                    unresolved_links.push(path.to_string_lossy().to_string());
+                    unresolved_links.push(super::path_str(path));
                 }
             }
             None => {
@@ -425,7 +425,7 @@ pub(crate) fn rename_note_keyed(
                     // now-nonexistent name with no trace of it anywhere.
                     // Collected here and surfaced to the frontend instead.
                     if write_note(path, replaced.as_ref(), state, keys).is_err() {
-                        unresolved_links.push(path.to_string_lossy().to_string());
+                        unresolved_links.push(super::path_str(path));
                     }
                 }
             }
@@ -443,7 +443,7 @@ pub(crate) fn rename_note_keyed(
         }
     }
     Ok(RenameResult {
-        path: to_path.to_string_lossy().to_string(),
+        path: super::path_str(&to_path),
         unresolved_links,
         skipped_locked_notes,
     })
@@ -502,7 +502,7 @@ pub(crate) fn rename_file_keyed(
                 let step2 =
                     md_re.replace_all(&step1, format!("${{1}}${{2}}{}${{3}}", literal(new_name)));
                 if step2 != content && write_note(path, step2.as_ref(), state, keys).is_err() {
-                    unresolved_links.push(path.to_string_lossy().to_string());
+                    unresolved_links.push(super::path_str(path));
                 }
             }
             None => {
@@ -516,7 +516,7 @@ pub(crate) fn rename_file_keyed(
         }
     }
     Ok(RenameResult {
-        path: to_path.to_string_lossy().to_string(),
+        path: super::path_str(&to_path),
         unresolved_links,
         skipped_locked_notes,
     })
@@ -541,5 +541,5 @@ pub fn move_path(root: String, from: String, to_dir: String) -> Result<String, S
     fs::rename(from_path, &dest).map_err(|e| e.to_string())?;
     super::index::mark(from_path);
     super::index::mark(&dest);
-    Ok(dest.to_string_lossy().to_string())
+    Ok(super::path_str(&dest))
 }

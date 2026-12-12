@@ -250,10 +250,7 @@ fn refresh_paths(conn: &mut Connection, paths: &HashSet<PathBuf>) -> rusqlite::R
             files.push(p.clone());
         }
     }
-    let scopes: Vec<String> = paths
-        .iter()
-        .map(|p| p.to_string_lossy().to_string())
-        .collect();
+    let scopes: Vec<String> = paths.iter().map(|p| super::path_str(p)).collect();
     refresh_scope(conn, files, |key| {
         scopes.iter().any(|s| {
             key == s
@@ -281,7 +278,7 @@ fn refresh_scope(
     let mut purge = false;
     for p in files {
         let Ok(meta) = fs::metadata(&p) else { continue };
-        let key = p.to_string_lossy().to_string();
+        let key = super::path_str(&p);
         // ponytail: mtime + size, non un hash: una modifica che lascia uguali
         // entrambi (stesso nanosecondo, stessa lunghezza) non si nota. Hash
         // del contenuto se il file system avesse mtime a bassa risoluzione.
@@ -345,12 +342,7 @@ pub(crate) fn encrypted_paths(root: &str) -> Option<Vec<String>> {
         "SELECT path FROM notes WHERE encrypted=1 ORDER BY path",
         &[],
     )?;
-    Some(
-        found
-            .into_iter()
-            .map(|p| p.to_string_lossy().to_string())
-            .collect(),
-    )
+    Some(found.into_iter().map(|p| super::path_str(&p)).collect())
 }
 
 /// Le note da leggere per trovare `needle_lc` (già minuscola): quelle che la

@@ -499,7 +499,7 @@ pub fn query_base_view_keyed(
         let rel = Path::new(&n.path)
             .strip_prefix(root)
             .unwrap_or(Path::new(&n.path));
-        let rel_s = rel.to_string_lossy().to_string();
+        let rel_s = super::path_str(rel);
         let mut tags: HashSet<String> = n.tags.iter().map(|t| t.to_lowercase()).collect();
         tags.extend(frontmatter_tags(&n.props));
         let rec = NoteRec {
@@ -598,7 +598,7 @@ pub fn query_base_view_keyed(
                     .to_string(),
                 folder: p
                     .parent()
-                    .map(|d| d.to_string_lossy().to_string())
+                    .map(super::path_str)
                     .filter(|d| !d.is_empty())
                     .unwrap_or_else(|| "/".into()),
                 values: columns
@@ -653,7 +653,7 @@ pub fn query_base_view_keyed(
 pub fn list_bases(root: String) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = super::visible_files(&root)
         .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("base"))
-        .map(|p| p.to_string_lossy().to_string())
+        .map(|p| super::path_str(&p))
         .collect();
     out.sort();
     Ok(out)

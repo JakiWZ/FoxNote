@@ -3,7 +3,6 @@
 // changed in Impostazioni (Moduli, IA locale).
 import { useState } from "react";
 import { PRESETS, type ModuleId } from "../../lib/modules";
-import { hasLocalAi } from "../../lib/platform";
 
 export default function ModulePicker({
   onPick,
@@ -37,19 +36,17 @@ export default function ModulePicker({
             </button>
           ))}
         </div>
-        {hasLocalAi() && (
-          <label className="module-picker-ai">
-            <input type="checkbox" checked={ai} onChange={(e) => setAi(e.target.checked)} />
-            <span>
-              <span className="module-picker-title">IA locale (la volpe)</span>
-              <span className="module-picker-hint">
-                Chat sulla nota e Riassumi, Correggi, Traduci sul testo, senza
-                che le note escano dal Mac. Il modello (da 2,8 a 4,6 GB) si
-                scarica dopo, da Impostazioni → IA locale.
-              </span>
+        <label className="module-picker-ai">
+          <input type="checkbox" checked={ai} onChange={(e) => setAi(e.target.checked)} />
+          <span>
+            <span className="module-picker-title">IA locale (la volpe)</span>
+            <span className="module-picker-hint">
+              Chat sulla nota e Riassumi, Correggi, Traduci sul testo, senza
+              che le note escano dal computer. Il modello (da 2,8 a 4,6 GB) si
+              scarica dopo, da Impostazioni → IA locale.
             </span>
-          </label>
-        )}
+          </span>
+        </label>
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { homeDir } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { slashed } from "../../lib/platform";
 import GitHistory from "./GitHistory";
 import {
   gitClone, localRepos, readFile, repoNotes, writeFile, remoteRepos, repoFetch, repoPull, repoStates,
@@ -75,7 +76,7 @@ export default function Repos({ vault, repoFolders, openTerminalAt, openFile }: 
     };
   }, []);
   useEffect(() => {
-    homeDir().then(setHome).catch(() => { /* full paths are shown */ });
+    homeDir().then((h) => setHome(slashed(h))).catch(() => { /* full paths are shown */ });
   }, []);
   const [groupError, setGroupError] = useState<string | null>(null);
 

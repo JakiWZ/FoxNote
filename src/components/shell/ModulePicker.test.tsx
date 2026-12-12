@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import ModulePicker from "./ModulePicker";
 
-const onMac = () => vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -28,7 +27,6 @@ describe("ModulePicker", () => {
   });
 
   it("leaves the local AI off unless it is ticked, and says the model is a big download", () => {
-    onMac();
     const onPick = vi.fn();
     render(<ModulePicker onPick={onPick} />);
     const box = screen.getByRole("checkbox", { name: /IA locale/ });
@@ -39,7 +37,6 @@ describe("ModulePicker", () => {
   });
 
   it("turns the local AI on with any starting point when ticked", () => {
-    onMac();
     const onPick = vi.fn();
     render(<ModulePicker onPick={onPick} />);
     fireEvent.click(screen.getByRole("checkbox", { name: /IA locale/ }));
@@ -47,9 +44,9 @@ describe("ModulePicker", () => {
     expect(onPick).toHaveBeenCalledWith([], true);
   });
 
-  it("does not offer the AI where the engine does not ship", () => {
-    vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+  it.each(["Linux x86_64", "Win32"])("offers the AI on %s too", (platform) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
     render(<ModulePicker onPick={vi.fn()} />);
-    expect(screen.queryByRole("checkbox", { name: /IA locale/ })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: /IA locale/ })).toBeTruthy();
   });
 });

@@ -74,7 +74,7 @@ pub fn args(model: &Path, port: u16, key_file: &Path, idle_secs: u64) -> Vec<Str
 /// executable cannot be located, so we never fall back to a `PATH` lookup.
 pub fn engine_bin() -> PathBuf {
     std::env::current_exe()
-        .map(|p| p.with_file_name("llama-server"))
+        .map(|p| p.with_file_name(format!("llama-server{}", std::env::consts::EXE_SUFFIX)))
         .unwrap_or_default()
 }
 
@@ -159,7 +159,7 @@ fn run_guard(
         clean_leftover_at(pid_file, &app, bin);
     }
     // Null stdio: the engine logs every request, which would leak prompts to our stderr.
-    let spawned = Command::new(bin)
+    let spawned = crate::git::no_window(&mut Command::new(bin))
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -249,7 +249,8 @@ fn force_kill(pid: u32) {
 /// Removes an engine left running by an earlier run whose guard was killed.
 // shortcut: under App Translocation the app path changes per launch, so an orphan
 // from an earlier launch is not recognised (left running, the safe side); upgrade
-// if users report leftover engines.
+// if users report leftover engines. Same on Windows (no `ps`) and Linux (`comm`
+// has no path): there the guard is the only thing that stops the engine.
 pub fn clean_leftover() {
     if let Ok(app) = std::env::current_exe() {
         clean_leftover_at(&pid_file(), &app, &engine_bin());

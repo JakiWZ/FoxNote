@@ -119,7 +119,7 @@ pub(crate) fn parse_gitlab(out: &str) -> Result<Vec<RemoteRepo>, String> {
 fn api(tool: &str, path: &str) -> Result<String, String> {
     let bin = tool_binary(tool)
         .ok_or_else(|| format!("{tool} non trovato: installalo con `brew install {tool}`"))?;
-    let out = Command::new(bin)
+    let out = crate::git::no_window(&mut Command::new(bin))
         .args(["api", "--paginate", path])
         .output()
         .map_err(|e| format!("Impossibile eseguire {tool}: {e}"))?;
@@ -222,7 +222,7 @@ pub(crate) fn find_repos(roots: &[std::path::PathBuf], depth: usize) -> Vec<Loca
             }
             if entry.path().join(".git").exists() {
                 walk.skip_current_dir();
-                let path = entry.path().to_string_lossy().to_string();
+                let path = crate::vault::path_str(entry.path());
                 if seen.insert(path.clone()) {
                     let key = crate::git::run(&path, &["remote", "get-url", "origin"])
                         .ok()
@@ -301,7 +301,7 @@ pub fn git_clone(url: String, base: String, name: String) -> Result<String, Stri
         .output()
         .map_err(|e| format!("Impossibile eseguire git: {e}"))?;
     if out.status.success() {
-        Ok(target.to_string_lossy().into_owned())
+        Ok(crate::vault::path_str(&target))
     } else {
         eprintln!(
             "git clone failed: {}",

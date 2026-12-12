@@ -31,6 +31,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
           components: clippy
+      # The config lists the llama-server sidecar; an empty stub is enough here.
+      - name: Stub llama-server sidecar
+        shell: bash
+        run: |
+          mkdir -p src-tauri/binaries
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=.exe
+          touch "src-tauri/binaries/llama-server-$(rustc --print host-tuple)$ext"
       # `-D warnings` fa fallire su ogni segnalazione: il codice ci arriva
       # pulito, quindi il cancello si chiude senza rompere nulla.
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -112,12 +119,12 @@ jobs:
       # Compila il frontend (tsc + vite build) e il backend Rust. Non si fanno
       # bundle: ci interessa solo sapere che il progetto compila in CI.
       - run: npm run build
-      # The macOS config lists the llama-server sidecar; an empty stub is
-      # enough here because this job only compiles.
+      # The config lists the llama-server sidecar; an empty stub is enough here.
       - name: Stub llama-server sidecar
-        if: contains(matrix.platform, 'macos')
+        shell: bash
         run: |
           mkdir -p src-tauri/binaries
-          touch "src-tauri/binaries/llama-server-$(rustc --print host-tuple)"
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=.exe
+          touch "src-tauri/binaries/llama-server-$(rustc --print host-tuple)$ext"
       - run: cargo build --lib
         working-directory: src-tauri

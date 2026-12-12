@@ -261,17 +261,6 @@ struct Done<'a> {
 #[tauri::command]
 pub fn ai_download(app: AppHandle, state: State<'_, Downloads>, id: String) -> Result<(), String> {
     let m = spec(&id).ok_or("Modello sconosciuto.")?;
-    // The engine sidecar is only built for macOS, so a model would be useless elsewhere.
-    if !cfg!(target_os = "macos") {
-        let _ = app.emit(
-            "ai_download_done",
-            Done {
-                id: m.id,
-                error: Some("L'IA locale per ora è disponibile solo su macOS.".into()),
-            },
-        );
-        return Ok(());
-    }
     if model_path(&app, m.id).is_some() {
         return Ok(());
     }

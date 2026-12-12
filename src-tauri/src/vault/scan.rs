@@ -71,11 +71,11 @@ fn build_tree(dir: &Path, notes: &mut Vec<(String, String)>, linked: bool) -> Ve
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_string();
-            notes.push((stem, path.to_string_lossy().to_string()));
+            notes.push((stem, super::path_str(&path)));
         }
         nodes.push(FileNode {
             name,
-            path: path.to_string_lossy().to_string(),
+            path: super::path_str(&path),
             is_dir,
             children,
         });
@@ -196,7 +196,7 @@ pub fn list_markdown_files(root: String) -> Result<Vec<(String, String)>, String
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
-        files.push((stem, path.to_string_lossy().to_string()));
+        files.push((stem, super::path_str(&path)));
     }
     Ok(files)
 }
@@ -214,7 +214,7 @@ pub fn list_encrypted_notes(root: String) -> Result<Vec<String>, String> {
         let mut head = [0u8; 7];
         if let Ok(mut f) = fs::File::open(&path) {
             if f.read_exact(&mut head).is_ok() && crypto::is_encrypted(&head) {
-                out.push(path.to_string_lossy().to_string());
+                out.push(super::path_str(&path));
             }
         }
     }
@@ -249,7 +249,7 @@ pub fn search_vault_keyed(
             for (i, line) in content.lines().enumerate() {
                 if line.to_lowercase().contains(&query_lc) {
                     hits.push(SearchHit {
-                        path: path.to_string_lossy().to_string(),
+                        path: super::path_str(path),
                         name: path
                             .file_name()
                             .unwrap_or_default()
@@ -373,7 +373,7 @@ pub(crate) fn backlinks_keyed(
     let target = name.trim().to_lowercase();
     let mut found = Vec::new();
     for path in index::candidates(root, &target, !keys.is_empty()) {
-        let path = path.to_string_lossy().to_string();
+        let path = super::path_str(&path);
         if path == exclude {
             continue;
         }
@@ -562,7 +562,7 @@ pub fn code_notes(root: String) -> Result<Vec<CodeNote>, String> {
             read_note(p, &KeySet::new())
                 .is_some_and(|(c, _)| c.lines().any(|l| l.trim_start().starts_with("```")))
         })
-        .map(|p| p.to_string_lossy().to_string())
+        .map(|p| super::path_str(&p))
         .collect();
     Ok(notes
         .into_iter()
@@ -603,7 +603,7 @@ pub(crate) fn open_tasks_keyed(root: &str, keys: &KeySet) -> Result<Vec<SearchHi
             for (i, line) in content.lines().enumerate() {
                 if let Some(c) = task_re.captures(line) {
                     hits.push(SearchHit {
-                        path: path.to_string_lossy().to_string(),
+                        path: super::path_str(&path),
                         name: path
                             .file_stem()
                             .unwrap_or_default()
@@ -646,14 +646,14 @@ pub(crate) fn unlinked_mentions_keyed(
     let mut hits = Vec::new();
     for path in index::candidates(root, &name.to_lowercase(), !keys.is_empty()) {
         let path = path.as_path();
-        if path.to_string_lossy() == exclude {
+        if super::path_str(path) == exclude {
             continue;
         }
         if let Some((content, _)) = read_note(path, keys) {
             for (i, line) in content.lines().enumerate() {
                 if word_re.is_match(line) && !link_re.is_match(line) {
                     hits.push(SearchHit {
-                        path: path.to_string_lossy().to_string(),
+                        path: super::path_str(path),
                         name: path
                             .file_name()
                             .unwrap_or_default()

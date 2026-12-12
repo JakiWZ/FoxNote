@@ -14,6 +14,17 @@ fn git_binary() -> Option<PathBuf> {
     tool_binary("git")
 }
 
+/// Keeps Windows from flashing a console window for each command-line tool we start.
+pub(crate) fn no_window(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 /// Finds a command-line tool (`git`, `gh`, `glab`) the same way for all of them.
 pub(crate) fn tool_binary(name: &str) -> Option<PathBuf> {
     let dirs = [
@@ -29,7 +40,7 @@ pub(crate) fn tool_binary(name: &str) -> Option<PathBuf> {
         }
     }
     // Last resort: let the OS resolve it from whatever PATH exists.
-    Command::new(name)
+    no_window(&mut Command::new(name))
         .arg("--version")
         .output()
         .ok()
@@ -67,6 +78,7 @@ pub(crate) fn command(bin: impl AsRef<std::ffi::OsStr>) -> Command {
     }
     // A GUI app has no terminal to answer a login prompt: fail instead of hanging.
     cmd.env("GIT_TERMINAL_PROMPT", "0");
+    no_window(&mut cmd);
     cmd
 }
 
@@ -104,7 +116,7 @@ pub struct GitAvailability {
 pub fn git_available() -> GitAvailability {
     match git_binary() {
         Some(bin) => {
-            let version = Command::new(&bin)
+            let version = no_window(&mut Command::new(&bin))
                 .arg("--version")
                 .output()
                 .ok()

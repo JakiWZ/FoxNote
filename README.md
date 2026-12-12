@@ -51,7 +51,7 @@ cd src-tauri && cargo test
 
 `--no-verify` skips them once. On GitHub, Actions only builds releases (on a tag) and runs a weekly audit. The other workflows (tests, static analysis, cross-platform build check, e2e, fuzzing) start by hand from *Actions → Run workflow*: run the build check before tagging a release.
 
-On macOS the app bundles a local AI engine (`llama-server`). Run `bash scripts/build-llama-server.sh` once (needs `cmake`) before `tauri dev` or `tauri build`.
+The app bundles a local AI engine (`llama-server`). Run `bash scripts/build-llama-server.sh` once (needs `cmake`) before `tauri dev` or `tauri build`.
 
 ## Tech stack
 

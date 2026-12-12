@@ -61,10 +61,7 @@ pub fn run() {
         })
         .setup(|app| {
             unfurl::prune_cache(app.handle());
-            // The engine only ever runs on macOS.
-            if cfg!(target_os = "macos") {
-                engine::clean_leftover();
-            }
+            engine::clean_leftover();
             #[cfg(target_os = "macos")]
             app.set_menu(menu_with_quit(app.handle())?)?;
             Ok(())

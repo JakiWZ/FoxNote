@@ -36,5 +36,12 @@ jobs:
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
           workspaces: "./src-tauri -> target"
+      # The config lists the llama-server sidecar; an empty stub is enough here.
+      - name: Stub llama-server sidecar
+        shell: bash
+        run: |
+          mkdir -p src-tauri/binaries
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=.exe
+          touch "src-tauri/binaries/llama-server-$(rustc --print host-tuple)$ext"
       - run: cargo test --workspace
         working-directory: src-tauri

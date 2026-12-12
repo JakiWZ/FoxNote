@@ -1,2 +1,4 @@
-// The engine sidecar ships for macOS only. Read at call time so tests can mock it.
-export const hasLocalAi = () => /Mac/.test(navigator.platform);
+/** A path from the system (folder picker, home) with `/` between folders, as the app
+ *  handles every path. Only on Windows: elsewhere `\\` can be part of a name. */
+export const slashed = (path: string) =>
+  /Win/.test(navigator.platform) ? path.replace(/\\/g, "/") : path;

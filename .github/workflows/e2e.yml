@@ -49,6 +49,13 @@ jobs:
       - name: Installa tauri-driver
         run: cargo install tauri-driver --locked
 
+      # The config lists the llama-server sidecar; an empty stub is enough here.
+      - name: Stub llama-server sidecar
+        shell: bash
+        run: |
+          mkdir -p src-tauri/binaries
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=.exe
+          touch "src-tauri/binaries/llama-server-$(rustc --print host-tuple)$ext"
       - name: Compila l'app
         run: npm run tauri build -- --no-bundle
 

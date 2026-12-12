@@ -219,6 +219,17 @@ pub(crate) fn safe_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A path as the frontend handles it: `/` between folders on Windows too, where
+/// the file APIs accept both.
+pub(crate) fn path_str(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    if cfg!(windows) {
+        s.replace('\\', "/")
+    } else {
+        s.into_owned()
+    }
+}
+
 /// Verify that `child` resolves inside `base` (defends against traversal).
 pub(crate) fn assert_within(base: &Path, child: &Path) -> Result<(), String> {
     let base = base.canonicalize().map_err(|e| e.to_string())?;

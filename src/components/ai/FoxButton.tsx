@@ -1,6 +1,5 @@
 import { useRef } from "react";
 import Icon from "../shell/Icon";
-import { hasLocalAi } from "../../lib/platform";
 import FoxChat, { type FoxChatState } from "./FoxChat";
 
 interface Props {
@@ -17,7 +16,7 @@ interface Props {
 /** The fox circle in the right bar and the chat anchored above it. */
 export default function FoxButton({ chat, open, setOpen, openSettings, showFox, focusFallback, askConfirm }: Props) {
   const circleRef = useRef<HTMLButtonElement>(null);
-  const showCircle = showFox && hasLocalAi();
+  const showCircle = showFox;
   return (
     <div className="fox-anchor">
       {showCircle && (

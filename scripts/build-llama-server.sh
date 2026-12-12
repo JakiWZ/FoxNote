@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Builds a static llama-server and puts it where Tauri's externalBin expects it:
 # src-tauri/binaries/llama-server-<target-triple>.
-# Usage: scripts/build-llama-server.sh [aarch64-apple-darwin|x86_64-apple-darwin|universal-apple-darwin]
+# Usage: scripts/build-llama-server.sh [target-triple]   (default: this machine)
+# macOS uses the GPU (Metal); Windows and Linux use the CPU only: a GPU build
+# would need drivers the user may not have, and would not start without them.
 set -euo pipefail
 
 TAG=b13034
@@ -16,6 +18,7 @@ case "$TARGET" in
   aarch64-apple-darwin) ARCHS=(arm64) ;;
   x86_64-apple-darwin) ARCHS=(x86_64) ;;
   universal-apple-darwin) ARCHS=(arm64 x86_64) ;;
+  x86_64-unknown-linux-gnu | aarch64-unknown-linux-gnu | x86_64-pc-windows-msvc) ARCHS=() ;;
   *) echo "unsupported target: $TARGET" >&2; exit 1 ;;
 esac
 
@@ -27,8 +30,27 @@ if [[ "$(git -C "$SRC" rev-parse HEAD)" != "$COMMIT"* ]]; then
   exit 1
 fi
 
-BINS=()
 mkdir -p "$OUT"
+
+if [ "${#ARCHS[@]}" -eq 0 ]; then
+  build="$SRC/build-$TARGET"
+  # No OpenMP and a static C runtime: nothing to install on the user's machine.
+  cmake -S "$SRC" -B "$build" -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
+    -DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF \
+    -DGGML_NATIVE=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
+  cmake --build "$build" --config Release --target llama-server -j "${NUMBER_OF_PROCESSORS:-$(getconf _NPROCESSORS_ONLN)}"
+  case "$TARGET" in
+    *windows*) bin="$build/bin/Release/llama-server.exe" dest="$OUT/llama-server-$TARGET.exe" ;;
+    *) bin="$build/bin/llama-server" dest="$OUT/llama-server-$TARGET" ;;
+  esac
+  cp "$bin" "$dest"
+  "$dest" --version
+  echo "built $dest"
+  exit 0
+fi
+
+BINS=()
 for arch in "${ARCHS[@]}"; do
   build="$SRC/build-$arch"
   # GGML_NATIVE=OFF: -mcpu=native breaks the x86_64 cross build and would make

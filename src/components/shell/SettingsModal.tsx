@@ -18,7 +18,6 @@ import {
   type SetFn,
   type SettingDef,
 } from "./settingDefs";
-import { hasLocalAi } from "../../lib/platform";
 
 interface Props {
   settings: Settings;
@@ -88,7 +87,6 @@ export default function SettingsModal({
 
   // Categories and settings of switched-off modules leave as soon as the box is unticked.
   const catOn = (id: Category) => {
-    if (id === "ia" && !hasLocalAi()) return false;
     const m = CATEGORIES.find((c) => c.id === id)?.module;
     return !m || isOn(draft.modules, m);
   };

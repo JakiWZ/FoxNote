@@ -49,7 +49,6 @@ import { useGlobalHotkeys } from "./hooks/useGlobalHotkeys";
 import { useDiskReconcile } from "./hooks/useDiskReconcile";
 import { useFoxChat } from "./hooks/useFoxChat";
 import { useFoxShell } from "./hooks/useFoxShell";
-import { hasLocalAi } from "./lib/platform";
 import type { AiAction } from "./lib/aiPrompts";
 import "./styles.css";
 
@@ -544,7 +543,6 @@ export default function App() {
         refreshTree,
         notify,
         setGitRefresh,
-        localAi: hasLocalAi(),
         openFox,
         runAiAction,
       }), settings.modules, (key) =>

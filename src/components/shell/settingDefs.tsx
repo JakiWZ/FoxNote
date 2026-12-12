@@ -496,7 +496,7 @@ export const SETTING_DEFS: SettingDef[] = [
   {
     cat: "ia",
     title: "Usa l'IA locale",
-    hint: "Comandi IA con un modello sul tuo Mac: le note non escono dal computer.",
+    hint: "Comandi IA con un modello sul tuo computer: le note non escono dal computer.",
     render: (d, set) => (
       <input
         type="checkbox"
