@@ -129,7 +129,7 @@ describe("GitPanel — repository con modifiche", () => {
     expect(calls.some((c) => c.cmd === "git_push")).toBe(false);
   });
 
-  it.fails("after a commit whose push failed, shows what is left to commit", async () => {
+  it("after a commit whose push failed, shows what is left to commit", async () => {
     const handlers: Record<string, unknown> = {
       ...withChanges([file("a.md", "M", " ")]),
       git_commit: "ok",

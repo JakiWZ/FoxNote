@@ -91,10 +91,11 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
     try {
       await fn();
       if (done) onNotify(done);
-      await refresh();
     } catch (e) {
       onNotify(String(e));
     } finally {
+      // Also after a failure: a commit stays even when its push does not go through.
+      await refresh().catch(() => {});
       setBusy(false);
     }
   };

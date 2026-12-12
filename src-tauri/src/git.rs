@@ -256,7 +256,9 @@ pub struct GitBranch {
 
 #[tauri::command]
 pub fn git_branch(root: String) -> Result<GitBranch, String> {
-    let mut name = run(&root, &["rev-parse", "--abbrev-ref", "HEAD"])?
+    // Before the first commit HEAD names a branch that does not exist yet.
+    let mut name = run(&root, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .or_else(|_| run(&root, &["symbolic-ref", "--short", "HEAD"]))?
         .trim()
         .to_string();
     // `--abbrev-ref HEAD` returns the literal string "HEAD" for a detached
@@ -305,7 +307,8 @@ pub fn git_unstage(root: String, paths: Vec<String>) -> Result<(), String> {
     if paths.is_empty() {
         return Ok(());
     }
-    let mut args = vec!["restore", "--staged", "--"];
+    // Not `restore --staged`: it fails before the first commit.
+    let mut args = vec!["reset", "--quiet", "--"];
     args.extend(paths.iter().map(|s| s.as_str()));
     run(&root, &args).map(|_| ())
 }
@@ -365,6 +368,9 @@ pub fn parse_log(raw: &str) -> Vec<GitCommit> {
 
 #[tauri::command]
 pub fn git_log(root: String, limit: u32) -> Result<Vec<GitCommit>, String> {
+    if run(&root, &["rev-parse", "--verify", "HEAD"]).is_err() {
+        return Ok(Vec::new()); // no commits yet
+    }
     let fmt = "--pretty=format:%h\u{1f}%an\u{1f}%ar\u{1f}%s\u{1e}";
     let n = format!("-{limit}");
     let raw = run(&root, &["log", &n, fmt])?;
@@ -831,7 +837,6 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "branch of a new repository")]
     fn a_repository_without_commits_can_be_used() {
         let dir = std::env::temp_dir().join(format!("foxnote_unborn_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

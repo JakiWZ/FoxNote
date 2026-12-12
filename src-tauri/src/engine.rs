@@ -502,9 +502,13 @@ mod tests {
 
     #[test]
     fn free_port_is_nonzero_and_bindable() {
-        let p = free_port().unwrap();
-        assert_ne!(p, 0);
-        TcpListener::bind(("127.0.0.1", p)).unwrap();
+        // The tests that run in parallel can take the port in between: try a few.
+        let bindable = (0..5).any(|_| {
+            let p = free_port().unwrap();
+            assert_ne!(p, 0);
+            TcpListener::bind(("127.0.0.1", p)).is_ok()
+        });
+        assert!(bindable);
     }
 
     #[test]
