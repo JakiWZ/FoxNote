@@ -91,6 +91,8 @@ describe("fox agent", () => {
     expect(chatTurn.mock.calls[0][0].tools?.length).toBeGreaterThan(0);
     expect(chatTurn.mock.calls[0][0].messages[0].content).toMatch(/Puoi agire su FoxNote/);
     expect(chatTurn.mock.calls[0][0].messages[0].content).toMatch(/non fare un'azione diversa/);
+    // Without this the small models refuse plain questions ("no tool can do sums").
+    expect(chatTurn.mock.calls[0][0].messages[0].content).toMatch(/a domande, calcoli e richieste di testo rispondi direttamente/);
   });
 
   it("waits for «Esegui» before an action that changes notes", async () => {
