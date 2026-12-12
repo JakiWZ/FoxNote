@@ -2646,6 +2646,26 @@ fn one_scan_gives_the_same_notes_and_locks_as_the_separate_walks() {
     assert!(scan_vault(dir.join("a.md").to_string_lossy().into()).is_err());
 }
 
+fn count_nodes(nodes: &[FileNode]) -> usize {
+    nodes.iter().map(|n| 1 + count_nodes(&n.children)).sum()
+}
+
+/// A link to a folder above itself was walked again at every level: one link
+/// gave 32 nested copies of the vault, two never finished.
+#[cfg(unix)]
+#[test]
+#[should_panic(expected = "a linked folder is walked once")]
+fn a_link_to_its_own_folder_does_not_repeat_the_vault() {
+    let dir = tempdir("link_loop");
+    fs::write(dir.join("nota.md"), "x").unwrap();
+    std::os::unix::fs::symlink(&*dir, dir.join("a")).unwrap();
+    let scan = scan_vault(dir.to_string_lossy().into()).unwrap();
+    assert!(
+        count_nodes(&scan.tree) <= 4,
+        "a linked folder is walked once"
+    );
+}
+
 #[test]
 fn open_tasks_lists_only_unchecked_tasks_with_their_line() {
     let root = tempdir("open_tasks");
