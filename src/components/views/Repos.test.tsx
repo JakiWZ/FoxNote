@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import Repos from "./Repos";
-import { gitClone, gitGraph, localRepos, readFile, repoNotes, writeFile, remoteRepos, repoFetch, repoPull, repoStates, type RemoteRepo, type RepoState } from "../../lib/api";
+import { gitClone, gitGraph, gitTrust, localRepos, readFile, repoNotes, writeFile, remoteRepos, repoFetch, repoPull, repoStates, type RemoteRepo, type RepoState } from "../../lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 
 vi.mock("../../lib/api", () => ({
-  remoteRepos: vi.fn(), localRepos: vi.fn(), gitClone: vi.fn(), repoStates: vi.fn(), readFile: vi.fn(), writeFile: vi.fn(), repoNotes: vi.fn(), repoFetch: vi.fn(), repoPull: vi.fn(), gitGraph: vi.fn(), gitCommitFiles: vi.fn(), gitBranches: vi.fn().mockResolvedValue([]), gitCommitDiff: vi.fn(),
+  remoteRepos: vi.fn(), localRepos: vi.fn(), gitClone: vi.fn(), repoStates: vi.fn(), readFile: vi.fn(), writeFile: vi.fn(), repoNotes: vi.fn(), repoFetch: vi.fn(), repoPull: vi.fn(), gitGraph: vi.fn(), gitTrust: vi.fn(), gitCommitFiles: vi.fn(), gitBranches: vi.fn().mockResolvedValue([]), gitCommitDiff: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/api/path", () => ({ homeDir: vi.fn().mockResolvedValue("/Users/me") }));
@@ -187,6 +187,20 @@ describe("Repos", () => {
     render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
     fireEvent.click(await screen.findByText("Aggiorna (pull)"));
     expect(await screen.findByText(/Not possible to fast-forward/)).toBeTruthy();
+  });
+
+  it("asks before running git in a clone, and shows its state once authorized", async () => {
+    vi.mocked(repoStates).mockResolvedValueOnce([state({ branch: null, error: "Git non è autorizzato", untrusted: true })]);
+    vi.mocked(repoStates).mockResolvedValue([state({ changed: 2 })]);
+    vi.mocked(gitTrust).mockRejectedValueOnce("disco pieno").mockResolvedValue();
+    render(<Repos vault="/v" repoFolders={[]} openTerminalAt={vi.fn()} openFile={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mi fido di tutti (1)" }));
+    expect(await screen.findByText("disco pieno")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Mi fido" }));
+    expect(await screen.findByText("main · 2 file modificati")).toBeTruthy();
+    expect(gitTrust).toHaveBeenLastCalledWith([fox]);
+    expect(screen.queryByText("disco pieno")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Mi fido/ })).toBeNull();
   });
 
   it("hides fetch and pull for a clone without upstream, and shows a state error", async () => {

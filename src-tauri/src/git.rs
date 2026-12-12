@@ -132,8 +132,18 @@ pub(crate) fn not_found(tool: &str) -> String {
     format!("{tool} non trovato. Installalo{how} e riapri FoxNote.")
 }
 
-/// Run a git subcommand inside `root`, returning stdout on success.
+/// Run a git subcommand inside `root`, returning stdout on success. Only in a
+/// folder the user trusts: see `git_trust`.
 pub(crate) fn run(root: &str, args: &[&str]) -> Result<String, String> {
+    if !crate::git_trust::is_trusted(root) {
+        return Err(crate::git_trust::UNTRUSTED.into());
+    }
+    run_unchecked(root, args)
+}
+
+/// `run` for the subcommands that start none of the repository's own commands:
+/// `init`, and those that only read its config.
+pub(crate) fn run_unchecked(root: &str, args: &[&str]) -> Result<String, String> {
     let bin = git_binary().ok_or_else(|| not_found("git"))?;
     let out = command(bin)
         .args(args)
@@ -185,7 +195,7 @@ pub fn git_available() -> GitAvailability {
 
 #[tauri::command]
 pub fn git_is_repo(root: String) -> bool {
-    run(&root, &["rev-parse", "--is-inside-work-tree"])
+    run_unchecked(&root, &["rev-parse", "--is-inside-work-tree"])
         .map(|s| s.trim() == "true")
         .unwrap_or(false)
 }
@@ -558,7 +568,13 @@ pub fn git_diff(root: String, path: String, staged: bool) -> Result<String, Stri
 
 #[tauri::command]
 pub fn git_init(root: String) -> Result<String, String> {
-    run(&root, &["init"])
+    // Trusted only if this `.git` is ours: one already here may hold anything.
+    let ours = !std::path::Path::new(&root).join(".git").exists();
+    let out = run_unchecked(&root, &["init"])?;
+    if ours {
+        crate::git_trust::add(&[root])?;
+    }
+    Ok(out)
 }
 
 #[tauri::command]
@@ -663,7 +679,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("foxnote_graph_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let root = dir.to_string_lossy().to_string();
-        run(&root, &["init", "-q"]).unwrap();
+        run_unchecked(&root, &["init", "-q"]).unwrap();
+        crate::git_trust::add(std::slice::from_ref(&root)).unwrap();
         let out = dir.join("leak.txt");
         let evil = format!("--output={}", out.display());
         assert!(git_graph(root.clone(), 10, Some(evil)).is_err());
@@ -676,8 +693,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("foxnote_cdiff_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let root = dir.to_string_lossy().to_string();
-        let git = |a: &[&str]| run(&root, a).unwrap();
+        let git = |a: &[&str]| run_unchecked(&root, a).unwrap();
         git(&["init", "-q"]);
+        crate::git_trust::add(std::slice::from_ref(&root)).unwrap();
         std::fs::write(dir.join("a 🦊.txt"), "uno\ndue\ntre\nquattro\n").unwrap();
         git(&["add", "."]);
         git(&[
@@ -812,7 +830,7 @@ mod tests {
         std::fs::create_dir_all(&repo).unwrap();
         let root = repo.to_string_lossy().into_owned();
         let remote = remote.to_string_lossy().into_owned();
-        run(&root, &["init", "--bare", &remote]).unwrap();
+        run_unchecked(&root, &["init", "--bare", &remote]).unwrap();
         git_init(root.clone()).unwrap();
         for args in [
             ["config", "user.name", "Ada"],
@@ -820,15 +838,15 @@ mod tests {
             ["config", "commit.gpgsign", "false"],
             ["config", "push.autoSetupRemote", "false"],
         ] {
-            run(&root, &args).unwrap();
+            run_unchecked(&root, &args).unwrap();
         }
         git_set_remote(root.clone(), remote.clone()).unwrap();
         std::fs::write(repo.join("a.md"), "a").unwrap();
-        run(&root, &["add", "a.md"]).unwrap();
+        run_unchecked(&root, &["add", "a.md"]).unwrap();
         git_commit(root.clone(), "uno".into()).unwrap();
 
         let pushed = git_push(root.clone());
-        let log = run(&remote, &["log", "--all", "--format=%s"]);
+        let log = run_unchecked(&remote, &["log", "--all", "--format=%s"]);
         let again = git_push(root);
         std::fs::remove_dir_all(&base).unwrap();
         pushed.unwrap();
@@ -842,7 +860,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let root = dir.to_string_lossy().into_owned();
-        run(&root, &["init", "-b", "main"]).unwrap();
+        run_unchecked(&root, &["init", "-b", "main"]).unwrap();
+        crate::git_trust::add(std::slice::from_ref(&root)).unwrap();
         std::fs::write(dir.join("a.md"), "a").unwrap();
 
         let branch = git_branch(root.clone());
@@ -862,11 +881,10 @@ mod tests {
     /// A vault received from someone else can carry a `.git` whose config names
     /// commands, and `git status` runs them.
     #[test]
-    #[should_panic(expected = "a command of the repository ran")]
     fn a_repository_the_user_does_not_trust_runs_nothing() {
         let dir = crate::test_dir::TestDir::new("foxnote_hostile 🦊");
         let root = crate::vault::path_str(&dir);
-        let git = |args: &[&str]| run(&root, args).unwrap();
+        let git = |args: &[&str]| run_unchecked(&root, args).unwrap();
         git(&["init", "-q"]);
         std::fs::write(dir.join("a.md"), "a").unwrap();
         git(&["add", "."]);
@@ -875,12 +893,20 @@ mod tests {
         git(&["config", "core.fsmonitor", "echo x > .git/ran; false"]);
         std::fs::write(dir.join("a.md"), "changed").unwrap();
 
-        let _ = git_status(root.clone());
-        let _ = git_diff(root.clone(), "a.md".into(), false);
-        let _ = crate::repos::repo_states(vec![root]);
-        assert!(
-            !dir.join(".git/ran").exists(),
-            "a command of the repository ran"
+        let ran = dir.join(".git/ran");
+        assert!(git_is_repo(root.clone()));
+        git_init(root.clone()).unwrap(); // must not authorize a `.git` it did not make
+        assert_eq!(
+            git_status(root.clone()).err().unwrap(),
+            crate::git_trust::UNTRUSTED
         );
+        assert!(git_diff(root.clone(), "a.md".into(), false).is_err());
+        assert!(crate::repos::repo_states(vec![root.clone()])[0].untrusted);
+        assert!(!ran.exists(), "a command of the repository ran");
+
+        // Once the user agrees git works as usual, the repository's commands included.
+        crate::git_trust::git_trust(vec![root.clone()]).unwrap();
+        git_status(root).unwrap();
+        assert!(ran.exists());
     }
 }

@@ -99,10 +99,12 @@ export function repoNoteText(r: RemoteRepo): string {
 export function summarizeRepos(states: RepoState[]): string {
   const changed = states.filter((s) => s.changed > 0).length;
   const behind = states.filter((s) => (s.branch?.behind ?? 0) > 0).length;
+  const untrusted = states.filter((s) => s.untrusted).length;
   return [
     `${states.length} repo sul Mac`,
     changed > 0 && `${changed} con modifiche`,
     behind > 0 && `${behind} da aggiornare`,
+    untrusted > 0 && `${untrusted} da autorizzare`,
   ].filter(Boolean).join(" · ");
 }
 

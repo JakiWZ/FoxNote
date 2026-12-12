@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import Dashboard from "./Dashboard";
-import { codeNotes, gitBranch, gitIsRepo, gitStatus, lifeData, localRepos, openTasks, repoStates, projects, type GitFile, type SearchHit } from "../../lib/api";
+import { codeNotes, gitBranch, gitIsRepo, gitStatus, gitTrusted, lifeData, localRepos, openTasks, repoStates, projects, type GitFile, type SearchHit } from "../../lib/api";
 
 vi.mock("../../lib/api", () => ({
-  openTasks: vi.fn(), projects: vi.fn(), codeNotes: vi.fn(), gitIsRepo: vi.fn(), gitBranch: vi.fn(), gitStatus: vi.fn(),
+  openTasks: vi.fn(), projects: vi.fn(), codeNotes: vi.fn(), gitIsRepo: vi.fn(), gitTrusted: vi.fn(), gitBranch: vi.fn(), gitStatus: vi.fn(),
   localRepos: vi.fn(), repoStates: vi.fn(), lifeData: vi.fn(),
 }));
 const tasksMock = vi.mocked(openTasks);
@@ -14,6 +14,8 @@ beforeEach(() => {
   projectsMock.mockResolvedValue([]);
   vi.mocked(codeNotes).mockResolvedValue([]);
   vi.mocked(gitIsRepo).mockResolvedValue(false);
+  vi.mocked(gitTrusted).mockResolvedValue(true);
+  vi.mocked(gitStatus).mockClear();
   vi.mocked(localRepos).mockResolvedValue([]);
   vi.mocked(repoStates).mockResolvedValue([]);
   vi.mocked(lifeData).mockResolvedValue({ counts: {}, notes: {}, deadlines: [] });
@@ -135,6 +137,14 @@ describe("Dashboard", () => {
     vi.mocked(gitStatus).mockResolvedValue([]);
     setup([]);
     expect(await screen.findByText("main · nessuna modifica · nessun remoto")).toBeTruthy();
+  });
+
+  it("does not run git in a folder the user has not authorized", async () => {
+    vi.mocked(gitIsRepo).mockResolvedValue(true);
+    vi.mocked(gitTrusted).mockResolvedValue(false);
+    setup([]);
+    expect(await screen.findByText("Apri il pannello Git per autorizzare questa cartella")).toBeTruthy();
+    expect(gitStatus).not.toHaveBeenCalled();
   });
 
   it("does not break when git fails", async () => {

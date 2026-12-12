@@ -48,6 +48,9 @@ export interface GitCommit {
 
 export const gitAvailable = () => invoke<GitAvailability>("git_available");
 export const gitIsRepo = (root: string) => invoke<boolean>("git_is_repo", { root });
+/** Whether the user lets git run in this folder: a repository can name commands that git runs. */
+export const gitTrusted = (root: string) => invoke<boolean>("git_trusted", { root });
+export const gitTrust = (paths: string[]) => invoke<void>("git_trust", { paths });
 export const gitStatus = (root: string) => invoke<GitFile[]>("git_status", { root });
 export const gitBranch = (root: string) => invoke<GitBranch>("git_branch", { root });
 export const gitStage = (root: string, paths: string[]) =>
@@ -401,6 +404,8 @@ export interface RepoState {
   branch: GitBranch | null;
   changed: number;
   error: string | null;
+  /** The user has not let git run in this folder yet. */
+  untrusted?: boolean;
 }
 export const repoStates = (paths: string[]) => invoke<RepoState[]>("repo_states", { paths });
 export const repoFetch = (path: string) => invoke<RepoState>("repo_fetch", { path });

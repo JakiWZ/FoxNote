@@ -3,6 +3,7 @@ pub(crate) mod crypto;
 mod engine;
 mod fuzz;
 mod git;
+mod git_trust;
 mod models;
 mod nav_guard;
 mod repos;
@@ -62,6 +63,11 @@ pub fn run() {
         .setup(|app| {
             unfurl::prune_cache(app.handle());
             engine::clean_leftover();
+            // Without the folder the list lasts only for the session: FoxNote asks again.
+            match app.path().app_config_dir() {
+                Ok(dir) => git_trust::init(dir.join("git-trusted.json")),
+                Err(e) => eprintln!("app_config_dir failed: {e}"),
+            }
             #[cfg(target_os = "macos")]
             app.set_menu(menu_with_quit(app.handle())?)?;
             Ok(())
@@ -75,6 +81,8 @@ pub fn run() {
             // git
             git::git_available,
             git::git_is_repo,
+            git_trust::git_trusted,
+            git_trust::git_trust,
             git::git_status,
             git::git_branch,
             git::git_stage,

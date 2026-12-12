@@ -132,6 +132,7 @@ describe("summarizeRepos", () => {
   it("counts clones, changes and pending updates", () => {
     expect(summarizeRepos([])).toBe("0 repo sul Mac");
     expect(summarizeRepos([st(0, 0), st(2, 0), st(1, 3), st(0, null)])).toBe("4 repo sul Mac · 2 con modifiche · 1 da aggiornare");
+    expect(summarizeRepos([st(0, 0), { ...st(0, null), untrusted: true }])).toBe("2 repo sul Mac · 1 da autorizzare");
   });
 });
 

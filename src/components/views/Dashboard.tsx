@@ -1,18 +1,19 @@
 // Daily dashboard: developer, today and projects, and life at a glance.
 import { useEffect, useState } from "react";
 import {
-  codeNotes, gitBranch, gitIsRepo, gitStatus, localRepos, openTasks, repoStates, projects as loadProjects,
+  codeNotes, gitBranch, gitIsRepo, gitStatus, gitTrusted, localRepos, openTasks, repoStates, projects as loadProjects,
   type CodeNote, type GitBranch, type Project, type SearchHit,
 } from "../../lib/api";
 import { describeGit, summarizeRepos } from "../../lib/repos";
 import LifeTile from "./LifeTile";
 import { featureOn, isOn, type ModuleId } from "../../lib/modules";
 
-/** Vault git state: null while loading, "none" when the vault is not a repository. */
-type VaultGit = { branch: GitBranch; changed: number } | "none" | null;
+/** Vault git state: null while loading, "none" when the vault is not a repository, "untrusted" until the user lets git run there. */
+type VaultGit = { branch: GitBranch; changed: number } | "none" | "untrusted" | null;
 
 async function loadGit(vault: string): Promise<VaultGit> {
   if (!(await gitIsRepo(vault))) return "none";
+  if (!(await gitTrusted(vault))) return "untrusted";
   const [branch, files] = await Promise.all([gitBranch(vault), gitStatus(vault)]);
   return { branch, changed: files.length };
 }
@@ -100,6 +101,8 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
               <p className="dashboard-empty">Caricamento…</p>
             ) : vaultGit === "none" ? (
               <p className="dashboard-empty">Il vault non è un repository git</p>
+            ) : vaultGit === "untrusted" ? (
+              <p className="dashboard-empty">Apri il pannello Git per autorizzare questa cartella</p>
             ) : (
               <p className="dashboard-git">{describeGit(vaultGit.branch, vaultGit.changed)}</p>
             )}

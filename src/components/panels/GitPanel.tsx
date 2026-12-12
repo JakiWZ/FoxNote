@@ -13,6 +13,8 @@ import {
   gitDiff,
   gitInit,
   gitSetRemote,
+  gitTrust,
+  gitTrusted,
   type GitAvailability,
   type GitBranch,
   type GitCommit,
@@ -50,6 +52,7 @@ const shortName = (p: string) => p.split("/").pop() || p;
 export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
   const [avail, setAvail] = useState<GitAvailability | null>(null);
   const [isRepo, setIsRepo] = useState<boolean | null>(null);
+  const [trusted, setTrusted] = useState<boolean | null>(null);
   const [files, setFiles] = useState<GitFile[]>([]);
   const [branch, setBranch] = useState<GitBranch | null>(null);
   const [log, setLog] = useState<GitCommit[]>([]);
@@ -66,6 +69,9 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
     const repo = await gitIsRepo(vault);
     setIsRepo(repo);
     if (!repo) return;
+    const ok = await gitTrusted(vault);
+    setTrusted(ok);
+    if (!ok) return;
     try {
       const [s, b] = await Promise.all([gitStatus(vault), gitBranch(vault)]);
       setFiles(s);
@@ -80,10 +86,10 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
   }, [refresh, refreshKey]);
 
   useEffect(() => {
-    if (tab === "history" && isRepo) {
+    if (tab === "history" && isRepo && trusted) {
       gitLog(vault).then(setLog).catch((e) => onNotify(String(e)));
     }
-  }, [tab, isRepo, vault, onNotify]);
+  }, [tab, isRepo, trusted, vault, onNotify]);
 
   /** Wrap an action with the busy flag and a refresh, reporting failures. */
   const act = async (fn: () => Promise<unknown>, done?: string) => {
@@ -157,6 +163,23 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
           }
         >
           Imposta remote
+        </button>
+      </div>
+    );
+  }
+
+  if (isRepo && trusted === false) {
+    return (
+      <div className="git-empty">
+        <p>
+          <strong>Ti fidi di questa cartella?</strong>
+        </p>
+        <p>
+          Un repository può contenere comandi che Git esegue da solo sul tuo computer.
+          Continua solo se la cartella è tua o di una persona di cui ti fidi.
+        </p>
+        <button className="btn-primary" disabled={busy} onClick={() => act(() => gitTrust([vault]))}>
+          Mi fido, usa Git
         </button>
       </div>
     );

@@ -7,7 +7,7 @@ import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { slashed } from "../../lib/platform";
 import GitHistory from "./GitHistory";
 import {
-  gitClone, localRepos, readFile, repoNotes, writeFile, remoteRepos, repoFetch, repoPull, repoStates,
+  gitClone, gitTrust, localRepos, readFile, repoNotes, writeFile, remoteRepos, repoFetch, repoPull, repoStates,
   type ProviderRepos, type RepoState,
 } from "../../lib/api";
 import {
@@ -118,6 +118,7 @@ export default function Repos({ vault, repoFolders, openTerminalAt, openFile }: 
   const [work, setWork] = useState<Record<string, string>>({});
   /** Git state of each clone, by folder. */
   const [states, setStates] = useState<Record<string, RepoState>>({});
+  const [trustError, setTrustError] = useState<string | null>(null);
   const localPaths = (loaded?.repos ?? []).map((r) => r.local).filter((p): p is string => !!p).join("\n");
 
   useEffect(() => {
@@ -128,6 +129,18 @@ export default function Repos({ vault, repoFolders, openTerminalAt, openFile }: 
       .catch(() => { /* no states: the rows just show no git line */ });
     return () => { cancelled = true; };
   }, [localPaths]);
+
+  const untrusted = Object.values(states).filter((s) => s.untrusted).map((s) => s.path);
+  const trust = async (paths: string[]) => {
+    try {
+      await gitTrust(paths);
+      const list = await repoStates(paths);
+      setStates((s) => ({ ...s, ...Object.fromEntries(list.map((x) => [x.path, x])) }));
+      setTrustError(null);
+    } catch (e) {
+      setTrustError(String(e));
+    }
+  };
 
   /** Runs fetch or pull on a clone, one at a time per repository. */
   const sync = async (r: Repo, action: typeof repoFetch) => {
@@ -200,6 +213,17 @@ export default function Repos({ vault, repoFolders, openTerminalAt, openFile }: 
     <div className="repos">
       {groupError && <p className="repos-error">{groupError}</p>}
       <datalist id="repo-groups">{groupNames.map((g) => <option key={g} value={g} />)}</datalist>
+      {trustError && <p className="repos-error">{trustError}</p>}
+      {untrusted.length > 0 && (
+        <div className="git-empty">
+          <span>
+            Un repository può contenere comandi che Git esegue da solo: autorizza solo quelli tuoi o di persone di cui ti fidi.
+          </span>
+          <button className="btn-secondary" onClick={() => void trust(untrusted)}>
+            Mi fido di tutti ({untrusted.length})
+          </button>
+        </div>
+      )}
       {loaded.errors.map((e) => <p key={e} className="repos-error">{e}</p>)}
       <div className="base-toolbar repos-toolbar">
         <input className="base-search" placeholder="Cerca per nome o descrizione" value={filter.text} onChange={(e) => set("text", e.target.value)} aria-label="Cerca repository" />
@@ -309,7 +333,9 @@ export default function Repos({ vault, repoFolders, openTerminalAt, openFile }: 
                 {state && (
                   // Highlighted only when something needs doing; a clean clone shows just its branch.
                   <div className={pending ? "repos-git repos-git-alert" : "repos-git repos-git-quiet"}>
-                    {!b ? state.error : pending ? describeGit(b, state.changed) : [b.name, !b.upstream && "nessun remoto"].filter(Boolean).join(" · ")}
+                    {state.untrusted ? (
+                      <>Git non autorizzato · <button className="git-section-act" onClick={() => void trust([state.path])}>Mi fido</button></>
+                    ) : !b ? state.error : pending ? describeGit(b, state.changed) : [b.name, !b.upstream && "nessun remoto"].filter(Boolean).join(" · ")}
                   </div>
                 )}
                 {work[id] && !busy && <p className="repos-error">{work[id]}</p>}

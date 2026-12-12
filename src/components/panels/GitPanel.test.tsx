@@ -68,10 +68,36 @@ describe("GitPanel — cartella senza repository", () => {
   });
 });
 
+describe("GitPanel — cartella non ancora autorizzata", () => {
+  it("asks before running git, then works as usual", async () => {
+    const handlers: Record<string, unknown> = {
+      git_available: AVAILABLE, git_is_repo: true, git_trusted: false, git_branch: BRANCH, git_status: [],
+    };
+    const calls = mockGit(handlers);
+    render(<GitPanel vault="/ricevuto" onNotify={() => {}} />);
+    const button = await screen.findByRole("button", { name: /mi fido/i });
+    expect(calls.some((c) => c.cmd === "git_status" || c.cmd === "git_branch")).toBe(false);
+    handlers.git_trusted = true;
+    fireEvent.click(button);
+    expect(await screen.findByText("Nessuna modifica.")).toBeTruthy();
+    expect(calls.find((c) => c.cmd === "git_trust")!.args.paths).toEqual(["/ricevuto"]);
+  });
+
+  it("keeps asking and says why when the choice cannot be saved", async () => {
+    const onNotify = vi.fn();
+    mockGit({ git_available: AVAILABLE, git_is_repo: true, git_trusted: false, git_trust: new Error("disco pieno") });
+    render(<GitPanel vault="/v" onNotify={onNotify} />);
+    fireEvent.click(await screen.findByRole("button", { name: /mi fido/i }));
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith(expect.stringContaining("disco pieno")));
+    expect(screen.getByText("Ti fidi di questa cartella?")).toBeTruthy();
+  });
+});
+
 describe("GitPanel — repository con modifiche", () => {
   const withChanges = (files: unknown[]) => ({
     git_available: AVAILABLE,
     git_is_repo: true,
+    git_trusted: true,
     git_branch: BRANCH,
     git_status: files,
   });
