@@ -32,8 +32,12 @@ beforeEach(() => {
     ],
     openFile: vi.fn(),
     refreshTree: vi.fn(),
+    ...{ followPath: vi.fn() }, // shortcut: spread until ToolDeps has followPath
   };
 });
+
+// shortcut: typed access until ToolDeps has followPath
+const followPath = () => (deps as unknown as { followPath: ReturnType<typeof vi.fn> }).followPath;
 
 const call = (name: string, args: unknown) =>
   prepareCall({ id: "c", name, arguments: typeof args === "string" ? args : JSON.stringify(args) }, deps);
@@ -388,6 +392,40 @@ describe("prepareCall", () => {
     const out = await p.run();
     await out.undo!();
     expect(deps.settings.uiFontSize).toBe(15);
+  });
+
+  it.fails("closes the tab of a note it moves to the trash", async () => {
+    const p = call("delete_note", { path: "a" });
+    if (!p.ok) throw new Error(p.error);
+    await p.run();
+    expect(followPath()).toHaveBeenCalledWith("/v/a.md", null);
+  });
+
+  it.fails("open tabs follow a note it renames or moves, and come back on undo", async () => {
+    api.renameNote.mockResolvedValue({ path: "/v/b.md", updated: [] });
+    const r = call("rename_note", { path: "a", new_name: "b" });
+    if (!r.ok) throw new Error(r.error);
+    const out = await r.run();
+    expect(followPath()).toHaveBeenLastCalledWith("/v/a.md", "/v/b.md");
+    api.renameNote.mockResolvedValue({ path: "/v/a.md", updated: [] });
+    await out.undo!();
+    expect(followPath()).toHaveBeenLastCalledWith("/v/b.md", "/v/a.md");
+
+    api.movePath.mockResolvedValue("/v/X/a.md");
+    const m = call("move_note", { path: "a", folder: "X" });
+    if (!m.ok) throw new Error(m.error);
+    const moved = await m.run();
+    expect(followPath()).toHaveBeenLastCalledWith("/v/a.md", "/v/X/a.md");
+    api.movePath.mockResolvedValue("/v/a.md");
+    await moved.undo!();
+    expect(followPath()).toHaveBeenLastCalledWith("/v/X/a.md", "/v/a.md");
+  });
+
+  it.fails("undo of a created note closes its tab", async () => {
+    const p = call("create_note", { path: "n", content: "" });
+    if (!p.ok) throw new Error(p.error);
+    await (await p.run()).undo!();
+    expect(followPath()).toHaveBeenCalledWith("/v/n.md", null);
   });
 
   it("searches and reads notes", async () => {
