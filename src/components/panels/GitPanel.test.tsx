@@ -68,6 +68,30 @@ describe("GitPanel — cartella senza repository", () => {
   });
 });
 
+describe("GitPanel — cambio di vault", () => {
+  it("drops the changes of the old vault when they arrive last", async () => {
+    let endOld = (_: unknown) => {};
+    const file = (path: string) => [{ path, staged: " ", unstaged: "M", untracked: false, original: null }];
+    mockIPC((cmd, args) => {
+      if (cmd === "git_available") return AVAILABLE;
+      if (cmd === "git_is_repo" || cmd === "git_trusted") return true;
+      if (cmd === "git_branch") return BRANCH;
+      if (cmd !== "git_status") return null;
+      return (args as { root: string }).root === "/a" ? new Promise((r) => (endOld = r)) : file("nuovo.md");
+    });
+    const onNotify = () => {};
+    const { rerender } = render(<GitPanel vault="/a" onNotify={onNotify} />);
+    await waitFor(() => expect(endOld.length).toBe(1));
+    await new Promise((r) => setTimeout(r, 20));
+    rerender(<GitPanel vault="/b" onNotify={onNotify} />);
+    await screen.findByText("nuovo.md");
+    endOld(file("vecchio.md"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("vecchio.md")).toBeNull();
+    expect(screen.getByText("nuovo.md")).toBeTruthy();
+  });
+});
+
 describe("GitPanel — cartella non ancora autorizzata", () => {
   it("asks before running git, then works as usual", async () => {
     const handlers: Record<string, unknown> = {

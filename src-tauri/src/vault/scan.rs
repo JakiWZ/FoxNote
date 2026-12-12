@@ -204,7 +204,7 @@ pub struct VaultScan {
     pub encrypted: Vec<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn scan_vault(root: String) -> Result<VaultScan, String> {
     let dir = PathBuf::from(&root);
     if !dir.is_dir() {
@@ -230,7 +230,7 @@ pub fn scan_vault(root: String) -> Result<VaultScan, String> {
 
 /// All Markdown files as (name-without-ext, full-path) pairs — used for the
 /// graph view and [[wikilink]] resolution.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_markdown_files(root: String) -> Result<Vec<(String, String)>, String> {
     let mut files = Vec::new();
     for path in super::notes_under(&root) {
@@ -361,7 +361,7 @@ fn link_target(raw: &str) -> String {
 /// Every `[[link]]` between notes of the vault as (from, to) lowercase note
 /// names: links to missing notes and to the note itself are left out, and
 /// each pair appears once. One call instead of the frontend reading every note.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn graph_links(root: String, state: State<'_, CryptoState>) -> Vec<(String, String)> {
     graph_links_keyed(&root, &state.keys())
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   gitAvailable,
   gitIsRepo,
@@ -62,18 +62,27 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
   const [tab, setTab] = useState<Tab>("changes");
   const [diff, setDiff] = useState<{ path: string; text: string } | null>(null);
 
+  // The last refresh asked for: answers of an older one (another vault) are dropped.
+  const turnRef = useRef(0);
+
   const refresh = useCallback(async () => {
+    const turn = ++turnRef.current;
+    const old = () => turn !== turnRef.current;
     const a = await gitAvailable();
+    if (old()) return;
     setAvail(a);
     if (!a.available) return;
     const repo = await gitIsRepo(vault);
+    if (old()) return;
     setIsRepo(repo);
     if (!repo) return;
     const ok = await gitTrusted(vault);
+    if (old()) return;
     setTrusted(ok);
     if (!ok) return;
     try {
       const [s, b] = await Promise.all([gitStatus(vault), gitBranch(vault)]);
+      if (old()) return;
       setFiles(s);
       setBranch(b);
     } catch (e) {

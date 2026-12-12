@@ -4,8 +4,11 @@
 // GPG signing — the app never handles credentials itself.
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::Mutex;
 
 use serde::Serialize;
+
+use crate::crypto::lock_or_recover;
 
 /// A GUI app launched from the Dock does NOT inherit the shell's PATH, so a bare
 /// `Command::new("git")` can miss a Homebrew-only install. Look in the usual
@@ -89,6 +92,10 @@ pub(crate) fn tool_binary(name: &str) -> Option<PathBuf> {
         .map(|_| PathBuf::from(name))
 }
 
+/// One command that changes a repository at a time: they run off the main thread,
+/// and two together fail on git's `index.lock` (an automatic commit during a click).
+static WRITING: Mutex<()> = Mutex::new(());
+
 /// Variables that point git at another repository (`git rev-parse --local-env-vars`).
 /// Inherited from a parent git process (a hook, a terminal inside one), they made
 /// commands act on that repository instead of the vault: from a pre-commit hook,
@@ -119,6 +126,8 @@ pub(crate) fn command(bin: impl AsRef<std::ffi::OsStr>) -> Command {
     }
     // A GUI app has no terminal to answer a login prompt: fail instead of hanging.
     cmd.env("GIT_TERMINAL_PROMPT", "0");
+    // `status` refreshes the index when it can: the lock it takes would make a commit fail.
+    cmd.env("GIT_OPTIONAL_LOCKS", "0");
     external(&mut cmd);
     cmd
 }
@@ -169,7 +178,7 @@ pub struct GitAvailability {
     pub path: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_available() -> GitAvailability {
     match git_binary() {
         Some(bin) => {
@@ -193,7 +202,7 @@ pub fn git_available() -> GitAvailability {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_is_repo(root: String) -> bool {
     run_unchecked(&root, &["rev-parse", "--is-inside-work-tree"])
         .map(|s| s.trim() == "true")
@@ -257,7 +266,7 @@ fn from_top(path: &str) -> String {
 }
 
 /// The vault's own changes: in a bigger repository the rest is not ours to commit.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_status(root: String) -> Result<Vec<GitFile>, String> {
     let raw = run(&root, &["status", "--porcelain=v1", "-z", "--", "."])?;
     Ok(parse_status(&raw))
@@ -271,7 +280,7 @@ pub struct GitBranch {
     pub upstream: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_branch(root: String) -> Result<GitBranch, String> {
     // Before the first commit HEAD names a branch that does not exist yet.
     let mut name = run(&root, &["rev-parse", "--abbrev-ref", "HEAD"])
@@ -309,8 +318,9 @@ pub fn git_branch(root: String) -> Result<GitBranch, String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_stage(root: String, paths: Vec<String>) -> Result<(), String> {
+    let _turn = lock_or_recover(&WRITING);
     if paths.is_empty() {
         return Ok(());
     }
@@ -320,8 +330,9 @@ pub fn git_stage(root: String, paths: Vec<String>) -> Result<(), String> {
     run(&root, &args).map(|_| ())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_unstage(root: String, paths: Vec<String>) -> Result<(), String> {
+    let _turn = lock_or_recover(&WRITING);
     if paths.is_empty() {
         return Ok(());
     }
@@ -332,21 +343,24 @@ pub fn git_unstage(root: String, paths: Vec<String>) -> Result<(), String> {
     run(&root, &args).map(|_| ())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_commit(root: String, message: String) -> Result<String, String> {
+    let _turn = lock_or_recover(&WRITING);
     if message.trim().is_empty() {
         return Err("Il messaggio di commit non può essere vuoto.".into());
     }
     run(&root, &["commit", "-m", &message])
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_pull(root: String) -> Result<String, String> {
+    let _turn = lock_or_recover(&WRITING);
     run(&root, &["pull", "--rebase=false"])
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_push(root: String) -> Result<String, String> {
+    let _turn = lock_or_recover(&WRITING);
     // Never force-push: that can destroy history on the remote.
     let has_upstream = run(&root, &["rev-parse", "--abbrev-ref", "@{upstream}"]).is_ok();
     let has_origin = run(&root, &["remote", "get-url", "--", "origin"]).is_ok();
@@ -385,7 +399,7 @@ pub fn parse_log(raw: &str) -> Vec<GitCommit> {
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_log(root: String, limit: u32) -> Result<Vec<GitCommit>, String> {
     if run(&root, &["rev-parse", "--verify", "HEAD"]).is_err() {
         return Ok(Vec::new()); // no commits yet
@@ -565,7 +579,7 @@ pub fn git_commit_diff(
     run(&root, &args)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_diff(root: String, path: String, staged: bool) -> Result<String, String> {
     let mut args = vec!["diff"];
     if staged {
@@ -577,8 +591,9 @@ pub fn git_diff(root: String, path: String, staged: bool) -> Result<String, Stri
     run(&root, &args)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_init(root: String) -> Result<String, String> {
+    let _turn = lock_or_recover(&WRITING);
     // Trusted only if this `.git` is ours: one already here may hold anything.
     let ours = !std::path::Path::new(&root).join(".git").exists();
     let out = run_unchecked(&root, &["init"])?;
@@ -588,8 +603,9 @@ pub fn git_init(root: String) -> Result<String, String> {
     Ok(out)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_set_remote(root: String, url: String) -> Result<(), String> {
+    let _turn = lock_or_recover(&WRITING);
     if url.trim().is_empty() {
         return Err("L'URL del remote non può essere vuoto.".into());
     }
