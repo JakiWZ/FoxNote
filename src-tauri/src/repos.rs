@@ -557,6 +557,7 @@ mod tests {
         );
         git(&root.join(".hidden/repo"), None);
         std::fs::create_dir_all(root.join("plain")).unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink(root.join("a fox 🦊"), root.join("link")).unwrap();
 
         let found = find_repos(&[root.clone(), root.clone()], 4);

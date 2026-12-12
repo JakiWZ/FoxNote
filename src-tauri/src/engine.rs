@@ -212,8 +212,9 @@ fn parse_pids(s: &str) -> Option<(u32, u32)> {
 }
 
 fn ps(pid: u32, field: &str) -> Option<String> {
+    // `-ww`: Linux otherwise cuts a long line, and the guard would not be recognised.
     let out = Command::new("/bin/ps")
-        .args(["-p", &pid.to_string(), "-o", field])
+        .args(["-ww", "-p", &pid.to_string(), "-o", field])
         .output()
         .ok()?;
     out.status

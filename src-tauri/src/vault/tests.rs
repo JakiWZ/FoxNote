@@ -2609,6 +2609,7 @@ fn one_scan_gives_the_same_notes_and_locks_as_the_separate_walks() {
     fs::write(dir.join("immagine.png"), b"\x89PNG").unwrap();
     write_encrypted(&dir.join("Cartella 🦊/segreta.md"), "contenuto");
     fs::write(outside.join("fuori.md"), "x").unwrap();
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, dir.join("collegata")).unwrap();
     let root: String = dir.to_string_lossy().into();
 
