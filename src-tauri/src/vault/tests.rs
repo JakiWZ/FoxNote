@@ -2531,6 +2531,28 @@ fn a_watched_index_checks_only_what_changed() {
     );
 }
 
+/// A new note also changes its folder, and both can be reported together.
+#[test]
+fn a_folder_and_a_note_in_it_marked_together_are_indexed_once() {
+    let root = tempdir("marked_twice");
+    let r = root.to_str().unwrap();
+    let found = || -> Vec<String> {
+        index::candidates(r, "wombat", false)
+            .into_iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+            .collect()
+    };
+    fs::create_dir_all(root.join("sub")).unwrap();
+    index::watch(r);
+    assert!(found().is_empty());
+    fs::write(root.join("sub/new 🦊.md"), "wombat").unwrap();
+    // Not marked: only a fallback that reads the whole vault would find it.
+    fs::write(root.join("unmarked.md"), "wombat").unwrap();
+    index::mark(&root.join("sub"));
+    index::mark(&root.join("sub/new 🦊.md"));
+    assert_eq!(found(), ["new 🦊.md"], "only what was marked");
+}
+
 /// `mark_event` places an event by `starts_with(root)`. notify 9 reports
 /// paths in the form the vault was opened with, even through a symlink; with
 /// the resolved form every event would mean "check everything".

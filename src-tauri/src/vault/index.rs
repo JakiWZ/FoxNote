@@ -279,6 +279,10 @@ fn refresh_scope(
     for p in files {
         let Ok(meta) = fs::metadata(&p) else { continue };
         let key = super::path_str(&p);
+        // Listed twice when both the note and its folder changed.
+        if !seen.insert(key.clone()) {
+            continue;
+        }
         // ponytail: mtime + size, non un hash: una modifica che lascia uguali
         // entrambi (stesso nanosecondo, stessa lunghezza) non si nota. Hash
         // del contenuto se il file system avesse mtime a bassa risoluzione.
@@ -288,7 +292,6 @@ fn refresh_scope(
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_nanos() as i64);
         let size = meta.len() as i64;
-        seen.insert(key.clone());
         let old = known.get(&key);
         if old.is_some_and(|k| k.1 == mtime && k.2 == size) {
             continue;
