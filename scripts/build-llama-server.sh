@@ -32,10 +32,18 @@ fi
 
 mkdir -p "$OUT"
 
+# Source paths end up in the binary's error messages: keep this machine's folders out.
+# shortcut: not on Windows, MSVC has no documented flag for it; upgrade if it gets one.
+MAP="-ffile-prefix-map=$SRC=llama.cpp"
+case "$TARGET" in
+  *windows*) FLAGS=() ;;
+  *) FLAGS=("-DCMAKE_C_FLAGS=$MAP" "-DCMAKE_CXX_FLAGS=$MAP" "-DCMAKE_OBJC_FLAGS=$MAP" "-DCMAKE_ASM_FLAGS=$MAP") ;;
+esac
+
 if [ "${#ARCHS[@]}" -eq 0 ]; then
   build="$SRC/build-$TARGET"
   # No OpenMP and a static C runtime: nothing to install on the user's machine.
-  cmake -S "$SRC" -B "$build" -DCMAKE_BUILD_TYPE=Release \
+  cmake -S "$SRC" -B "$build" -DCMAKE_BUILD_TYPE=Release ${FLAGS[@]+"${FLAGS[@]}"} \
     -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
     -DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF \
     -DGGML_NATIVE=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
@@ -55,7 +63,7 @@ for arch in "${ARCHS[@]}"; do
   build="$SRC/build-$arch"
   # GGML_NATIVE=OFF: -mcpu=native breaks the x86_64 cross build and would make
   # the shipped binary depend on the build machine's CPU.
-  cmake -S "$SRC" -B "$build" -DCMAKE_BUILD_TYPE=Release \
+  cmake -S "$SRC" -B "$build" -DCMAKE_BUILD_TYPE=Release ${FLAGS[@]+"${FLAGS[@]}"} \
     -DCMAKE_OSX_ARCHITECTURES="$arch" \
     -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON \
     -DGGML_NATIVE=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
