@@ -5,12 +5,12 @@
 set -e
 
 # First: once pushed, a secret stays in the history.
-if command -v gitleaks >/dev/null; then
-  echo "pre-commit: secrets"
-  gitleaks git --pre-commit --staged --redact --verbose --no-banner --log-level warn
-else
-  echo "pre-commit: gitleaks not found, secrets NOT checked (https://github.com/gitleaks/gitleaks)" >&2
+if ! command -v gitleaks >/dev/null; then
+  echo "pre-commit: gitleaks not found, install it first (https://github.com/gitleaks/gitleaks)" >&2
+  exit 1
 fi
+echo "pre-commit: secrets"
+gitleaks git --pre-commit --staged --redact --verbose --no-banner --log-level warn
 
 echo "pre-commit: lint, typecheck, test"
 npm run --silent lint
