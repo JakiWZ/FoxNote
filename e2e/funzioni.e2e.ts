@@ -11,8 +11,9 @@ const remote = join(realpathSync.native(sandboxVault || "."), "remoto.git");
 const appPath = root.replaceAll("\\", "/"); // the app uses `/` on every system
 const shots = process.env.FOXNOTE_E2E_SHOTS;
 
+// 120x40, FoxNote orange.
 const PNG =
-  "iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CABzGMSjNgCRYAt8pjnQuW8k0AAAAASUVORK5CYII=";
+  "iVBORw0KGgoAAAANSUhEUgAAAHgAAAAoCAIAAAC6iKlyAAAAUklEQVR42u3QQQ0AAAgEoKtlNssaxRbOBxsJyHRxIApEi0a0aNEWRItGtGjRFkSLRrRo0YgWjWjRohEtGtGiRSNaNKJFi0a0aESLFo1o0Yj+ZwEJJJi03FEdcQAAAABJRU5ErkJggg==";
 
 const disk = (name: string) => readFileSync(join(root, name), "utf8");
 const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
@@ -112,7 +113,11 @@ describe("FoxNote — giro di tutte le funzioni", () => {
     await mode("Anteprima");
     await $(".preview h1").waitForExist();
     await until("immagine caricata", () =>
-      browser.execute(() => (document.querySelector(".preview img") as HTMLImageElement | null)?.naturalWidth === 10)
+      browser.execute(async () => {
+        const img = document.querySelector<HTMLImageElement>(".preview img");
+        // `decode` fails on an image that has a size but cannot be drawn.
+        return !!img && img.decode().then(() => img.naturalWidth === 120, () => false);
+      })
     );
     await $(".preview .katex").waitForExist();
     await $(".preview .mermaid svg").waitForExist({ timeout: 20_000 });

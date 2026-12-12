@@ -712,9 +712,10 @@ describe("Preview e toggleTaskAt vedono gli stessi task", () => {
     }
     expect(toggleTaskAt(note, boxes.length)).toBeNull();
   };
-  // Two renders per task, with code highlighting: slow when the whole suite runs at once.
-  it.each(notes)("%j", { timeout: 30_000 }, check);
-  it.each(hard)("%j", { timeout: 30_000 }, check);
+  // Two renders per task. Detecting the language of a code block takes seconds under jsdom
+  // (milliseconds in the app), and over 30 s on a busy CI machine.
+  it.each(notes)("%j", { timeout: 120_000 }, check);
+  it.each(hard)("%j", { timeout: 120_000 }, check);
 });
 
 describe("Preview — digitazione veloce", () => {
