@@ -283,7 +283,7 @@ fn refresh_scope(
         if !seen.insert(key.clone()) {
             continue;
         }
-        // ponytail: mtime + size, non un hash: una modifica che lascia uguali
+        // Limite noto: mtime + size, non un hash: una modifica che lascia uguali
         // entrambi (stesso nanosecondo, stessa lunghezza) non si nota. Hash
         // del contenuto se il file system avesse mtime a bassa risoluzione.
         let mtime = meta
@@ -362,7 +362,7 @@ pub(crate) fn candidates(root: &str, needle_lc: &str, include_encrypted: bool) -
                 &[&phrase],
             )?
         } else {
-            // ponytail: sotto i 3 caratteri il trigram non filtra, si leggono
+            // Limite noto: sotto i 3 caratteri il trigram non filtra, si leggono
             // tutte le note in chiaro. Cresce col vault: solo se pesa davvero.
             paths(
                 &conn,

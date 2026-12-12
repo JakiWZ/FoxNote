@@ -88,7 +88,7 @@ fn parse_stmt(s: &str) -> Result<Stmt, String> {
             });
         }
     }
-    // ponytail: solo inFolder, hasTag e confronti ==/!=. Il linguaggio completo
+    // Limite noto: solo inFolder, hasTag e confronti ==/!=. Il linguaggio completo
     // di Obsidian (funzioni, formule) è fuori; meglio dirlo che ignorarlo.
     Err(format!("Filtro non supportato: {s}"))
 }
@@ -488,7 +488,7 @@ pub fn query_base_view_keyed(
     let vdef = &views[view_index];
     let is_board = vdef.ty == "board";
 
-    // ponytail: senza indice (cartella in sola lettura) le tabelle non ci sono;
+    // Limite noto: senza indice (cartella in sola lettura) le tabelle non ci sono;
     // si potrebbe ricadere sulla lettura dei file come per la ricerca.
     let notes = index::notes_with_props(root)
         .ok_or("Indice non disponibile: la cartella del vault è in sola lettura?")?;
@@ -716,7 +716,7 @@ pub fn set_property_keyed(
 
 // ---- Modifiche al file .base ----
 //
-// ponytail: riserializzare il YAML perde i commenti del .base. Obsidian
+// Limite noto: riserializzare il YAML perde i commenti del .base. Obsidian
 // riscrive il file comunque quando lo si cambia dalla sua interfaccia.
 
 fn ymap(pairs: Vec<(&str, Yaml)>) -> Yaml {
