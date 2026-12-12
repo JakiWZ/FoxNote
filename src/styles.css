@@ -1,5 +1,7 @@
 /* ---- FoxNote theme ---- */
 :root {
+  /* Native menus, checkboxes and scrollbars follow it: without, Linux draws them white. */
+  color-scheme: dark;
   --bg: #1e1e1e;
   --bg-alt: #252526;
   --bg-sidebar: #1a1a1a;
@@ -21,6 +23,7 @@
   --editor-max-width: 900px;
 }
 :root[data-theme="light"] {
+  color-scheme: light;
   --bg: #ffffff;
   --bg-alt: #f3f3f3;
   --bg-sidebar: #f7f7f7;

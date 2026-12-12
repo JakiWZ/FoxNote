@@ -56,7 +56,7 @@ describe("GitPanel — cartella senza repository", () => {
   });
 
   // `git remote add` fails outside a repository, and this button is shown only there.
-  it.fails("setting a remote creates the repository first", async () => {
+  it("setting a remote creates the repository first", async () => {
     const calls = mockGit({ git_available: AVAILABLE, git_is_repo: false, git_init: "ok" });
     render(<GitPanel vault="/mio/vault" onNotify={() => {}} />);
     const url = "git@github.com:ada/note.git";

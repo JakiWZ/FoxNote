@@ -148,7 +148,12 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
         <button
           className="btn-secondary"
           disabled={busy || !remoteUrl.trim()}
-          onClick={() => act(() => gitSetRemote(vault, remoteUrl), "Remote impostato")}
+          onClick={() =>
+            act(async () => {
+              await gitInit(vault); // a remote needs a repository
+              await gitSetRemote(vault, remoteUrl);
+            }, "Repository inizializzato con il remote")
+          }
         >
           Imposta remote
         </button>

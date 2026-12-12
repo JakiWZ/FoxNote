@@ -326,6 +326,11 @@ pub fn git_pull(root: String) -> Result<String, String> {
 #[tauri::command]
 pub fn git_push(root: String) -> Result<String, String> {
     // Never force-push: that can destroy history on the remote.
+    let has_upstream = run(&root, &["rev-parse", "--abbrev-ref", "@{upstream}"]).is_ok();
+    let has_origin = run(&root, &["remote", "get-url", "--", "origin"]).is_ok();
+    if !has_upstream && has_origin {
+        return run(&root, &["push", "--set-upstream", "origin", "HEAD"]);
+    }
     run(&root, &["push"])
 }
 
@@ -794,7 +799,6 @@ mod tests {
 
     /// A new repository whose `origin` is an empty bare one: no upstream yet.
     #[test]
-    #[should_panic(expected = "no upstream branch")]
     fn the_first_push_of_a_new_branch_sets_its_upstream() {
         let base = std::env::temp_dir().join(format!("foxnote_push_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
