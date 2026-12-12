@@ -25,7 +25,7 @@ export default function TrashModal({
 }: Props) {
   const [items, setItems] = useState<TrashEntry[]>([]);
 
-  const refresh = () => listTrash(vault).then(setItems);
+  const refresh = () => listTrash(vault).then(setItems, (e) => notify(String(e)));
   useEffect(() => {
     refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps

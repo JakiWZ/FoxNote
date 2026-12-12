@@ -295,7 +295,7 @@ fn rewrite_folder_path_links(
 pub fn delete_path(root: String, path: String) -> Result<(), String> {
     let p = Path::new(&path);
     assert_within(Path::new(&root), p)?;
-    let trash = Path::new(&root).join(".trash");
+    let trash = super::trash::trash_dir(&root)?;
     fs::create_dir_all(&trash).map_err(|e| e.to_string())?;
 
     let name = p

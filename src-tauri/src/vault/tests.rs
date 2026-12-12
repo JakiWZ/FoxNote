@@ -92,7 +92,6 @@ fn trash_roundtrip() {
 /// then removed files that were never in the vault.
 #[cfg(unix)]
 #[test]
-#[should_panic(expected = "a file outside the vault was deleted")]
 fn a_linked_trash_never_touches_files_outside_the_vault() {
     let root = tempdir("trash_link");
     let outside = tempdir("trash_link_outside");
@@ -105,6 +104,15 @@ fn a_linked_trash_never_touches_files_outside_the_vault() {
         deleted.is_err() && outside.join("tesi.md").exists(),
         "a file outside the vault was deleted"
     );
+
+    fs::write(root.join("nota.md"), "x").unwrap();
+    assert!(list_trash(r.clone()).is_err());
+    assert!(restore_trash(r.clone(), "tesi.md".into()).is_err());
+    assert!(empty_trash(r.clone()).is_err());
+    let note = root.join("nota.md").to_string_lossy().into();
+    assert!(delete_path(r, note).is_err());
+    assert!(root.join("nota.md").exists(), "the note stays in the vault");
+    assert_eq!(fs::read_dir(&*outside).unwrap().count(), 1);
 }
 
 #[test]
