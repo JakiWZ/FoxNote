@@ -30,6 +30,7 @@ CLAUDE.local.md
 CHECKPOINT.md
 .claude/
 .superpowers/
+docs/superpowers/
 .mcp.json
 
 # Editor directories and files
