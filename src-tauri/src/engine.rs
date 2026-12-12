@@ -221,6 +221,19 @@ fn ps(pid: u32, field: &str) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+// Linux `ps` gives only the first 15 letters of the name, /proc the real file.
+#[cfg(target_os = "linux")]
+fn runs(pid: u32, exe: &Path) -> bool {
+    match (
+        fs::read_link(format!("/proc/{pid}/exe")),
+        exe.canonicalize(),
+    ) {
+        (Ok(running), Ok(exe)) => running == exe,
+        _ => false,
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
 fn runs(pid: u32, exe: &Path) -> bool {
     ps(pid, "comm=").is_some_and(|comm| Path::new(&comm) == exe)
 }
@@ -249,8 +262,8 @@ fn force_kill(pid: u32) {
 /// Removes an engine left running by an earlier run whose guard was killed.
 // shortcut: under App Translocation the app path changes per launch, so an orphan
 // from an earlier launch is not recognised (left running, the safe side); upgrade
-// if users report leftover engines. Same on Windows (no `ps`) and Linux (`comm`
-// has no path): there the guard is the only thing that stops the engine.
+// if users report leftover engines. On Windows (no `ps`) none is ever recognised:
+// there the guard is the only thing that stops the engine.
 pub fn clean_leftover() {
     if let Ok(app) = std::env::current_exe() {
         clean_leftover_at(&pid_file(), &app, &engine_bin());
@@ -908,8 +921,12 @@ mod tests {
             Some(9),
             "orphan not killed"
         );
-        let (_, engine_pid) = wait_for_pids(&pid_file);
-        assert_ne!(engine_pid, orphan.id());
+        // The file still names the orphan until the guard has started its own engine.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while wait_for_pids(&pid_file).1 == orphan.id() {
+            assert!(Instant::now() < deadline, "new engine never recorded");
+            thread::sleep(Duration::from_millis(20));
+        }
         drop(writer);
         guarded.join().unwrap();
         assert!(alive(&mut other), "unrelated process killed");
@@ -1000,13 +1017,12 @@ mod tests {
 
     #[test]
     fn leftover_with_a_live_guard_is_left_alone() {
-        use std::os::unix::process::CommandExt;
         let dir = scratch("leftover-live");
         let app = dir.0.join("foxnote-app");
         let (fake, mut engine) = fake_engine(&dir.0);
-        // macOS `ps` derives comm from argv[0]; `read` is a builtin, so no grandchild is left.
-        let mut guard = Command::new("/bin/sh")
-            .arg0(&app)
+        // A link named like the app, as in `fake_engine`; `read` is a builtin, so no grandchild is left.
+        std::os::unix::fs::symlink("/bin/sh", &app).unwrap();
+        let mut guard = Command::new(&app)
             .args(["-c", "read x", "guard", "--engine-guard", "x"])
             .stdin(Stdio::piped())
             .spawn()

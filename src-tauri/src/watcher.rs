@@ -24,6 +24,13 @@ pub struct WatcherState {
 /// each one triggered its own full vault rescan on the frontend (bug fix).
 const DEBOUNCE: Duration = Duration::from_millis(300);
 
+/// Changes only. By default Linux also reports files being opened: our own scan of
+/// the vault would then look like a change and start another scan, forever.
+fn vault_watcher(handler: impl notify::EventHandler) -> notify::Result<RecommendedWatcher> {
+    let config = notify::Config::default().with_event_kinds(notify::EventKindMask::CORE);
+    RecommendedWatcher::new(handler, config)
+}
+
 /// Start (or restart) watching `path`. Emits `vault_changed` once per burst
 /// of filesystem activity (debounced), not once per raw event.
 #[tauri::command]
@@ -48,7 +55,7 @@ pub fn watch_vault(
 
     crate::vault::index::watch(&path);
     let root = path.clone();
-    let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+    let mut watcher = vault_watcher(move |res: notify::Result<notify::Event>| {
         let paths = res
             .as_ref()
             .ok()
@@ -114,6 +121,30 @@ fn is_own(paths: &[PathBuf]) -> bool {
 mod tests {
     use super::*;
     use std::fs;
+
+    /// Linux can report every file opened: each rescan would then start the next one.
+    #[test]
+    fn reading_a_note_is_not_a_change() {
+        let dir = crate::test_dir::TestDir::new("foxnote_test_read");
+        let note = dir.join("Nota 🦊.md");
+        fs::write(&note, "text").unwrap();
+        // macOS reports a write that came just before the watch started.
+        std::thread::sleep(Duration::from_millis(500));
+        let (tx, rx) = mpsc::channel();
+        let mut watcher = vault_watcher(tx).unwrap();
+        watcher.watch(&dir, RecursiveMode::Recursive).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        while rx.try_recv().is_ok() {}
+        fs::read(&note).unwrap();
+        fs::read_dir(&*dir).unwrap().count();
+        let read = rx.recv_timeout(Duration::from_millis(500));
+        assert!(read.is_err(), "reading was reported: {read:?}");
+        fs::write(&note, "changed").unwrap();
+        assert!(
+            rx.recv_timeout(Duration::from_secs(5)).is_ok(),
+            "a write was missed"
+        );
+    }
 
     #[test]
     fn own_saves_are_ignored_and_external_edits_are_not() {

@@ -1,8 +1,7 @@
 name: Test
 
 # Unit tests: Vitest for the frontend, cargo test for the backend (proptest
-# included). Linux only: the logic is the same everywhere, and the per-platform
-# compile check lives in analisi.yml.
+# included), on Linux and Windows: paths and file events differ between them.
 # Manual only (Actions → Run workflow): the same checks run locally in the
 # git hooks (.githooks), and the private repo's Actions minutes are kept for
 # releases.
@@ -25,10 +24,15 @@ jobs:
       - run: npm test
 
   cargo:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Dipendenze di sistema per Tauri
+        if: matrix.platform == 'ubuntu-latest'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
