@@ -250,9 +250,16 @@ pub fn parse_status(raw: &str) -> Vec<GitFile> {
     files
 }
 
+/// A path as git prints it (from the top of the repository), to give back to git
+/// from a vault in a subfolder. `literal`: the `[1]` of a name is not a pattern.
+fn from_top(path: &str) -> String {
+    format!(":(top,literal){path}")
+}
+
+/// The vault's own changes: in a bigger repository the rest is not ours to commit.
 #[tauri::command]
 pub fn git_status(root: String) -> Result<Vec<GitFile>, String> {
-    let raw = run(&root, &["status", "--porcelain=v1", "-z"])?;
+    let raw = run(&root, &["status", "--porcelain=v1", "-z", "--", "."])?;
     Ok(parse_status(&raw))
 }
 
@@ -307,6 +314,7 @@ pub fn git_stage(root: String, paths: Vec<String>) -> Result<(), String> {
     if paths.is_empty() {
         return Ok(());
     }
+    let paths: Vec<String> = paths.iter().map(|p| from_top(p)).collect();
     let mut args = vec!["add", "--"];
     args.extend(paths.iter().map(|s| s.as_str()));
     run(&root, &args).map(|_| ())
@@ -318,6 +326,7 @@ pub fn git_unstage(root: String, paths: Vec<String>) -> Result<(), String> {
         return Ok(());
     }
     // Not `restore --staged`: it fails before the first commit.
+    let paths: Vec<String> = paths.iter().map(|p| from_top(p)).collect();
     let mut args = vec!["reset", "--quiet", "--"];
     args.extend(paths.iter().map(|s| s.as_str()));
     run(&root, &args).map(|_| ())
@@ -548,7 +557,8 @@ pub fn git_commit_diff(
         Some(p) => vec!["diff", "-M", p.as_str(), hash.as_str(), "--"],
         None => vec!["show", "--format=", hash.as_str(), "--"],
     };
-    if let Some(old) = &from {
+    let (old, path) = (from.map(|p| from_top(&p)), from_top(&path));
+    if let Some(old) = &old {
         args.push(old);
     }
     args.push(&path);
@@ -561,6 +571,7 @@ pub fn git_diff(root: String, path: String, staged: bool) -> Result<String, Stri
     if staged {
         args.push("--staged");
     }
+    let path = from_top(&path);
     args.push("--");
     args.push(&path);
     run(&root, &args)
@@ -880,7 +891,6 @@ mod tests {
 
     /// Git prints paths from the top of the repository but reads them from the vault.
     #[test]
-    #[should_panic(expected = "pathspec")]
     fn a_vault_in_a_subfolder_stages_diffs_and_commits_its_own_files() {
         let dir = crate::test_dir::TestDir::new("foxnote_git_sub");
         let vault = dir.join("Vault 🦊");
