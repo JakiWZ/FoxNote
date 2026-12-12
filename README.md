@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
 </p>
 
-A **local-first Markdown notes app** inspired by Obsidian, with a real **integrated terminal** in the style of VS Code. Built with **Rust (Tauri 2)** and **React + TypeScript**. Runs on macOS today; Linux and Windows builds are on the way.
+A **local-first Markdown notes app** inspired by Obsidian, with a real **integrated terminal** in the style of VS Code. Built with **Rust (Tauri 2)** and **React + TypeScript**. Runs on macOS, with Windows and Linux in beta.
 
 *Leggi in italiano: [README.it.md](README.it.md).*
 
@@ -25,11 +25,13 @@ A **local-first Markdown notes app** inspired by Obsidian, with a real **integra
 - **Full-text search** backed by an on-disk SQLite FTS5 index (~25 ms on 10k notes), plus tags and mentions.
 - **Real terminal** running your own shell (`zsh -l`) with multiple tabs: run `claude`, `opencode` or any command.
 - **Optional per-note encryption**: Argon2id + XChaCha20-Poly1305. Files stay `.md`, unencrypted notes stay readable anywhere. The [format is fully documented](docs/FORMATO-CIFRATURA.md), with an independent reference decryptor.
-- **Optional Git integration**, command palette (`⌘P`), light/dark theme, signed builds with auto-update.
+- **Optional Git integration**, command palette (`⌘P`), light/dark theme, auto-update verified with a signature.
 
 ## Install
 
 Download the latest build from [Releases](https://github.com/JakiWZ/FoxNote/releases/latest).
+
+The apps are not signed with an Apple or Microsoft certificate, so the system warns you the first time you open them. Each release comes with SHA-256 checksums.
 
 ## Development
 
@@ -46,7 +48,7 @@ cd src-tauri && cargo test
 
 `npm install` also points git at `.githooks/`, so the checks run locally:
 
-- before every commit: lint, typecheck and tests, plus the Rust checks when Rust files are staged;
+- before every commit: a search for secrets (if [gitleaks](https://github.com/gitleaks/gitleaks) is installed), lint, typecheck and tests, plus the Rust checks when Rust files are staged;
 - before every push: `npm audit`, `cargo audit` and a production build of the frontend.
 
 `--no-verify` skips them once. On GitHub, Actions only builds releases (on a tag) and runs a weekly audit. The other workflows (tests, static analysis, cross-platform build check, e2e, fuzzing) start by hand from *Actions → Run workflow*: run the build check before tagging a release.
@@ -87,12 +89,12 @@ e2e/                 end-to-end tests
 - [Encryption format](docs/FORMATO-CIFRATURA.md) — full specification with a reference decryptor.
 - [SECURITY.md](SECURITY.md) — how to report a vulnerability.
 
-CI runs static analysis, dependency audit, E2E tests and nightly fuzzing.
+CI audits the dependencies every week; static analysis, E2E tests and fuzzing are started by hand.
 
 ## Roadmap
 
 - Document the recovery flow for the updater signing key.
-- E2E tests on macOS (today they run on Ubuntu only: WKWebView has no public WebDriver).
+- E2E tests on macOS (today they run on Linux and Windows: WKWebView has no public WebDriver).
 - Optional sync (would reopen the adversary section of the threat model).
 
 ## License

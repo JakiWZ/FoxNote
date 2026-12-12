@@ -1,6 +1,6 @@
 # 🦊 FoxNote
 
-Un editor di note **Markdown locale-first** ispirato a Obsidian, con **terminale integrato** stile VS Code. Open source, costruito in **Rust (Tauri 2)** + **React/TypeScript**. Cross-platform: macOS oggi, Linux e Windows in arrivo.
+Un editor di note **Markdown locale-first** ispirato a Obsidian, con **terminale integrato** stile VS Code. Open source, costruito in **Rust (Tauri 2)** + **React/TypeScript**. Gira su macOS, con Windows e Linux in beta.
 
 ## Funzionalità
 
@@ -67,8 +67,8 @@ src-tauri/src/
 
 Fatte dopo la prima stesura di questo elenco: live preview in-line, backlink e
 outline, tag e ricerca per tag, riquadri ridimensionabili, impostazioni
-persistenti e tavolozza comandi (`⌘P`), build firmate per macOS, Linux e
-Windows, cifratura opzionale delle note (per singola nota, per cartella, con
+persistenti e tavolozza comandi (`⌘P`), build per macOS, Linux e Windows
+(non firmate con un certificato Apple o Microsoft), cifratura opzionale delle note (per singola nota, per cartella, con
 recupero parziale), blocco automatico del vault su inattività e su blur,
 benchmark delle scansioni con criterion, indicatore delle note cifrate
 nell'albero, terminale con tab multipli, integrazione Git opzionale, indice di ricerca su disco (SQLite FTS5,
@@ -79,7 +79,7 @@ Da fare:
 - **Firma dell'updater**: oggi l'updater è verificato da minisign ma le chiavi
   di firma vivono come segreto della CI. Documentare il flusso di ripristino
   in caso di chiave persa.
-- **E2E su macOS**: oggi gli E2E girano solo su Ubuntu perché WKWebView non
+- **E2E su macOS**: oggi gli E2E girano su Linux e Windows perché WKWebView non
   ha un driver WebDriver pubblico. Valutare `tauri-driver` su macOS.
 - **Sincronizzazione opzionale**: oggi non c'è. Il modello di minaccia cita
   esplicitamente che aggiungerla riaprirebbe la sezione avversari.
