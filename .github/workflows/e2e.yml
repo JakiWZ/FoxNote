@@ -116,18 +116,29 @@ jobs:
           Expand-Archive driver.zip "$env:RUNNER_TEMP\driver"
           "$env:RUNNER_TEMP\driver" >> $env:GITHUB_PATH
 
-      - name: Test end-to-end
+      - name: Prepare the tests
         shell: bash
         run: |
           git config --global user.name "FoxNote e2e"
           git config --global user.email "e2e@example.invalid"
-          export FOXNOTE_E2E_SHOTS="$PWD/shots"
-          mkdir -p "$FOXNOTE_E2E_SHOTS"
-          if [ "$RUNNER_OS" = Linux ]; then
-            dbus-run-session -- xvfb-run --auto-servernum -s "-screen 0 1280x820x24" npm run test:e2e
-          else
-            npm run test:e2e
-          fi
+          mkdir shots
+          echo "FOXNOTE_E2E_SHOTS=$PWD/shots" >> "$GITHUB_ENV"
+
+      - name: Test end-to-end (Linux)
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run --auto-servernum -s "-screen 0 1280x820x24" npm run test:e2e
+
+      # The runner is an administrator, and WebView2 ignores the driver's
+      # arguments in an elevated process (actions/runner-images#14738): run as a
+      # normal user, as the app does on a real computer.
+      - name: Test end-to-end (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install gsudo --no-progress -y | Select-Object -Last 2
+          icacls . /grant "${env:USERNAME}:(OI)(CI)F" /T /C /Q | Select-Object -Last 1
+          & "C:\tools\gsudo\Current\gsudo.exe" --integrity Medium --wait cmd /c "npm run test:e2e"
+          exit $LASTEXITCODE
 
       - name: No engine left running
         if: always()

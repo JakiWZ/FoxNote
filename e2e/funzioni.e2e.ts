@@ -37,6 +37,11 @@ async function answer(text: string) {
 const mode = (label: string) => $(`//div[@class='mode-switch']//button[text()='${label}']`).click();
 const row = (name: string) => $(`//div[contains(@class,'tree-row')]//span[text()='${name}']`);
 
+/** Shows the file tree; its button would hide it if it is already there. */
+async function showFiles() {
+  if (!(await $("[title='Nuova nota']").isExisting())) await $("[title='File']").click();
+}
+
 /** The app's real context menu (a WebKitWebDriver right click is a plain click). */
 async function menu(name: string, action: string) {
   await browser.execute((el) => {
@@ -88,9 +93,11 @@ describe("FoxNote — giro di tutte le funzioni", () => {
   });
   // A failed step must not leave a dialog that blocks the next ones.
   afterEach(async () => {
+    if (shots) await browser.saveScreenshot(join(shots, "ultima.png"));
     for (let i = 0; i < 2; i++) await browser.keys("Escape");
     const close = await $("//div[contains(@class,'modal-overlay')]//button[text()='Annulla' or text()='Chiudi']");
     if (await close.isExisting()) await close.click();
+    await showFiles();
   });
 
   it("anteprima: immagine del vault, formula, codice e diagramma", async () => {
@@ -118,8 +125,10 @@ describe("FoxNote — giro di tutte le funzioni", () => {
   it("scrive accenti ed emoji e salva con Ctrl+S", async () => {
     await mode("Live");
     await $(".cm-content").click();
+    await $(".cm-content.cm-focused, .cm-focused .cm-content").waitForExist();
     await browser.keys(["Control", "End"]);
     await browser.keys("aggiunta: però città");
+    await $("//div[contains(@class,'cm-content')][contains(., 'aggiunta')]").waitForExist({ timeoutMsg: "il testo non arriva nell'editor" });
     await browser.keys(["Control", "s"]);
     await until("testo salvato", () => disk("Perché no.md").includes("aggiunta: però città"));
     await shot("editor");
@@ -135,11 +144,10 @@ describe("FoxNote — giro di tutte le funzioni", () => {
     await palette("Guida");
     await $("[title='Struttura']").click();
     await $("//div[@class='outline-item'][text()='Seconda parte']").waitForExist();
-    await $("[title='File']").click();
+    await showFiles();
     await menu("Guida", "Aggiungi preferito");
     await $("[title='Preferiti']").click();
-    await $("//div[contains(@class,'sidepanel-body')]//*[contains(text(),'Guida')]").waitForExist();
-    await $("[title='File']").click();
+    await $("//div[contains(@class,'sidepanel-body')]//span[text()='Guida']").waitForExist();
   });
 
   it("rinominare una nota aggiorna i link che la citano", async () => {
@@ -182,7 +190,7 @@ describe("FoxNote — giro di tutte le funzioni", () => {
     await palette(">Vista Kanban");
     await $("[data-kcol='0'] .kanban-add").click();
     await until("scheda su disco", () => disk("Bacheca.md").includes("Nuova attività"));
-    await drag($("[data-kcol='0'] .kanban-grip"), $("[data-kcol='1']"));
+    await drag($("[data-kcol='0'] .kanban-card:first-child .kanban-grip"), $("[data-kcol='1']"));
     await until("scheda spostata", () => /## Fatto[\s\S]*prima attività/.test(disk("Bacheca.md")));
     await shot("kanban");
   });
@@ -196,7 +204,7 @@ describe("FoxNote — giro di tutte le funzioni", () => {
     await browser.pause(2000);
     await shot("grafo");
     await palette(">Apri dashboard");
-    await $(".dashboard-tile").waitForExist();
+    await $("[aria-label='Oggi e progetti']").waitForExist();
     await browser.pause(1000);
     await shot("dashboard");
   });
