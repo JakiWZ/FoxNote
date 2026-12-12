@@ -212,6 +212,10 @@ fn parse_pids(s: &str) -> Option<(u32, u32)> {
 }
 
 fn ps(pid: u32, field: &str) -> Option<String> {
+    // There "/bin" is a folder of the current drive that any user can create.
+    if cfg!(windows) {
+        return None;
+    }
     // `-ww`: Linux otherwise cuts a long line, and the guard would not be recognised.
     let out = Command::new("/bin/ps")
         .args(["-ww", "-p", &pid.to_string(), "-o", field])

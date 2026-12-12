@@ -71,12 +71,17 @@ fn strip_dir(
 
 /// Finds a command-line tool (`git`, `gh`, `glab`) the same way for all of them.
 pub(crate) fn tool_binary(name: &str) -> Option<PathBuf> {
-    let dirs = [
-        "/opt/homebrew/bin", // Apple Silicon Homebrew
-        "/usr/local/bin",    // Intel Homebrew
-        "/usr/bin",          // macOS / most Linux
-        "/bin",
-    ];
+    // On Windows these would be folders of the current drive that any user can create.
+    let dirs: &[&str] = if cfg!(windows) {
+        &[]
+    } else {
+        &[
+            "/opt/homebrew/bin", // Apple Silicon Homebrew
+            "/usr/local/bin",    // Intel Homebrew
+            "/usr/bin",          // macOS / most Linux
+            "/bin",
+        ]
+    };
     for dir in dirs {
         let p = PathBuf::from(dir).join(name);
         if p.is_file() {
