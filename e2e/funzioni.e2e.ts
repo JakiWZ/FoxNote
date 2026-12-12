@@ -30,6 +30,13 @@ async function palette(text: string) {
   await $(".active-row").waitForExist({ timeout: 5000 });
   await browser.keys("Enter");
 }
+/** One key at a time: `keys(text)` holds every key down to the end, and loses double letters. */
+async function type(text: string) {
+  for (const c of text) {
+    await browser.keys([c]);
+    await browser.pause(40);
+  }
+}
 async function answer(text: string) {
   await $(".dialog-input").setValue(text);
   await $("//button[text()='OK']").click();
@@ -127,10 +134,10 @@ describe("FoxNote — giro di tutte le funzioni", () => {
     await $(".cm-content").click();
     await $(".cm-content.cm-focused, .cm-focused .cm-content").waitForExist();
     await browser.keys(["Control", "End"]);
-    await browser.keys("aggiunta: però città");
+    await type("aggiunta: però città 🦊");
     await $("//div[contains(@class,'cm-content')][contains(., 'aggiunta')]").waitForExist({ timeoutMsg: "il testo non arriva nell'editor" });
     await browser.keys(["Control", "s"]);
-    await until("testo salvato", () => disk("Perché no.md").includes("aggiunta: però città"));
+    await until("testo salvato", () => disk("Perché no.md").includes("aggiunta: però città 🦊"));
     await shot("editor");
   });
 
@@ -174,7 +181,7 @@ describe("FoxNote — giro di tutte le funzioni", () => {
 
   it("crea una nota da un modello e la nota di oggi", async () => {
     await $("[title='Nuova nota da template']").click();
-    await $("//*[contains(@class,'modal-overlay') or contains(@class,'settings-modal')]//*[text()='riunione' or text()='riunione.md']").click();
+    await $("//div[contains(@class,'search-hit')][contains(., 'riunione')]").click(); // same list as the palette
     await answer("Verbale");
     await until("nota dal modello", () => existsSync(join(root, "Verbale.md")) && disk("Verbale.md").includes("# Verbale"));
     await palette(">Apri nota di oggi");
@@ -248,16 +255,10 @@ describe("FoxNote — giro di tutte le funzioni", () => {
     await until("prompt della shell", async () => (await screen()).trim().length > 2, 20_000);
     await $(".xterm-screen").click();
     const line = process.platform === "win32" ? "set /a 123*1000" : "echo $((123*1000))";
-    for (const c of line) {
-      await browser.keys(c);
-      await browser.pause(40);
-    }
+    await type(line);
     await browser.keys("Enter");
     await until("risultato del comando", async () => (await screen()).includes("123000"));
-    for (const c of "echo ciao> dal-terminale.md") {
-      await browser.keys(c);
-      await browser.pause(40);
-    }
+    await type("echo ciao> dal-terminale.md");
     await browser.keys("Enter");
     await until("la shell parte nel vault", () => existsSync(join(root, "dal-terminale.md")));
     await shot("terminale");
@@ -340,7 +341,7 @@ describe("FoxNote — giro di tutte le funzioni", () => {
   it("risponde in chat", async function () {
     this.timeout(6 * 60_000);
     await $("[aria-label='Apri la volpe IA']").click();
-    await ask("Rispondi solo con il numero: quanto fa 2+3?");
+    await ask("Rispondi solo con il numero: quanto fa 2+3?"); // needs no tool: it must not refuse
     await until("risposta finita", async () => (await $$(".fox-msg.assistant").length) > 0);
     await done("risposta della volpe");
     const text = await (await lastReply()).getText();

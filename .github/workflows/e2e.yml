@@ -122,7 +122,7 @@ jobs:
           git config --global user.name "FoxNote e2e"
           git config --global user.email "e2e@example.invalid"
           mkdir shots
-          echo "FOXNOTE_E2E_SHOTS=$PWD/shots" >> "$GITHUB_ENV"
+          echo "FOXNOTE_E2E_SHOTS=${{ github.workspace }}/shots" >> "$GITHUB_ENV"
 
       - name: Test end-to-end (Linux)
         if: runner.os == 'Linux'
