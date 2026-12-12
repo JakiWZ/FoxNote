@@ -578,6 +578,7 @@ export default function App() {
             commands,
             openFile,
             refreshTree: () => refreshTree(vault),
+            followPath: followAll,
           }
         : null;
   });

@@ -22,6 +22,8 @@ export interface ToolDeps {
   commands: { id: string; label: string; run: () => void }[];
   openFile: (path: string) => void | Promise<void>;
   refreshTree: () => void | Promise<void>;
+  /** Moves open tabs from one path to another; `null` closes them. */
+  followPath: (from: string, to: string | null) => void;
 }
 
 export interface ToolOutcome {
@@ -288,6 +290,7 @@ export const TOOLS: Tool[] = [
             result: `Creata ${path}.`,
             undo: async () => {
               await deletePath(deps.vault, abs(deps, path));
+              deps.followPath(abs(deps, path), null);
               await deps.refreshTree();
             },
           };
@@ -332,11 +335,13 @@ export const TOOLS: Tool[] = [
         summary: `Rinomina ${path} in «${name}»`,
         run: async () => {
           const res = await renameNote(deps.vault, abs(deps, path), name);
+          deps.followPath(abs(deps, path), res.path);
           await deps.refreshTree();
           return {
             result: `Rinominata in ${rel(deps, res.path)}.`,
             undo: async () => {
-              await renameNote(deps.vault, res.path, oldName);
+              const back = await renameNote(deps.vault, res.path, oldName);
+              deps.followPath(res.path, back.path);
               await deps.refreshTree();
             },
           };
@@ -357,11 +362,12 @@ export const TOOLS: Tool[] = [
         summary: `Sposta ${path} in ${folder || "radice"}`,
         run: async () => {
           const to = await movePath(deps.vault, abs(deps, path), abs(deps, folder));
+          deps.followPath(abs(deps, path), to);
           await deps.refreshTree();
           return {
             result: `Spostata in ${rel(deps, to)}.`,
             undo: async () => {
-              await movePath(deps.vault, to, abs(deps, dirOf(path)));
+              deps.followPath(to, await movePath(deps.vault, to, abs(deps, dirOf(path))));
               await deps.refreshTree();
             },
           };
@@ -380,6 +386,7 @@ export const TOOLS: Tool[] = [
         summary: `Sposta ${path} nel cestino`,
         run: async () => {
           await deletePath(deps.vault, abs(deps, path));
+          deps.followPath(abs(deps, path), null);
           await deps.refreshTree();
           // Back from the trash view: the trash keeps its own names for entries.
           return { result: `${path} è nel cestino.` };

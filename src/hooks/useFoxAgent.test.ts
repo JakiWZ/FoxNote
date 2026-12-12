@@ -55,6 +55,7 @@ function setup() {
     commands: [{ id: "graph", label: "Apri Graph view", run: vi.fn() }],
     openFile: vi.fn(),
     refreshTree: vi.fn(),
+    followPath: vi.fn(),
   };
   const hook = renderHook(() =>
     useFoxChat({
