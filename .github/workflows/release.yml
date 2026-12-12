@@ -118,7 +118,7 @@ jobs:
       - name: Try the installed app
         if: ${{ !contains(matrix.platform, 'macos') }}
         shell: bash
-        run: bash scripts/smoke-installed.sh "$RUNNER_TEMP/smoke"
+        run: python -u scripts/smoke-installed.py src-tauri/target/release/bundle "$RUNNER_TEMP/smoke"
 
       - name: Upload what the try produced
         if: ${{ always() && !contains(matrix.platform, 'macos') }}
