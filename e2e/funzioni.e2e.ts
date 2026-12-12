@@ -237,19 +237,17 @@ describe("FoxNote — giro di tutte le funzioni", () => {
     await $(".git-remote input").setValue(pathToFileURL(remote).href);
     await $("//button[text()='Imposta remote']").click();
     await $("//button[text()='aggiungi tutto']").waitForExist({ timeout: 10_000 });
+    git("config", "user.name", "FoxNote e2e");
+    git("config", "user.email", "e2e@example.invalid");
     await $("//button[text()='aggiungi tutto']").click();
     await $(".git-message").setValue("primo commit però");
     await $("//button[text()='Commit e push']").waitForEnabled();
     await shot("git");
     await $("//button[text()='Commit e push']").click();
-    await until("commit creato", () => git("log", "--format=%s").includes("primo commit però"));
-    await until("push arrivato", () => {
-      try {
-        return execFileSync("git", ["log", "--all", "--format=%s"], { cwd: remote, encoding: "utf8" }).includes("primo commit");
-      } catch {
-        return false;
-      }
-    });
+    // `--all` is empty, not an error, before the first commit.
+    const commits = (cwd: string) => execFileSync("git", ["log", "--all", "--format=%s"], { cwd, encoding: "utf8" });
+    await until("commit creato", () => commits(root).includes("primo commit però"));
+    await until("push arrivato", () => commits(remote).includes("primo commit però"));
     await $("//div[@class='git-tabs']//button[text()='Cronologia']").click();
     await $("//div[@class='git-commit-msg'][contains(., 'primo commit però')]").waitForExist();
   });

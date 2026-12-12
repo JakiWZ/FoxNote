@@ -119,8 +119,6 @@ jobs:
       - name: Prepare the tests
         shell: bash
         run: |
-          git config --global user.name "FoxNote e2e"
-          git config --global user.email "e2e@example.invalid"
           mkdir shots
           echo "FOXNOTE_E2E_SHOTS=${{ github.workspace }}/shots" >> "$GITHUB_ENV"
 
