@@ -12,7 +12,7 @@ import {
 } from "@codemirror/view";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { frameSandbox, resolveEmbed } from "../../lib/embeds";
+import { EMBED_FENCE, frameSandbox, lastFenceEnd, resolveEmbed } from "../../lib/embeds";
 import { browserLink, loadGist, loadLinkCard, loadPdf, loadPost, loadVideoCard } from "./embedCards";
 import { syntaxTree, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
@@ -187,9 +187,6 @@ function embedPlaceholder(provider: string, url: string, onLoad: () => void) {
   return box;
 }
 
-/** Match a whole ```embed fence and capture its first non-empty line. */
-const EMBED_FENCE = /^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm;
-
 interface EmbedBlock {
   from: number;
   to: number;
@@ -199,7 +196,8 @@ interface EmbedBlock {
 
 function scanEmbeds(state: EditorState): EmbedBlock[] {
   const blocks: EmbedBlock[] = [];
-  const text = state.doc.toString();
+  const doc = state.doc.toString();
+  const text = doc.slice(0, lastFenceEnd(doc));
   EMBED_FENCE.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = EMBED_FENCE.exec(text))) {

@@ -15,7 +15,7 @@ const base = {
 };
 
 // Each opening used to scan the rest of the note: 160 KB froze the window for 20 s.
-it.fails.each([
+it.each([
   ["wikilinks", "[[", 60_000],
   ["transclusions", "![[a", 60_000],
   ["headings", "<h1>", 60_000],

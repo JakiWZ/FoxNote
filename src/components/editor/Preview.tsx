@@ -7,7 +7,7 @@ import DOMPurify from "dompurify";
 import "katex/dist/katex.min.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { frameSandbox, resolveEmbed, type ResolvedEmbed } from "../../lib/embeds";
+import { EMBED_FENCE, frameSandbox, lastFenceEnd, resolveEmbed, type ResolvedEmbed } from "../../lib/embeds";
 import { loadGist, loadLinkCard, loadPdf, loadPost, loadVideoCard } from "./embedCards";
 
 interface Props {
@@ -161,8 +161,10 @@ function transformCallouts(src: string): string {
   return out.join("\n");
 }
 
+// In the [[...]] patterns below a name holds no "[": otherwise each "[[" never
+// closed reads the rest of the line, and a crafted note takes seconds.
 function replaceImageEmbeds(src: string, vault: string): string {
-  return src.replace(/!\[\[([^\]|#\n]+\.(?:png|jpe?g|gif|svg|webp|bmp))(?:\|([^\]\n]+))?\]\]/gi, (_m, name, alias) => {
+  return src.replace(/!\[\[([^[\]|#\n]+\.(?:png|jpe?g|gif|svg|webp|bmp))(?:\|([^[\]\n]+))?\]\]/gi, (_m, name, alias) => {
     const url = convertFileSrc(`${vault}/${String(name).trim()}`, "vault");
     const w = alias ? ` width="${alias}"` : "";
     return `<img class="embed-img" src="${url}"${w} alt="${name}" />`;
@@ -205,7 +207,8 @@ function replaceEmbedBlocks(src: string, vault: string, nonce: string, embeds: E
     embeds.set(id, e);
     return `data-embed-id="${id}"`;
   };
-  return src.replace(/^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm, (_m, body) => {
+  const end = lastFenceEnd(src);
+  const closed = src.slice(0, end).replace(EMBED_FENCE, (_m, body) => {
     const lines = String(body)
       .split("\n")
       .map((l) => l.trim())
@@ -240,10 +243,11 @@ function replaceEmbedBlocks(src: string, vault: string, nonce: string, embeds: E
       r.href
     )}">Apri nel browser</a></div>`;
   });
+  return closed + src.slice(end);
 }
 
 function replaceWikilinks(src: string): string {
-  return src.replace(/\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g, (_m, target, alias) => {
+  return src.replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g, (_m, target, alias) => {
     const name = String(target).trim().replace(/#.*$/, "");
     const label = (alias ? String(alias) : String(target)).trim();
     return `<a class="wikilink" data-wiki="${encodeURIComponent(name)}" href="#">${label}</a>`;
@@ -341,7 +345,10 @@ function patchHtml(host: HTMLElement, html: string, embeds: Embeds) {
   const old = new Map<string, Node[]>();
   for (const n of host.childNodes) {
     const k = markup.get(n);
-    if (k !== undefined) old.set(k, [...(old.get(k) ?? []), n]);
+    if (k === undefined) continue;
+    const same = old.get(k);
+    if (same) same.push(n);
+    else old.set(k, [n]);
   }
   const next = [...tpl.content.childNodes].map((n) => {
     const k = sig(n);
@@ -369,9 +376,12 @@ function patchHtml(host: HTMLElement, html: string, embeds: Embeds) {
   });
   const keep = new Set(next);
   for (const n of [...host.childNodes]) if (!keep.has(n)) n.remove();
-  next.forEach((n, i) => {
-    if (host.childNodes[i] !== n) host.insertBefore(n, host.childNodes[i] ?? null);
-  });
+  // A cursor, not childNodes[i]: that one recounts from the start after each insertion.
+  let at = host.firstChild;
+  for (const n of next) {
+    if (n === at) at = at.nextSibling;
+    else host.insertBefore(n, at);
+  }
 }
 
 function newNonce(): string {
@@ -403,7 +413,7 @@ export default function Preview({
       let src = body0;
 
       // Resolve note transclusions ![[note]] / ![[note#heading]] (1 level).
-      const embedRe = /!\[\[([^\]|#\n]+)(?:#([^\]|\n]+))?(?:\|[^\]\n]+)?\]\]/g;
+      const embedRe = /!\[\[([^[\]|#\n]+)(?:#([^[\]|\n]+))?(?:\|[^[\]\n]+)?\]\]/g;
       const targets = new Map<string, string>();
       let m: RegExpExecArray | null;
       while ((m = embedRe.exec(src))) {
@@ -445,15 +455,9 @@ export default function Preview({
 
       // Mermaid: turn highlighted mermaid code blocks into .mermaid divs.
       raw = raw.replace(
-        /<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g,
+        /<pre><code class="language-mermaid">([^<]*)<\/code><\/pre>/g,
         (_m, code) => `<div class="mermaid">${decodeEntities(code)}</div>`
       );
-
-      // Heading ids for the outline panel.
-      raw = raw.replace(/<h([1-6])(?:[^>]*)>([\s\S]*?)<\/h\1>/g, (_m, lvl, inner) => {
-        const slug = inner.replace(/<[^>]+>/g, "").toLowerCase().replace(/[^\w]+/g, "-").replace(/^-|-$/g, "");
-        return `<h${lvl} id="h-${slug}">${inner}</h${lvl}>`;
-      });
 
       // Interactive task checkboxes. Bug fix: previously every checkbox in the
       // rendered HTML was numbered, so a hand-written <input type="checkbox">
@@ -464,6 +468,10 @@ export default function Preview({
       // counts in this note, so tasks of an embedded note stay disabled, unnumbered.
       const doc = document.createElement("template");
       doc.innerHTML = raw;
+      // Heading ids for the outline panel (same slug as useOutline).
+      for (const h of doc.content.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
+        h.id = "h-" + (h.textContent ?? "").toLowerCase().replace(/[^\w]+/g, "-").replace(/^-|-$/g, "");
+      }
       let taskIdx = 0;
       for (const cb of doc.content.querySelectorAll<HTMLInputElement>('input[type="checkbox"][disabled]')) {
         if (cb.closest(".transclusion")) continue;
