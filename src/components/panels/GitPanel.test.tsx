@@ -54,6 +54,18 @@ describe("GitPanel — cartella senza repository", () => {
     await waitFor(() => expect(calls.some((c) => c.cmd === "git_init")).toBe(true));
     expect(calls.find((c) => c.cmd === "git_init")!.args.root).toBe("/mio/vault");
   });
+
+  // `git remote add` fails outside a repository, and this button is shown only there.
+  it.fails("setting a remote creates the repository first", async () => {
+    const calls = mockGit({ git_available: AVAILABLE, git_is_repo: false, git_init: "ok" });
+    render(<GitPanel vault="/mio/vault" onNotify={() => {}} />);
+    const url = "git@github.com:ada/note.git";
+    fireEvent.change(await screen.findByPlaceholderText(/utente\/repo/), { target: { value: url } });
+    fireEvent.click(screen.getByRole("button", { name: /imposta remote/i }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "git_set_remote")).toBe(true));
+    const order = calls.map((c) => c.cmd).filter((c) => c === "git_init" || c === "git_set_remote");
+    expect(order).toEqual(["git_init", "git_set_remote"]);
+  });
 });
 
 describe("GitPanel — repository con modifiche", () => {

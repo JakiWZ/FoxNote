@@ -791,4 +791,38 @@ mod tests {
         let commits = parse_log(raw);
         assert_eq!(commits[0].message, "fix: gestisce | pipe e \"virgolette\"");
     }
+
+    /// A new repository whose `origin` is an empty bare one: no upstream yet.
+    #[test]
+    #[should_panic(expected = "no upstream branch")]
+    fn the_first_push_of_a_new_branch_sets_its_upstream() {
+        let base = std::env::temp_dir().join(format!("foxnote_push_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (repo, remote) = (base.join("note"), base.join("remote.git"));
+        std::fs::create_dir_all(&repo).unwrap();
+        let root = repo.to_string_lossy().into_owned();
+        let remote = remote.to_string_lossy().into_owned();
+        run(&root, &["init", "--bare", &remote]).unwrap();
+        git_init(root.clone()).unwrap();
+        for args in [
+            ["config", "user.name", "Ada"],
+            ["config", "user.email", "ada@example.invalid"],
+            ["config", "commit.gpgsign", "false"],
+            ["config", "push.autoSetupRemote", "false"],
+        ] {
+            run(&root, &args).unwrap();
+        }
+        git_set_remote(root.clone(), remote.clone()).unwrap();
+        std::fs::write(repo.join("a.md"), "a").unwrap();
+        run(&root, &["add", "a.md"]).unwrap();
+        git_commit(root.clone(), "uno".into()).unwrap();
+
+        let pushed = git_push(root.clone());
+        let log = run(&remote, &["log", "--all", "--format=%s"]);
+        let again = git_push(root);
+        std::fs::remove_dir_all(&base).unwrap();
+        pushed.unwrap();
+        assert_eq!(log.unwrap().trim(), "uno");
+        again.unwrap();
+    }
 }
