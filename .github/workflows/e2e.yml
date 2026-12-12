@@ -53,7 +53,7 @@ jobs:
         run: npm run typecheck
 
       - name: Installa tauri-driver
-        run: cargo install tauri-driver --locked
+        run: command -v tauri-driver || cargo install tauri-driver --locked # the cache may hold it
 
       # The config lists the llama-server sidecar; an empty stub is enough here.
       - name: Stub llama-server sidecar
