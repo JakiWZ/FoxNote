@@ -58,7 +58,7 @@ describe("Content Security Policy", () => {
 });
 
 describe("Note markup", () => {
-  it.fails("cannot paint outside the preview or a rendered table, whatever its position", () => {
+  it("cannot paint outside the preview or a rendered table, whatever its position", () => {
     for (const selector of [".preview", ".cm-md-table"]) {
       const rule = css.match(new RegExp(`^\\${selector} \\{[^}]*\\}`, "m"))?.[0];
       expect(rule, selector).toContain("contain: paint");

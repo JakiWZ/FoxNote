@@ -283,7 +283,9 @@ class TableWidget extends WidgetType {
   toDOM(view: EditorView) {
     const wrap = document.createElement("div");
     wrap.className = "cm-md-table";
-    wrap.innerHTML = DOMPurify.sanitize(marked.parse(this.src, { async: false }) as string);
+    wrap.innerHTML = DOMPurify.sanitize(marked.parse(this.src, { async: false }) as string, {
+      FORBID_TAGS: ["style", "form"], // as in Preview
+    });
     // A click puts the cursor in the clicked cell's source, which makes the
     // table show its Markdown for editing.
     wrap.addEventListener("mousedown", (event) => {

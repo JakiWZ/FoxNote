@@ -298,6 +298,8 @@ body {
 .preview {
   flex: 1; overflow-y: auto; padding: 24px 40px;
   line-height: 1.7; max-width: 900px;
+  /* A note's markup cannot cover the app, even with position: fixed. */
+  contain: paint;
 }
 .preview h1, .preview h2, .preview h3 { margin: 1em 0 .4em; line-height: 1.3; }
 .preview h1 { font-size: 1.9em; }
@@ -336,6 +338,7 @@ body {
 .preview table, .cm-md-table table { border-collapse: collapse; margin: .6em 0; }
 .preview th, .preview td, .cm-md-table th, .cm-md-table td { border: 1px solid var(--border); padding: 6px 10px; }
 /* Obsidian left-aligns headers unless the delimiter row says otherwise. */
+.cm-md-table { contain: paint; }
 .cm-md-table th:not([align]) { text-align: left; }
 /* Cells would inherit the editor's tall line height; Obsidian keeps rows compact. */
 .cm-md-table th, .cm-md-table td { line-height: 1.35; padding: 4px 8px; }
@@ -1068,7 +1071,7 @@ a.embed-load, .preview a.embed-load { display: inline-block; color: #fff; text-d
   .activitybar, .sidepanel, .resizer-v, .resizer-h, .tabbar,
   .editor-toolbar, .terminal-panel, .statusbar, .modal-overlay { display: none !important; }
   .app, .ribbon-row, .main, .editor-host, .editor-pane { display: block !important; height: auto !important; overflow: visible !important; }
-  .preview { max-width: 100% !important; padding: 0 !important; overflow: visible !important; }
+  .preview { max-width: 100% !important; padding: 0 !important; overflow: visible !important; contain: none; }
   .backlinks, .hover-preview { display: none !important; }
 }
 

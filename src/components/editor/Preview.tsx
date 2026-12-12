@@ -498,6 +498,9 @@ export default function Preview({
         // DOMPurify's default list plus vault:, where macOS serves vault images (Rust checks which).
         ALLOWED_URI_REGEXP:
           /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|vault):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
+        // A note's CSS would reach the whole app, and its forms have nowhere to go.
+        // Inline styles stay (KaTeX, colours): `contain: paint` keeps them in the preview.
+        FORBID_TAGS: ["style", "form"],
         // No iframes survive sanitisation: embeds are emitted as placeholder
         // divs and turned into iframes below, in code we control. Letting
         // iframes through here would also let an <iframe src> written by hand
