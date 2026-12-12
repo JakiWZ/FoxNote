@@ -88,6 +88,25 @@ fn trash_roundtrip() {
     assert!(file.exists());
 }
 
+/// A vault can ship `.trash` as a link to another folder: "delete forever"
+/// then removed files that were never in the vault.
+#[cfg(unix)]
+#[test]
+#[should_panic(expected = "a file outside the vault was deleted")]
+fn a_linked_trash_never_touches_files_outside_the_vault() {
+    let root = tempdir("trash_link");
+    let outside = tempdir("trash_link_outside");
+    fs::write(outside.join("tesi.md"), "x").unwrap();
+    std::os::unix::fs::symlink(&*outside, root.join(".trash")).unwrap();
+    let r: String = root.to_string_lossy().into();
+
+    let deleted = delete_trash_item(r.clone(), "tesi.md".into());
+    assert!(
+        deleted.is_err() && outside.join("tesi.md").exists(),
+        "a file outside the vault was deleted"
+    );
+}
+
 #[test]
 fn trashing_a_file_whose_name_starts_with_a_digit_keeps_its_real_name_on_restore() {
     // Bug fix: il vecchio schema di anti-collisione prefissava "N_" al nome
