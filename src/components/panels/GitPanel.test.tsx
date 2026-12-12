@@ -28,7 +28,7 @@ describe("GitPanel — git non disponibile", () => {
     mockGit({ git_available: { available: false, version: "", path: "" } });
     render(<GitPanel vault="/v" onNotify={() => {}} />);
     expect(await screen.findByText(/git non trovato/i)).toBeTruthy();
-    expect(screen.getByText(/brew install git/)).toBeTruthy();
+    expect(screen.getByText(/git-scm.com/)).toBeTruthy();
   });
 });
 

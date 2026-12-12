@@ -117,8 +117,7 @@ pub(crate) fn parse_gitlab(out: &str) -> Result<Vec<RemoteRepo>, String> {
 
 /// Runs `tool api --paginate <path>` and returns stdout, or a message the user can act on.
 fn api(tool: &str, path: &str) -> Result<String, String> {
-    let bin = tool_binary(tool)
-        .ok_or_else(|| format!("{tool} non trovato: installalo con `brew install {tool}`"))?;
+    let bin = tool_binary(tool).ok_or_else(|| crate::git::not_found(tool))?;
     let out = crate::git::external(&mut Command::new(bin))
         .args(["api", "--paginate", path])
         .output()
@@ -241,9 +240,8 @@ pub(crate) fn find_repos(roots: &[std::path::PathBuf], depth: usize) -> Vec<Loca
 /// plus the folders the user added (`~/` allowed).
 #[tauri::command(async)]
 pub fn local_repos(extra: Vec<String>) -> Vec<LocalRepo> {
-    let home = std::env::var("HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_default();
+    // Not `$HOME`: Windows does not set it.
+    let home = std::env::home_dir().unwrap_or_default();
     let roots: Vec<_> = COMMON_DIRS
         .iter()
         .map(|d| home.join(d))
@@ -294,7 +292,7 @@ pub(crate) fn clone_target(
 #[tauri::command(async)]
 pub fn git_clone(url: String, base: String, name: String) -> Result<String, String> {
     let target = clone_target(&url, &base, &name)?;
-    let bin = tool_binary("git").ok_or("git non trovato: installalo con `brew install git`")?;
+    let bin = tool_binary("git").ok_or_else(|| crate::git::not_found("git"))?;
     let out = crate::git::command(bin)
         .args(["clone", "--", &url])
         .arg(&target)

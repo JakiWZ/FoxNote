@@ -123,12 +123,18 @@ pub(crate) fn command(bin: impl AsRef<std::ffi::OsStr>) -> Command {
     cmd
 }
 
+pub(crate) fn not_found(tool: &str) -> String {
+    let how = if cfg!(target_os = "macos") {
+        format!(" (per esempio con `brew install {tool}`)")
+    } else {
+        String::new()
+    };
+    format!("{tool} non trovato. Installalo{how} e riapri FoxNote.")
+}
+
 /// Run a git subcommand inside `root`, returning stdout on success.
 pub(crate) fn run(root: &str, args: &[&str]) -> Result<String, String> {
-    let bin = git_binary().ok_or_else(|| {
-        "git non trovato. Installalo (per esempio con `brew install git`) e riapri FoxNote."
-            .to_string()
-    })?;
+    let bin = git_binary().ok_or_else(|| not_found("git"))?;
     let out = command(bin)
         .args(args)
         .current_dir(root)

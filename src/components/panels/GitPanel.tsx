@@ -119,7 +119,7 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
           <strong>git non trovato</strong>
         </p>
         <p>
-          Installalo (per esempio <code>brew install git</code>) e riapri FoxNote.
+          Installalo da <code>git-scm.com</code> e riapri FoxNote.
         </p>
       </div>
     );
