@@ -914,7 +914,7 @@ mod tests {
         let (reader, writer) = io::pipe().unwrap();
         let guarded = {
             let (fake, pid_file) = (fake.clone(), pid_file.clone());
-            let args = vec!["30".to_string()];
+            let args = FAKE_ARGS.map(String::from);
             thread::spawn(move || run_guard(&fake, &args, reader, &pid_file))
         };
         assert_eq!(
@@ -970,15 +970,15 @@ mod tests {
         path
     }
 
-    /// Fake engine: macOS kills a copied /bin/sleep (code signing); a link keeps the name.
+    /// What the fake engine runs; the `:` keeps the shell alive as the parent of `sleep`.
+    const FAKE_ARGS: [&str; 2] = ["-c", "sleep 30; :"];
+
+    /// Fake engine: a link named like ours. macOS kills a copied system program (code
+    /// signing), and recent Ubuntu refuses its `sleep` under another name: a shell runs.
     fn fake_engine(dir: &Path) -> (PathBuf, Child) {
         let fake = dir.join("llama-server");
-        std::os::unix::fs::symlink("/bin/sleep", &fake).unwrap();
-        let mut cmd = Command::new(&fake);
-        // Recent Ubuntu has one binary for all its tools, which goes by argv[0].
-        #[cfg(target_os = "linux")]
-        std::os::unix::process::CommandExt::arg0(&mut cmd, "sleep");
-        let child = cmd.arg("30").spawn().unwrap();
+        std::os::unix::fs::symlink("/bin/sh", &fake).unwrap();
+        let child = Command::new(&fake).args(FAKE_ARGS).spawn().unwrap();
         (fake, child)
     }
 
