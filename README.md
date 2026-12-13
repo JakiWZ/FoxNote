@@ -6,7 +6,7 @@
   <a href="https://github.com/JakiWZ/FoxNote/releases/latest"><img src="https://img.shields.io/github/v/release/JakiWZ/FoxNote" alt="Latest release"></a>
   <a href="https://github.com/JakiWZ/FoxNote/actions/workflows/analisi.yml"><img src="https://github.com/JakiWZ/FoxNote/actions/workflows/analisi.yml/badge.svg" alt="Static analysis"></a>
   <a href="https://github.com/JakiWZ/FoxNote/actions/workflows/e2e.yml"><img src="https://github.com/JakiWZ/FoxNote/actions/workflows/e2e.yml/badge.svg" alt="E2E tests"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey.svg" alt="License: all rights reserved"></a>
   <img src="https://img.shields.io/badge/Rust-Tauri%202-orange?logo=rust" alt="Rust + Tauri 2">
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
 </p>
@@ -99,4 +99,4 @@ CI audits the dependencies every week; static analysis, E2E tests and fuzzing ar
 
 ## License
 
-[MIT](LICENSE). FoxNote is an independent project, not affiliated with Obsidian.
+All rights reserved: the code can be read, but not copied or reused without permission (see [LICENSE](LICENSE)). FoxNote is an independent project, not affiliated with Obsidian.

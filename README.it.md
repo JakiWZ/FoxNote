@@ -92,4 +92,4 @@ Da fare:
 
 ## Licenza
 
-MIT — vedi [LICENSE](LICENSE).
+Tutti i diritti riservati: il codice si può leggere, ma non copiare né riusare senza permesso (vedi [LICENSE](LICENSE)).

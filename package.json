@@ -1,7 +1,7 @@
 {
   "name": "foxnote-app",
   "private": true,
-  "license": "MIT",
+  "license": "UNLICENSED",
   "version": "0.2.6",
   "type": "module",
   "scripts": {
