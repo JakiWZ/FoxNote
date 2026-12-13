@@ -147,7 +147,7 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote, flushRef }
     const node: CanvasNode = {
       id: uid(),
       type: "text",
-      text: "Nuova nota",
+      text: "",
       x: Math.round(c.x - 110),
       y: Math.round(c.y - 40),
       width: 220,
@@ -280,7 +280,7 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote, flushRef }
         <span className="canvas-hint">
           {connectFrom
             ? "Clicca la scheda di destinazione (Esc per annullare)"
-            : "Trascina lo sfondo per spostarti · ⌘+rotella per zoom"}
+            : "Per collegare: seleziona una scheda e premi la catena · ⌘+rotella per zoom"}
         </span>
         <span style={{ flex: 1 }} />
         <button onClick={() => setZoom((z) => Math.min(2.5, z * 1.1))}>+</button>
@@ -365,12 +365,13 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote, flushRef }
                 autoFocus
                 className="canvas-text-edit"
                 value={node.text}
+                placeholder="Scrivi qui"
                 onMouseDown={(e) => e.stopPropagation()}
                 onChange={(e) => updateNode(node.id, { text: e.target.value })}
                 onBlur={() => setEditing(null)}
               />
             ) : (
-              <div className="canvas-text">{node.text}</div>
+              <div className="canvas-text">{node.text || <span className="canvas-placeholder">Scrivi qui</span>}</div>
             )}
 
             {sel === node.id && (

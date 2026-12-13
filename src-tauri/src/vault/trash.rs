@@ -11,11 +11,25 @@
 //! una convenzione, e una cartella *utente* chiamata per coincidenza `_dup1`
 //! non deve mai essere scambiata per una cartella interna del cestino (bug fix).
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
 use super::{assert_within, safe_name, TRASH_DUP_SENTINEL};
+
+/// The vault's `.trash`, refused when it is a link: a vault from someone else
+/// could point it at any folder, and "delete forever" would empty that one.
+pub(crate) fn trash_dir(root: &str) -> Result<PathBuf, String> {
+    let trash = Path::new(root).join(".trash");
+    if fs::symlink_metadata(&trash).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(
+            "La cartella .trash di questo vault è un collegamento a un'altra cartella: \
+             toglilo per usare il cestino."
+                .into(),
+        );
+    }
+    Ok(trash)
+}
 
 /// True se `dir` è una cartella di collisione creata da FoxNote stesso.
 fn is_dup_folder(dir: &Path) -> bool {
@@ -59,7 +73,7 @@ fn safe_trash_name(name: &str) -> Result<(), String> {
 
 #[tauri::command]
 pub fn list_trash(root: String) -> Result<Vec<TrashEntry>, String> {
-    let trash = Path::new(&root).join(".trash");
+    let trash = trash_dir(&root)?;
     if !trash.is_dir() {
         return Ok(vec![]);
     }
@@ -100,7 +114,7 @@ pub fn list_trash(root: String) -> Result<Vec<TrashEntry>, String> {
 #[tauri::command]
 pub fn restore_trash(root: String, name: String) -> Result<(), String> {
     safe_trash_name(&name)?;
-    let trash = Path::new(&root).join(".trash");
+    let trash = trash_dir(&root)?;
     let src = trash.join(&name);
     assert_within(&trash, &src)?;
     let restored_name = name.rsplit('/').next().unwrap_or(&name);
@@ -124,7 +138,7 @@ pub fn restore_trash(root: String, name: String) -> Result<(), String> {
 #[tauri::command]
 pub fn delete_trash_item(root: String, name: String) -> Result<(), String> {
     safe_trash_name(&name)?;
-    let trash = Path::new(&root).join(".trash");
+    let trash = trash_dir(&root)?;
     let p = trash.join(&name);
     assert_within(&trash, &p)?;
     let result = if p.is_dir() {
@@ -140,7 +154,7 @@ pub fn delete_trash_item(root: String, name: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn empty_trash(root: String) -> Result<(), String> {
-    let trash = Path::new(&root).join(".trash");
+    let trash = trash_dir(&root)?;
     if trash.is_dir() {
         fs::remove_dir_all(&trash).map_err(|e| e.to_string())?;
     }

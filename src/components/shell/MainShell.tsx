@@ -14,6 +14,7 @@ import EditorArea from "../editor/EditorArea";
 import Icon from "./Icon";
 import { countWords } from "../../lib/noteStats";
 import FoxButton from "../ai/FoxButton";
+import ViewButtons from "./ViewButtons";
 import type { FoxChatState } from "../ai/FoxChat";
 import type { PanelLayout } from "../../lib/panels";
 import { movePanel, togglePanel, visibleLayout } from "../../lib/panels";
@@ -129,6 +130,8 @@ export interface MainShellProps {
   showTerminal: boolean;
   termH: number;
   setTermH: (n: number) => void;
+  openGraph: () => void;
+  newBoard: () => void;
 }
 
 // Deferred: the count scans the whole note, and typing must not wait for it.
@@ -178,7 +181,7 @@ export default function MainShell(props: MainShellProps) {
     openInRightPane, exportNote, saveTab, settings, updateContent, notify,
     knownNotes, resolveNote, openWiki, openPanel, setSearch, toggleTask,
     backlinks, unlinked, rightTab, closeRight, saveRight, updateRight,
-    showTerminal: terminalOpen, termH, setTermH,
+    showTerminal: terminalOpen, termH, setTermH, openGraph, newBoard,
   } = props;
   const on = (key: string) => featureOn(settings.modules, key, settings.featuresOff);
   const shown = visibleLayout(layout, on);
@@ -200,6 +203,7 @@ export default function MainShell(props: MainShellProps) {
           onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
           extras={
             <>
+              <ViewButtons openGraph={openGraph} newBoard={newBoard} />
               <div className="spacer" />
               <button title="Cambia tema" onClick={toggleTheme}>
                 <Icon name={dark ? "sun" : "moon"} />
@@ -217,13 +221,6 @@ export default function MainShell(props: MainShellProps) {
               </button>
               <button onClick={() => setShowHelp(true)} title="Aiuto">
                 <Icon name="command" />
-              </button>
-              <button
-                className="home-btn"
-                onClick={onHome}
-                title="Torna al menu principale"
-              >
-                <Icon name="fox" />
               </button>
             </>
           }
@@ -368,6 +365,7 @@ export default function MainShell(props: MainShellProps) {
               setOpen={setFoxOpen}
               openSettings={() => setShowSettings(true)}
               showFox={settings.aiShowFox}
+              aiEnabled={settings.aiEnabled}
               focusFallback={() => editorRef.current?.focus()}
               askConfirm={askConfirm}
             />
@@ -400,7 +398,7 @@ export default function MainShell(props: MainShellProps) {
       </div>
       <div className="statusbar">
         <VaultSwitcher current={vault} vaults={vaults} onSwitch={onSwitchVault} onManage={onHome} />
-        <span>{mdFiles.length} note</span>
+        <span>{mdFiles.length} {mdFiles.length === 1 ? "nota" : "note"}</span>
         {activeTab && <NoteStats content={activeTab.content} />}
         <span className="spacer" style={{ flex: 1 }} />
         <span className="clickable statusitem" onClick={onOpenPalette}>

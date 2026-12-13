@@ -9,6 +9,7 @@ name = "foxnote-app"
 version = "0.2.6"
 description = "Local-first Markdown notes with vaults, wikilinks, graph, Git and a local AI"
 authors = ["JakiWZ"]
+license = "MIT"
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

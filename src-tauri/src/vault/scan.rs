@@ -31,11 +31,40 @@ pub struct SearchHit {
     pub text: String,
 }
 
+/// Which linked folders `build_tree` opens. Without a limit, links pointing at
+/// each other multiply the vault until the scan never ends.
+struct Links {
+    /// The vault's real path: what is outside cannot be opened (`assert_within`).
+    root: PathBuf,
+    /// Walking a linked folder: the links in it stay closed.
+    inside: bool,
+    /// Real paths already opened through a link. They never overlap, so links
+    /// at most double the tree.
+    opened: Vec<PathBuf>,
+}
+
+impl Links {
+    fn follow(&mut self, link: &Path) -> bool {
+        if self.inside {
+            return false;
+        }
+        let Ok(target) = link.canonicalize() else {
+            return false;
+        };
+        let overlaps = |o: &PathBuf| target.starts_with(o) || o.starts_with(&target);
+        if !target.starts_with(&self.root) || self.opened.iter().any(overlaps) {
+            return false;
+        }
+        self.opened.push(target);
+        true
+    }
+}
+
 /// The tree under `dir`, collecting on the way its notes as (name, path) into
 /// `notes`: one walk where the tree, the note list and the encrypted list used
 /// to walk the vault three times. Notes behind a symlinked folder show in the
 /// tree but are not collected, as `list_markdown_files` never followed links.
-fn build_tree(dir: &Path, notes: &mut Vec<(String, String)>, linked: bool) -> Vec<FileNode> {
+fn build_tree(dir: &Path, notes: &mut Vec<(String, String)>, links: &mut Links) -> Vec<FileNode> {
     let Ok(read) = fs::read_dir(dir) else {
         return vec![];
     };
@@ -60,12 +89,21 @@ fn build_tree(dir: &Path, notes: &mut Vec<(String, String)>, linked: bool) -> Ve
 
     let mut nodes = Vec::new();
     for (name, path, is_dir, link) in entries {
-        let children = if is_dir {
-            build_tree(&path, notes, linked || link)
+        let children = if is_dir && link {
+            if links.follow(&path) {
+                links.inside = true;
+                let children = build_tree(&path, notes, links);
+                links.inside = false;
+                children
+            } else {
+                vec![]
+            }
+        } else if is_dir {
+            build_tree(&path, notes, links)
         } else {
             vec![]
         };
-        if !is_dir && !linked && path.extension().and_then(|e| e.to_str()) == Some("md") {
+        if !is_dir && !links.inside && path.extension().and_then(|e| e.to_str()) == Some("md") {
             let stem = path
                 .file_stem()
                 .unwrap_or_default()
@@ -166,14 +204,19 @@ pub struct VaultScan {
     pub encrypted: Vec<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn scan_vault(root: String) -> Result<VaultScan, String> {
     let dir = PathBuf::from(&root);
     if !dir.is_dir() {
         return Err(format!("Non è una cartella: {root}"));
     }
     let mut notes = Vec::new();
-    let tree = build_tree(&dir, &mut notes, false);
+    let mut links = Links {
+        root: dir.canonicalize().map_err(|e| e.to_string())?,
+        inside: false,
+        opened: Vec::new(),
+    };
+    let tree = build_tree(&dir, &mut notes, &mut links);
     let encrypted = match index::encrypted_paths(&root) {
         Some(paths) => paths,
         None => list_encrypted_notes(root)?,
@@ -187,7 +230,7 @@ pub fn scan_vault(root: String) -> Result<VaultScan, String> {
 
 /// All Markdown files as (name-without-ext, full-path) pairs — used for the
 /// graph view and [[wikilink]] resolution.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_markdown_files(root: String) -> Result<Vec<(String, String)>, String> {
     let mut files = Vec::new();
     for path in super::notes_under(&root) {
@@ -318,7 +361,7 @@ fn link_target(raw: &str) -> String {
 /// Every `[[link]]` between notes of the vault as (from, to) lowercase note
 /// names: links to missing notes and to the note itself are left out, and
 /// each pair appears once. One call instead of the frontend reading every note.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn graph_links(root: String, state: State<'_, CryptoState>) -> Vec<(String, String)> {
     graph_links_keyed(&root, &state.keys())
 }

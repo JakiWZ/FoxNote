@@ -20,7 +20,7 @@ const chat = (busy = false): FoxChatState => ({
   undoAll: vi.fn(),
 });
 
-function Harness({ busy = false, showFox = true, initial = false, focusFallback = () => {} }) {
+function Harness({ busy = false, showFox = true, aiEnabled = true, initial = false, focusFallback = () => {} }) {
   const [open, setOpen] = useState(initial);
   return (
     <FoxButton
@@ -29,6 +29,7 @@ function Harness({ busy = false, showFox = true, initial = false, focusFallback 
       setOpen={setOpen}
       openSettings={() => {}}
       showFox={showFox}
+      aiEnabled={aiEnabled}
       focusFallback={focusFallback}
       askConfirm={() => Promise.resolve(false)}
     />
@@ -71,6 +72,11 @@ describe("FoxButton", () => {
     expect(circle()).toBeNull();
     fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
     expect(focusFallback).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides the circle while the local AI is off", () => {
+    render(<Harness aiEnabled={false} />);
+    expect(circle()).toBeNull();
   });
 
   it("shows the circle on every system", () => {

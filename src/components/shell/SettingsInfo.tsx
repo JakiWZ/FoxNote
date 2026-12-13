@@ -58,6 +58,14 @@ export default function SettingsInfo() {
     }
   };
 
+  const [notices, setNotices] = useState<string | null>(null);
+  const toggleNotices = async () => {
+    if (notices !== null) return setNotices(null);
+    const text = await fetch("/THIRD-PARTY-NOTICES.txt").then((r) => r.text()).catch(() => "");
+    // Without the file the app's own page comes back: `npm run build` writes it, `npm run dev` does not.
+    setNotices(text.startsWith("FoxNote includes") ? text : "Disponibile solo nell'app compilata.");
+  };
+
   const openRepo = async () => {
     try {
       const { openUrl } = await import("@tauri-apps/plugin-opener");
@@ -89,6 +97,15 @@ export default function SettingsInfo() {
             <Icon name="branch" size={13} /> Apri repo
           </button>
         </Row>
+        <Row
+          title="Licenze di terze parti"
+          hint="I programmi e le librerie inclusi in FoxNote, con le loro licenze."
+        >
+          <button className="btn-secondary" aria-expanded={notices !== null} onClick={toggleNotices}>
+            {notices === null ? "Mostra" : "Nascondi"}
+          </button>
+        </Row>
+        {notices !== null && <pre className="settings-info-notices" tabIndex={0}>{notices}</pre>}
         <Row
           title="Aggiornamenti"
           hint="Verifica se è disponibile una versione più recente."

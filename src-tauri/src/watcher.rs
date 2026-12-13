@@ -26,8 +26,12 @@ const DEBOUNCE: Duration = Duration::from_millis(300);
 
 /// Changes only. By default Linux also reports files being opened: our own scan of
 /// the vault would then look like a change and start another scan, forever.
+/// Links stay closed: on Linux each one is walked, and links at each other never
+/// end. A linked folder of the vault is still watched at its real path.
 fn vault_watcher(handler: impl notify::EventHandler) -> notify::Result<RecommendedWatcher> {
-    let config = notify::Config::default().with_event_kinds(notify::EventKindMask::CORE);
+    let config = notify::Config::default()
+        .with_event_kinds(notify::EventKindMask::CORE)
+        .with_follow_symlinks(false);
     RecommendedWatcher::new(handler, config)
 }
 

@@ -649,6 +649,44 @@ describe("Preview — librerie pesanti caricate solo se servono", () => {
   });
 });
 
+// A note's CSS must not reach the app's own panels (e.g. hide the "trust this folder?" question).
+describe("Preview — stile e moduli scritti in una nota", () => {
+  it("drops <style> and <form>, keeps the text around them", async () => {
+    const { container } = show(
+      'Prima\n\n<style>.git-panel{display:none}</style>\n\n<form action="https://evil.test"><input type="password"></form>\n\nDopo'
+    );
+    await waitFor(() => expect(container.textContent).toContain("Dopo"));
+    expect(container.textContent).toContain("Prima");
+    expect(container.querySelector("style")).toBeNull();
+    expect(container.querySelector("form")).toBeNull();
+  });
+
+  it("keeps inline colours", async () => {
+    const { container } = show('<span style="color: red">rosso</span>');
+    await waitFor(() => expect(container.querySelector("span")?.style.color).toBe("red"));
+  });
+});
+
+describe("Preview — titoli e link", () => {
+  it("gives a heading the id the outline looks for", async () => {
+    const { container } = show("## Pane & *vino* [[Nota|qui]] 🦊\n\n# Uno");
+    await waitFor(() => expect(container.querySelector("h1")).not.toBeNull());
+    expect(container.querySelector("h1")?.id).toBe("h-uno");
+    expect(container.querySelector("h2")?.id).toBe("h-pane-vino-qui");
+  });
+
+  it("finds the link after a [[ left open on the same line", async () => {
+    const { container } = show("aperto [[ poi [[Nota#parte|vedi]]");
+    await waitFor(() => expect(container.querySelector("a.wikilink")?.textContent).toBe("vedi"));
+    expect(container.querySelector("a.wikilink")?.getAttribute("data-wiki")).toBe("Nota");
+  });
+
+  it("shows a closed embed before one left open", async () => {
+    const { container } = show("```embed\nhttps://youtu.be/aqz-KE-bpKQ\n```\n\n```embed\nhttps://aperto.test\n", true);
+    await waitFor(() => expect(container.querySelectorAll("[data-embed-id]")).toHaveLength(1));
+  });
+});
+
 describe("Preview — caselle dei task", () => {
   it("a task of an embedded note is not clickable and takes no index", async () => {
     const toggled: number[] = [];

@@ -370,6 +370,13 @@ describe("livePreview: tabelle", () => {
     view.destroy();
   });
 
+  it("drops a <style> written in a cell", () => {
+    const view = mountMd(TABLE.replace("Cosa fa", "<style>.git-panel{display:none}</style>Cosa fa"), 0);
+    expect(table(view)).not.toBeNull();
+    expect(view.contentDOM.querySelector("style")).toBeNull();
+    view.destroy();
+  });
+
   it("shows the raw pipes while the cursor is inside the table", () => {
     const view = mountMd(TABLE, TABLE.indexOf("Cosa fa"));
     expect(table(view)).toBeNull();

@@ -28,8 +28,15 @@ export function useVaultTree(vault: string | null) {
   const [refreshKey, setRefreshKey] = useState(0);
   const watchTimer = useRef<number | undefined>(undefined);
 
+  // Scans run side by side: one that ends after a newer one brings an old list.
+  const started = useRef(0);
+  const shown = useRef(0);
+
   const refresh = useCallback(async (root: string) => {
+    const turn = ++started.current;
     const scan = await scanVault(root);
+    if (turn < shown.current) return;
+    shown.current = turn;
     // Most watcher events edit a note's text, not the file list: keeping the
     // old objects then spares every index built on them (names, links, tree).
     setTree((t) => (sameTree(t, scan.tree) ? t : scan.tree));

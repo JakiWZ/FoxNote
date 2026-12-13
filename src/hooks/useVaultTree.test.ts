@@ -60,6 +60,20 @@ describe("useVaultTree — nuova scansione", () => {
     expect(result.current.tree[0].children[0].name).toBe("A2.md");
   });
 
+  it("a scan that ends after a newer one is dropped", async () => {
+    const { result } = await setup();
+    let endOld = (_: ReturnType<typeof scan>) => {};
+    vi.mocked(scanVault).mockReturnValueOnce(new Promise((r) => (endOld = r)));
+    vi.mocked(scanVault).mockResolvedValueOnce(scan(["/v/C.md"]));
+    const old = result.current.refresh("/v");
+    await act(() => result.current.refresh("/v"));
+    await act(async () => {
+      endOld(scan());
+      await old;
+    });
+    expect(result.current.mdFiles).toHaveLength(3);
+  });
+
   it("a newly encrypted note replaces the encrypted set", async () => {
     const { result } = await setup();
     vi.mocked(scanVault).mockResolvedValue({ ...scan(), encrypted: ["/v/B.md"] });

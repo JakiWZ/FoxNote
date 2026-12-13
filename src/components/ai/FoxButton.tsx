@@ -8,15 +8,16 @@ interface Props {
   setOpen: (open: boolean) => void;
   openSettings: () => void;
   showFox: boolean;
+  aiEnabled: boolean;
   // Where focus goes on close when there is no circle to return to.
   focusFallback: () => void;
   askConfirm: (title: string, message?: string) => Promise<boolean>;
 }
 
 /** The fox circle in the right bar and the chat anchored above it. */
-export default function FoxButton({ chat, open, setOpen, openSettings, showFox, focusFallback, askConfirm }: Props) {
+export default function FoxButton({ chat, open, setOpen, openSettings, showFox, aiEnabled, focusFallback, askConfirm }: Props) {
   const circleRef = useRef<HTMLButtonElement>(null);
-  const showCircle = showFox;
+  const showCircle = showFox && aiEnabled;
   return (
     <div className="fox-anchor">
       {showCircle && (

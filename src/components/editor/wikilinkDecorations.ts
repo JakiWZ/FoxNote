@@ -8,7 +8,7 @@ import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 /** `[[Target]]`, `[[Target|alias]]`, `[[Target#heading]]` (heading ignored).
  *  Unlike the preview, a link never spans lines: that is what lets an edit
  *  rescan only the lines it touched. */
-const WIKI_RE = /\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g;
+const WIKI_RE = /\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g;
 
 const raw = (cls: string, target: string) =>
   Decoration.mark({ class: "cm-wikilink cm-wikilink-raw" + cls, attributes: { "data-wiki": target } });
