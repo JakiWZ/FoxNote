@@ -24,6 +24,13 @@ describe("SettingsModal — Moduli", () => {
     expect(screen.getByText("Pulsante Terminale in basso a sinistra.")).toBeTruthy();
   });
 
+  it("names the Git panel once in its hint", () => {
+    render(<SettingsModal settings={DEFAULT_SETTINGS} onSave={() => {}} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /Moduli/ }));
+    const hint = screen.getByText(/Pulsante Versione tra i pannelli\./).textContent ?? "";
+    expect(hint.match(/Controllo versione/g)).toHaveLength(1);
+  });
+
   it("switches a module off and saves the choice", () => {
     const onSave = vi.fn();
     render(<SettingsModal settings={DEFAULT_SETTINGS} onSave={onSave} onClose={() => {}} />);

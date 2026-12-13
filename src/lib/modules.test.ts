@@ -192,7 +192,7 @@ describe("newlyOn", () => {
 
   it("says where a module just switched on lives", () => {
     expect(newlyOn([], [], ["vita"], [])).toEqual([
-      { key: "dashboard", message: "Diario e abitudini acceso: Nella Dashboard, pulsante nella barra di sinistra." },
+      { key: "dashboard", message: "Acceso: Diario e abitudini. Nella Dashboard, pulsante nella barra di sinistra." },
     ]);
   });
 
@@ -200,7 +200,7 @@ describe("newlyOn", () => {
     const r = newlyOn(["dev"], ["terminal"], ["dev"], []);
     expect(r).toHaveLength(1);
     expect(r[0].key).toBe("");
-    expect(r[0].message.startsWith("Terminale acceso:")).toBe(true);
+    expect(r[0].message.startsWith("Acceso: Terminale.")).toBe(true);
   });
 
   it("stays silent when something is switched off", () => {
@@ -217,7 +217,7 @@ describe("newlyOn", () => {
   it("says nothing about a part that stays off in a module just switched on", () => {
     const r = newlyOn([], ["kanban"], ["lavoro"], ["kanban"]);
     expect(r).toHaveLength(1);
-    expect(r[0].message.startsWith("Database e bacheche acceso:")).toBe(true);
+    expect(r[0].message.startsWith("Acceso: Database e bacheche.")).toBe(true);
   });
 
   it("is silent when nothing changed", () => {

@@ -9,7 +9,7 @@ export const MODULES: { id: ModuleId; title: string; hint: string; where: string
     id: "git",
     title: "Git",
     hint: "Pannello Controllo versione, comandi Git, commit e pull automatici.",
-    where: "Pannello Controllo versione nella barra di destra.",
+    where: "Pulsante Versione tra i pannelli.",
   },
   {
     id: "dev",
@@ -169,12 +169,12 @@ export function newlyOn(
   const result: { key: string; message: string }[] = [];
   for (const m of MODULES) {
     if (!isOn(prevModules, m.id) && isOn(modules, m.id)) {
-      result.push({ key: MODULE_FLASH[m.id], message: `${m.title} acceso: ${m.where}` });
+      result.push({ key: MODULE_FLASH[m.id], message: `Acceso: ${m.title}. ${m.where}` });
     }
   }
   for (const f of FEATURES) {
     if (isOn(prevModules, f.module) && !featureOn(prevModules, f.key, prevOff) && featureOn(modules, f.key, off)) {
-      result.push({ key: FLASH_FEATURES.includes(f.key) ? f.key : "", message: `${f.title} acceso: ${f.where}` });
+      result.push({ key: FLASH_FEATURES.includes(f.key) ? f.key : "", message: `Acceso: ${f.title}. ${f.where}` });
     }
   }
   return result;
