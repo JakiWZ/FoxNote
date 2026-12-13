@@ -56,8 +56,15 @@ export default function BarButton({
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === "Escape") setDismissed(true);
     };
+    // The tip is fixed: once the bar scrolls it would float away from its button.
+    // Capture, because scroll events do not bubble.
+    const onScroll = (): void => setTipAt(null);
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("scroll", onScroll, true);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("scroll", onScroll, true);
+    };
   }, [visible]);
   return (
     <button
