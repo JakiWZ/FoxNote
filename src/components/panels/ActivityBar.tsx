@@ -62,6 +62,7 @@ export default function ActivityBar({ side, layout, onToggle, onMove, extras, la
           <BarButton
             key={id}
             label={def.title}
+            short={def.short}
             icon={def.icon}
             showLabel={labels}
             active={active === id}

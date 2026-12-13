@@ -3,6 +3,8 @@ import Icon, { type IconName } from "./Icon";
 
 type Props = {
   label: string;
+  /** Visible name under the icon; must be part of `label` (WCAG 2.5.3). */
+  short?: string;
   icon: IconName;
   onClick: () => void;
   showLabel: boolean;
@@ -13,6 +15,7 @@ type Props = {
 
 export default function BarButton({
   label,
+  short,
   icon,
   onClick,
   showLabel,
@@ -73,7 +76,7 @@ export default function BarButton({
       }}
     >
       <Icon name={icon} />
-      {showLabel && <span className="bar-label">{label}</span>}
+      {showLabel && <span className="bar-label">{short ?? label}</span>}
       {visible && (
         <span role="tooltip" id={tipId} className="bar-tip">
           {label}

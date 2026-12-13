@@ -25,7 +25,7 @@ async function apriVault() {
 }
 
 async function apriSezioneCrittografia() {
-  await $("[aria-label='Impostazioni']").click();
+  await $("[aria-label='Opzioni']").click();
   await $("//button[contains(., 'Crittografia')]").click();
 }
 

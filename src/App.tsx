@@ -650,7 +650,7 @@ export default function App() {
     const run = v.key === "graph" ? openGraph : v.key === "new-canvas" ? createCanvas : () => setCenter(v.key as CenterView);
     // Kanban shows the open note's board, so without one it only explains why it is off.
     return v.key === "kanban" && !activeTab
-      ? { ...v, run, disabled: true, title: "Kanban — apri prima una nota" }
+      ? { ...v, run, disabled: true, title: "Kanban — apri prima una nota", short: "Kanban" }
       : { ...v, run };
   });
 

@@ -325,7 +325,7 @@ describe("FoxNote — giro di tutte le funzioni", () => {
 
   it("accende l'IA e scarica il modello Leggero dalle impostazioni", async function () {
     this.timeout(20 * 60_000);
-    await $("[aria-label='Impostazioni']").click();
+    await $("[aria-label='Opzioni']").click();
     await $("//button[contains(@class,'settings-nav-item')][contains(., 'IA')]").click();
     const enable = await $("//*[contains(text(),\"Usa l'IA locale\")]/ancestor::*[.//input[@type='checkbox']][1]//input");
     await enable.click();

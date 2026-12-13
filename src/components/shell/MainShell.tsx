@@ -212,12 +212,12 @@ export default function MainShell(props: MainShellProps) {
             <>
               <ViewButtons items={barViews} labels={barLabels} flash={flashKey} />
               <div className="spacer" />
-              <BarButton label="Cambia tema" icon={dark ? "sun" : "moon"} showLabel={barLabels} onClick={toggleTheme} />
+              <BarButton label="Cambia tema" short="Tema" icon={dark ? "sun" : "moon"} showLabel={barLabels} onClick={toggleTheme} />
               {terminalOn && (
                 <BarButton label="Terminale" icon="terminal" showLabel={barLabels} onClick={() => setShowTerminal((v) => !v)} />
               )}
               <BarButton label="Cestino" icon="trash" showLabel={barLabels} onClick={() => setShowTrash(true)} />
-              <BarButton label="Impostazioni" icon="settings" showLabel={barLabels} onClick={() => setShowSettings(true)} />
+              <BarButton label="Opzioni" icon="settings" showLabel={barLabels} onClick={() => setShowSettings(true)} />
               <BarButton label="Aiuto" icon="command" showLabel={barLabels} onClick={() => setShowHelp(true)} />
             </>
           }

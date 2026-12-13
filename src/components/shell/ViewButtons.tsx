@@ -4,6 +4,7 @@ import type { IconName } from "./Icon";
 export interface ViewItem {
   key: string;
   title: string;
+  short?: string;
   icon: IconName;
   run: () => void;
   disabled?: boolean;
@@ -25,6 +26,7 @@ export default function ViewButtons({
         <BarButton
           key={v.key}
           label={v.title}
+          short={v.short}
           icon={v.icon}
           onClick={v.run}
           showLabel={labels}

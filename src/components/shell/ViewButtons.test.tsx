@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import ViewButtons from "./ViewButtons";
 import { BAR_VIEWS } from "../../lib/sidebar";
 
-const items = (over: Record<string, Partial<{ title: string; disabled: boolean; run: () => void }>> = {}) =>
+const items = (over: Record<string, Partial<{ title: string; short: string; disabled: boolean; run: () => void }>> = {}) =>
   BAR_VIEWS.map((v) => ({ key: v.key, title: v.title, icon: v.icon, run: vi.fn(), ...over[v.key] }));
 
 describe("ViewButtons", () => {
@@ -39,6 +39,18 @@ describe("ViewButtons", () => {
     expect(screen.queryByText("Grafo")).toBeNull();
     rerender(<ViewButtons items={items()} labels flash={null} />);
     expect(screen.getByText("Grafo")).toBeTruthy();
+  });
+
+  it("shows «Kanban» under a disabled Kanban while its name explains why", () => {
+    render(
+      <ViewButtons
+        items={items({ kanban: { title: "Kanban — apri prima una nota", short: "Kanban", disabled: true } })}
+        labels
+        flash={null}
+      />,
+    );
+    const kanban = screen.getByRole("button", { name: "Kanban — apri prima una nota" });
+    expect(kanban.querySelector(".bar-label")?.textContent).toBe("Kanban");
   });
 
   it("flashes only the named view", () => {

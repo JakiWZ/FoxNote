@@ -4,10 +4,11 @@ import { featureOn, type ModuleId } from "./modules";
 export const BAR_VIEWS: {
   key: "graph" | "new-canvas" | "dashboard" | "repos" | "base" | "kanban";
   title: string;
+  short?: string;
   icon: IconName;
 }[] = [
   { key: "graph", title: "Grafo", icon: "graph" },
-  { key: "new-canvas", title: "Nuova lavagna", icon: "board" },
+  { key: "new-canvas", title: "Nuova lavagna", short: "Lavagna", icon: "board" },
   { key: "dashboard", title: "Dashboard", icon: "dashboard" },
   { key: "repos", title: "Repository", icon: "code" },
   { key: "base", title: "Base", icon: "table" },

@@ -34,6 +34,14 @@ describe("ActivityBar — pannelli spostabili", () => {
     expect(screen.getByRole("button", { name: "Controllo versione" }).getAttribute("draggable")).toBe("true");
   });
 
+  it("shows a short name under a long panel title", () => {
+    render(
+      <ActivityBar side="right" layout={DEFAULT_LAYOUT} onToggle={noop} onMove={noop} labels />
+    );
+    const git = screen.getByRole("button", { name: "Controllo versione" });
+    expect(git.querySelector(".bar-label")?.textContent).toBe("Versione");
+  });
+
   it("moves a panel to the other side from the context menu", () => {
     const onMove = vi.fn();
     render(

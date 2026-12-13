@@ -53,6 +53,14 @@ describe("BarButton", () => {
     ).toBe("Grafo");
   });
 
+  it("shows the short name under the icon and keeps the full name for screen readers and the tooltip", () => {
+    render(<BarButton label="Nuova lavagna" short="Lavagna" icon="board" onClick={() => {}} showLabel />);
+    const b = screen.getByRole("button", { name: "Nuova lavagna" });
+    expect(b.querySelector(".bar-label")?.textContent).toBe("Lavagna");
+    fireEvent.mouseEnter(b);
+    expect(screen.getByRole("tooltip").textContent).toBe("Nuova lavagna");
+  });
+
   it("has no label span when showLabel is off and no title attribute", () => {
     const b = setup();
     expect(b.querySelector(".bar-label")).toBeNull();
