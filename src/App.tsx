@@ -19,7 +19,7 @@ import {
 } from "./lib/panels";
 import { EMBED_EVENT } from "./components/editor/slashComplete";
 import { buildCommands } from "./lib/commands";
-import { barViews } from "./lib/sidebar";
+import { barViews, unhideSwitchedOn } from "./lib/sidebar";
 import BarCustomize from "./components/shell/BarCustomize";
 import { enableFeature, featureOn, gateCommands, newlyOn, shownView } from "./lib/modules";
 import type { ToolDeps } from "./lib/aiTools";
@@ -561,32 +561,16 @@ export default function App() {
     ]
   );
 
-  // Same live-settings path as the fox tools, so a menu change never overwrites a newer write.
-  const saveSettings = (patch: Partial<typeof settings>) => {
-    settingsRef.current = { ...settingsRef.current, ...patch };
-    setSettings(settingsRef.current);
-  };
   // What the fox may act on. Settings are read live, so two changes in one reply build on each other.
   const settingsRef = useRef(settings);
-  // Tell where a module just switched on lives. Compared here so Settings, presets, palette and fox tools all count.
-  const prevModulesRef = useRef({ modules: settings.modules, off: settings.featuresOff });
-  const [flashKey, setFlashKey] = useState<string | null>(null);
-  const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => {
-    const prev = prevModulesRef.current;
-    prevModulesRef.current = { modules: settings.modules, off: settings.featuresOff };
-    const on = newlyOn(prev.modules, prev.off, settings.modules, settings.featuresOff);
-    if (on.length === 0) return;
-    notify(on.map((o) => o.message).join(" · "));
-    const key = on.find((o) => o.key)?.key;
-    if (!key) return;
-    clearTimeout(flashTimer.current);
-    // Drop to null first so the same key replays its animation.
-    setFlashKey(null);
-    requestAnimationFrame(() => setFlashKey(key));
-    flashTimer.current = setTimeout(() => setFlashKey(null), 1500);
-  }, [settings.modules, settings.featuresOff, notify]);
-  useEffect(() => () => clearTimeout(flashTimer.current), []);
+  // Same live-settings path as the fox tools, so a menu change never overwrites a newer write.
+  const saveBarSettings = useCallback(
+    (patch: Partial<typeof settings>) => {
+      settingsRef.current = { ...settingsRef.current, ...patch };
+      setSettings(settingsRef.current);
+    },
+    [setSettings],
+  );
   useEffect(() => {
     settingsRef.current = settings;
     toolDepsRef.current = () =>
@@ -607,6 +591,29 @@ export default function App() {
           }
         : null;
   });
+  // Tell where a module just switched on lives. Compared here so Settings, presets, palette and fox tools all count.
+  const prevModulesRef = useRef({ modules: settings.modules, off: settings.featuresOff });
+  const [flashKey, setFlashKey] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    const prev = prevModulesRef.current;
+    prevModulesRef.current = { modules: settings.modules, off: settings.featuresOff };
+    const on = newlyOn(prev.modules, prev.off, settings.modules, settings.featuresOff);
+    if (on.length === 0) return;
+    // Runs after the sync above, so settingsRef holds this render's modules and the save cannot undo them.
+    const hidden = settingsRef.current.barHidden;
+    const barHidden = unhideSwitchedOn(hidden, prev.modules, prev.off, settings.modules, settings.featuresOff);
+    if (barHidden.length !== hidden.length) saveBarSettings({ barHidden });
+    notify(on.map((o) => o.message).join(" · "));
+    const key = on.find((o) => o.key)?.key;
+    if (!key) return;
+    clearTimeout(flashTimer.current);
+    // Drop to null first so the same key replays its animation.
+    setFlashKey(null);
+    requestAnimationFrame(() => setFlashKey(key));
+    flashTimer.current = setTimeout(() => setFlashKey(null), 1500);
+  }, [settings.modules, settings.featuresOff, notify, saveBarSettings]);
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
 
   // Asked once, on top of whatever screen is showing.
   const modulePicker = settings.modules === null && (
@@ -797,8 +804,8 @@ export default function App() {
           views={barViews(settings.modules, settings.featuresOff, [])}
           hidden={settings.barHidden}
           labels={settings.barLabels}
-          onHidden={(barHidden) => saveSettings({ barHidden })}
-          onLabels={(barLabels) => saveSettings({ barLabels })}
+          onHidden={(barHidden) => saveBarSettings({ barHidden })}
+          onLabels={(barLabels) => saveBarSettings({ barLabels })}
           onClose={() => setBarMenu(null)}
         />
       )}
