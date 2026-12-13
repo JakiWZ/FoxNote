@@ -1918,3 +1918,10 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
 .fox-msg-md a { color: var(--link); }
 .fox-msg-md table { display: block; overflow-x: auto; border-collapse: collapse; margin: 0 0 6px; font-size: 12px; }
 .fox-msg-md th, .fox-msg-md td { border: 1px solid var(--border); padding: 2px 6px; text-align: left; }
+
+.bar-customize label {
+  display: flex; align-items: center; gap: 9px; padding: 7px 9px; cursor: pointer;
+  font-size: 12.5px; border-radius: 5px;
+}
+.bar-customize label:hover { background: var(--bg-hover); }
+.bar-customize-title { padding: 6px 9px 4px; font-size: 11px; color: var(--text-muted); }

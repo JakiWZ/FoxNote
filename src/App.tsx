@@ -20,6 +20,7 @@ import {
 import { EMBED_EVENT } from "./components/editor/slashComplete";
 import { buildCommands } from "./lib/commands";
 import { barViews } from "./lib/sidebar";
+import BarCustomize from "./components/shell/BarCustomize";
 import { enableFeature, featureOn, gateCommands, shownView } from "./lib/modules";
 import type { ToolDeps } from "./lib/aiTools";
 import {
@@ -60,6 +61,7 @@ type EditorMode = "live" | "source" | "preview" | "split";
 export default function App() {
   // ---- Cross-cutting context (settings, notifications, dialogs) ----
   const { settings, setSettings, dark, toggleTheme } = useSettings();
+  const [barMenu, setBarMenu] = useState<{ x: number; y: number } | null>(null);
   const { toast, notify, dismiss: dismissToast } = useToast();
   const { askInput, askConfirm, state: dialog, close: closeDialog } = useDialog();
 
@@ -669,7 +671,7 @@ export default function App() {
         barLabels={settings.barLabels}
         barViews={viewItems}
         flashKey={null}
-        onCustomizeBar={() => {}}
+        onCustomizeBar={(x, y) => setBarMenu({ x, y })}
         mdFiles={mdFiles}
         vault={vault}
         tabs={tabs}
@@ -765,6 +767,17 @@ export default function App() {
         askConfirm={askConfirm}
       />
       {modulePicker}
+      {barMenu && (
+        <BarCustomize
+          {...barMenu}
+          views={barViews(settings.modules, settings.featuresOff, [])}
+          hidden={settings.barHidden}
+          labels={settings.barLabels}
+          onHidden={(barHidden) => setSettings({ ...settings, barHidden })}
+          onLabels={(barLabels) => setSettings({ ...settings, barLabels })}
+          onClose={() => setBarMenu(null)}
+        />
+      )}
     </>
   );
 }
