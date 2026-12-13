@@ -225,6 +225,7 @@ export default function AppModals(props: Props) {
           x={menu.x}
           y={menu.y}
           starred={starred}
+          root={menu.node.path === vault}
           onAction={onMenuAction}
         />
       )}

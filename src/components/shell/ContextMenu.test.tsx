@@ -20,6 +20,16 @@ describe("ContextMenu", () => {
   });
 
   // The starred panel opens a star as a note: a folder only gives "Is a directory".
+  it("offers only new notes and folders on the vault itself", () => {
+    render(
+      <ContextMenu node={{ name: "v", path: "/v", is_dir: true }} x={0} y={0} starred={[]} root onAction={() => {}} />
+    );
+    expect(screen.getByText("Nuova nota")).toBeTruthy();
+    expect(screen.getByText("Nuova cartella")).toBeTruthy();
+    expect(screen.queryByText("Elimina")).toBeNull();
+    expect(screen.queryByText("Rinomina")).toBeNull();
+  });
+
   it("does not offer to star a folder", () => {
     menu(true);
     expect(screen.queryByText("Aggiungi preferito")).toBeNull();

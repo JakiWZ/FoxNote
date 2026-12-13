@@ -172,7 +172,15 @@ export default function PanelHost(props: PanelHostProps) {
             </button>
           </div>
         </div>
-        <div className="sidepanel-body" data-folder-path={vault}>
+        <div
+          className="sidepanel-body"
+          data-folder-path={vault}
+          onContextMenu={(e) => {
+            if (e.defaultPrevented) return; // a row already opened its own menu
+            e.preventDefault();
+            setMenu({ node: { name: vault.split("/").pop() ?? "", path: vault, is_dir: true }, x: e.clientX, y: e.clientY });
+          }}
+        >
           <FileTree
             nodes={tree}
             activePath={activePath}

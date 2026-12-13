@@ -84,6 +84,20 @@ describe("menu del file tree", () => {
     expect(deps.openFile).toHaveBeenCalledWith("/v/Idea.md");
   });
 
+  it("creates a note at the top of the vault", async () => {
+    const { deps, run } = setup({ name: "v", path: "/v", is_dir: true }, "Idea");
+    await run("new-note");
+    expect(deps.createFile).toHaveBeenCalledWith("/v/Idea.md");
+  });
+
+  it("never deletes or renames the vault itself", async () => {
+    const { deps, run } = setup({ name: "v", path: "/v", is_dir: true }, "Altro");
+    await run("delete");
+    await run("rename");
+    expect(deps.askConfirm).not.toHaveBeenCalled();
+    expect(deps.renamePath).not.toHaveBeenCalled();
+  });
+
   it("a deleted folder closes its open notes", async () => {
     const { deps, run } = setup({ name: "Progetti", path: "/v/Progetti", is_dir: true }, "");
     await run("delete");

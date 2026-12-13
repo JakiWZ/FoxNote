@@ -76,6 +76,8 @@ export function useMenuActions(deps: MenuOpsDeps) {
       ? node.path
       : node.path.slice(0, node.path.lastIndexOf("/"));
     setMenu(null);
+    // The vault folder itself is never renamed, encrypted, starred or deleted from here.
+    if (node.path === vault && !action.startsWith("new-")) return;
     if (action === "star") {
       toggleStar(node.path);
       return;
