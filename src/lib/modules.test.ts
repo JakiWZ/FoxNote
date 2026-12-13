@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  ALL_MODULES, FEATURES, PRESETS, enableFeature, featureOn, gateCommands, isOn, parseFeaturesOff, parseModules,
+  ALL_MODULES, FEATURES, PRESETS, enableFeature, featureOn, gateCommands, isOn, newlyOn, parseFeaturesOff, parseModules,
   shownView, toggleFeature, toggleModule,
 } from "./modules";
 
@@ -182,5 +182,45 @@ describe("enableFeature", () => {
 
   it("leaves a core key as it is", () => {
     expect(enableFeature(["vita"], ["repos"], "new-note")).toEqual({ modules: ["vita"], featuresOff: ["repos"] });
+  });
+});
+
+describe("newlyOn", () => {
+  it("does not treat the first pick as a switch-on", () => {
+    expect(newlyOn(null, [], ["vita"], [])).toEqual([]);
+  });
+
+  it("says where a module just switched on lives", () => {
+    expect(newlyOn([], [], ["vita"], [])).toEqual([
+      { key: "dashboard", message: "Diario e abitudini acceso: Nella Dashboard, pulsante nella barra di sinistra." },
+    ]);
+  });
+
+  it("reports a part switched on inside a module that was already on", () => {
+    const r = newlyOn(["dev"], ["terminal"], ["dev"], []);
+    expect(r).toHaveLength(1);
+    expect(r[0].key).toBe("");
+    expect(r[0].message.startsWith("Terminale acceso:")).toBe(true);
+  });
+
+  it("stays silent when something is switched off", () => {
+    expect(newlyOn(["vita"], [], [], [])).toEqual([]);
+    expect(newlyOn(["dev"], [], ["dev"], ["kanban"])).toEqual([]);
+  });
+
+  it("gives one message for a module, not one per part", () => {
+    const r = newlyOn(["dev"], [], ["dev", "lavoro"], []);
+    expect(r).toHaveLength(1);
+    expect(r[0].key).toBe("base");
+  });
+
+  it("says nothing about a part that stays off in a module just switched on", () => {
+    const r = newlyOn([], ["kanban"], ["lavoro"], ["kanban"]);
+    expect(r).toHaveLength(1);
+    expect(r[0].message.startsWith("Database e bacheche acceso:")).toBe(true);
+  });
+
+  it("is silent when nothing changed", () => {
+    expect(newlyOn(["git"], [], ["git"], [])).toEqual([]);
   });
 });

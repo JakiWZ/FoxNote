@@ -4,22 +4,30 @@
 
 export type ModuleId = "git" | "dev" | "lavoro" | "vita";
 
-export const MODULES: { id: ModuleId; title: string; hint: string }[] = [
+export const MODULES: { id: ModuleId; title: string; hint: string; where: string }[] = [
   {
     id: "git",
     title: "Git",
     hint: "Pannello Controllo versione, comandi Git, commit e pull automatici.",
+    where: "Pannello Controllo versione nella barra di destra.",
   },
   {
     id: "dev",
     title: "Sviluppo",
     hint: "Terminale, vista Repository e riquadro Developer della dashboard.",
+    where: "Pulsanti Repository e Terminale nella barra di sinistra.",
   },
-  { id: "lavoro", title: "Database e bacheche", hint: "Viste Base (tabelle dalle proprietà) e Kanban." },
+  {
+    id: "lavoro",
+    title: "Database e bacheche",
+    hint: "Viste Base (tabelle dalle proprietà) e Kanban.",
+    where: "Pulsanti Base e Kanban nella barra di sinistra.",
+  },
   {
     id: "vita",
     title: "Diario e abitudini",
     hint: "Riquadro Vita della dashboard, con i grafici di umore e abitudini.",
+    where: "Nella Dashboard, pulsante nella barra di sinistra.",
   },
 ];
 
@@ -55,11 +63,11 @@ const OWNER: Record<string, ModuleId> = {
  * Parts of a module that can be switched off on their own, keyed like `OWNER`.
  * Only modules made of independent parts have them: Git and Diario stay whole.
  */
-export const FEATURES: { key: string; module: ModuleId; title: string }[] = [
-  { key: "terminal", module: "dev", title: "Terminale" },
-  { key: "repos", module: "dev", title: "Vista Repository" },
-  { key: "base", module: "lavoro", title: "Viste Base" },
-  { key: "kanban", module: "lavoro", title: "Kanban" },
+export const FEATURES: { key: string; module: ModuleId; title: string; where: string }[] = [
+  { key: "terminal", module: "dev", title: "Terminale", where: "Pulsante Terminale in basso a sinistra." },
+  { key: "repos", module: "dev", title: "Vista Repository", where: "Pulsante Repository a sinistra." },
+  { key: "base", module: "lavoro", title: "Viste Base", where: "Pulsante Base a sinistra." },
+  { key: "kanban", module: "lavoro", title: "Kanban", where: "Pulsante Kanban a sinistra." },
 ];
 
 /** `off`: keys of FEATURES switched off on their own. */
@@ -139,4 +147,35 @@ export function shownView<V extends string>(
   off: string[] = []
 ): V | "editor" {
   return featureOn(modules, view, off) ? view : "editor";
+}
+
+// Bar button to flash for each module; Git lives in the right bar, which has no flash.
+const MODULE_FLASH: Record<ModuleId, string> = { git: "", dev: "repos", lavoro: "base", vita: "dashboard" };
+const FLASH_FEATURES = ["repos", "base", "kanban"];
+
+/**
+ * What just switched on between two settings states, with the message to show.
+ * A module switched on is one message (its parts are not listed again); a part
+ * is reported only when its module was already on. `prevModules === null` is
+ * the first pick, which is not a switch-on.
+ */
+export function newlyOn(
+  prevModules: ModuleId[] | null,
+  prevOff: string[],
+  modules: ModuleId[] | null,
+  off: string[]
+): { key: string; message: string }[] {
+  if (prevModules === null) return [];
+  const result: { key: string; message: string }[] = [];
+  for (const m of MODULES) {
+    if (!isOn(prevModules, m.id) && isOn(modules, m.id)) {
+      result.push({ key: MODULE_FLASH[m.id], message: `${m.title} acceso: ${m.where}` });
+    }
+  }
+  for (const f of FEATURES) {
+    if (isOn(prevModules, f.module) && !featureOn(prevModules, f.key, prevOff) && featureOn(modules, f.key, off)) {
+      result.push({ key: FLASH_FEATURES.includes(f.key) ? f.key : "", message: `${f.title} acceso: ${f.where}` });
+    }
+  }
+  return result;
 }
