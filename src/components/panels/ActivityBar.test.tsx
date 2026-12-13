@@ -11,7 +11,7 @@ describe("ActivityBar — pannelli fissi", () => {
       <ActivityBar side="left" layout={DEFAULT_LAYOUT} onToggle={noop} onMove={noop} />
     );
     for (const title of ["File", "Cerca", "Preferiti"]) {
-      expect(screen.getByTitle(title).getAttribute("draggable")).toBe("false");
+      expect(screen.getByRole("button", { name: title }).getAttribute("draggable")).toBe("false");
     }
   });
 
@@ -19,7 +19,7 @@ describe("ActivityBar — pannelli fissi", () => {
     render(
       <ActivityBar side="left" layout={DEFAULT_LAYOUT} onToggle={noop} onMove={noop} />
     );
-    fireEvent.contextMenu(screen.getByTitle("File"));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "File" }));
     expect(screen.queryByText(/sposta a destra/i)).toBeNull();
   });
 });
@@ -29,7 +29,7 @@ describe("ActivityBar — pannelli spostabili", () => {
     render(
       <ActivityBar side="right" layout={DEFAULT_LAYOUT} onToggle={noop} onMove={noop} />
     );
-    expect(screen.getByTitle("Controllo versione").getAttribute("draggable")).toBe("true");
+    expect(screen.getByRole("button", { name: "Controllo versione" }).getAttribute("draggable")).toBe("true");
   });
 
   it("moves a panel to the other side from the context menu", () => {
@@ -37,7 +37,7 @@ describe("ActivityBar — pannelli spostabili", () => {
     render(
       <ActivityBar side="right" layout={DEFAULT_LAYOUT} onToggle={noop} onMove={onMove} />
     );
-    fireEvent.contextMenu(screen.getByTitle("Tag"));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Tag" }));
     fireEvent.click(screen.getByText(/sposta a sinistra/i));
     expect(onMove).toHaveBeenCalledWith("tags", "left");
   });
@@ -47,7 +47,7 @@ describe("ActivityBar — pannelli spostabili", () => {
     render(
       <ActivityBar side="right" layout={DEFAULT_LAYOUT} onToggle={onToggle} onMove={noop} />
     );
-    fireEvent.click(screen.getByTitle("Struttura"));
+    fireEvent.click(screen.getByRole("button", { name: "Struttura" }));
     expect(onToggle).toHaveBeenCalledWith("outline");
   });
 });
@@ -57,8 +57,62 @@ describe("ActivityBar — contenuto per lato", () => {
     render(
       <ActivityBar side="left" layout={DEFAULT_LAYOUT} onToggle={noop} onMove={noop} />
     );
-    expect(screen.getByTitle("File")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "File" })).toBeTruthy();
     // Git lives on the right by default, so it must not appear here.
-    expect(screen.queryByTitle("Controllo versione")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Controllo versione" })).toBeNull();
+  });
+});
+
+describe("ActivityBar — nomi e personalizzazione", () => {
+  it("gets the labels class and shows names when labels are on", () => {
+    const { container } = render(
+      <ActivityBar side="left" layout={DEFAULT_LAYOUT} onToggle={noop} onMove={noop} labels />
+    );
+    expect(container.firstElementChild!.classList.contains("labels")).toBe(true);
+    expect(screen.getByText("File")).toBeTruthy();
+  });
+
+  it("stays icon-only without labels", () => {
+    const { container } = render(
+      <ActivityBar side="left" layout={DEFAULT_LAYOUT} onToggle={noop} onMove={noop} labels={false} />
+    );
+    expect(container.firstElementChild!.classList.contains("labels")).toBe(false);
+    expect(screen.queryByText("File")).toBeNull();
+  });
+
+  it("asks to customize on right-click on the bar background or spacer", () => {
+    const onCustomize = vi.fn();
+    const { container } = render(
+      <ActivityBar
+        side="left"
+        layout={DEFAULT_LAYOUT}
+        onToggle={noop}
+        onMove={noop}
+        labels={false}
+        onCustomize={onCustomize}
+        extras={<div className="spacer" data-testid="spacer" />}
+      />
+    );
+    fireEvent.contextMenu(container.firstElementChild!, { clientX: 10, clientY: 20 });
+    expect(onCustomize).toHaveBeenLastCalledWith(10, 20);
+    fireEvent.contextMenu(screen.getByTestId("spacer"), { clientX: 5, clientY: 6 });
+    expect(onCustomize).toHaveBeenLastCalledWith(5, 6);
+  });
+
+  it("keeps the move menu on a panel button and does not customize", () => {
+    const onCustomize = vi.fn();
+    render(
+      <ActivityBar
+        side="right"
+        layout={DEFAULT_LAYOUT}
+        onToggle={noop}
+        onMove={noop}
+        labels={false}
+        onCustomize={onCustomize}
+      />
+    );
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Tag" }));
+    expect(onCustomize).not.toHaveBeenCalled();
+    expect(screen.getByText(/sposta a sinistra/i)).toBeTruthy();
   });
 });

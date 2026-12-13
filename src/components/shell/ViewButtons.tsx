@@ -1,15 +1,37 @@
-import Icon from "./Icon";
+import BarButton from "./BarButton";
+import type { IconName } from "./Icon";
 
-/** Left-bar shortcuts to the graph and a new board, otherwise palette-only. */
-export default function ViewButtons({ openGraph, newBoard }: { openGraph: () => void; newBoard: () => void }) {
+export interface ViewItem {
+  key: string;
+  title: string;
+  icon: IconName;
+  run: () => void;
+  disabled?: boolean;
+}
+
+/** Left-bar shortcuts to the center views; hidden ones stay in the palette. */
+export default function ViewButtons({
+  items,
+  labels,
+  flash,
+}: {
+  items: ViewItem[];
+  labels: boolean;
+  flash: string | null;
+}) {
   return (
     <>
-      <button title="Grafo" aria-label="Grafo" onClick={openGraph}>
-        <Icon name="graph" />
-      </button>
-      <button title="Nuova lavagna" aria-label="Nuova lavagna" onClick={newBoard}>
-        <Icon name="board" />
-      </button>
+      {items.map((v) => (
+        <BarButton
+          key={v.key}
+          label={v.title}
+          icon={v.icon}
+          onClick={v.run}
+          showLabel={labels}
+          disabled={v.disabled}
+          flash={flash === v.key}
+        />
+      ))}
     </>
   );
 }

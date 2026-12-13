@@ -19,6 +19,7 @@ import {
 } from "./lib/panels";
 import { EMBED_EVENT } from "./components/editor/slashComplete";
 import { buildCommands } from "./lib/commands";
+import { barViews } from "./lib/sidebar";
 import { enableFeature, featureOn, gateCommands, shownView } from "./lib/modules";
 import type { ToolDeps } from "./lib/aiTools";
 import {
@@ -619,6 +620,14 @@ export default function App() {
     dailyDates, openDay, gitRefresh, setGitRefresh,
   };
 
+  const viewItems = barViews(settings.modules, settings.featuresOff, settings.barHidden).map((v) => {
+    const run = v.key === "graph" ? openGraph : v.key === "new-canvas" ? createCanvas : () => setCenter(v.key as CenterView);
+    // Kanban shows the open note's board, so without one it only explains why it is off.
+    return v.key === "kanban" && !activeTab
+      ? { ...v, run, disabled: true, title: "Kanban — apri prima una nota" }
+      : { ...v, run };
+  });
+
   return (
     <>
       <MainShell
@@ -657,8 +666,10 @@ export default function App() {
         canvasData={canvasData}
         saveCanvas={saveCanvas}
         canvasFlush={canvasFlush}
-        openGraph={openGraph}
-        newBoard={createCanvas}
+        barLabels={settings.barLabels}
+        barViews={viewItems}
+        flashKey={null}
+        onCustomizeBar={() => {}}
         mdFiles={mdFiles}
         vault={vault}
         tabs={tabs}

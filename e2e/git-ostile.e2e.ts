@@ -26,7 +26,7 @@ describe("FoxNote — vault con un repository preparato da altri", () => {
   after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 
   it("chiede prima di usare Git, e intanto non esegue niente", async () => {
-    await $("[title='Controllo versione']").click();
+    await $("[aria-label='Controllo versione']").click();
     await $("//strong[text()='Ti fidi di questa cartella?']").waitForExist({ timeout: 10_000 });
     await browser.pause(1500);
     if (existsSync(ran)) throw new Error("il comando del repository è partito senza permesso");

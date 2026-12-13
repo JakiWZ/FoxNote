@@ -14,7 +14,8 @@ import EditorArea from "../editor/EditorArea";
 import Icon from "./Icon";
 import { countWords } from "../../lib/noteStats";
 import FoxButton from "../ai/FoxButton";
-import ViewButtons from "./ViewButtons";
+import ViewButtons, { type ViewItem } from "./ViewButtons";
+import BarButton from "./BarButton";
 import type { FoxChatState } from "../ai/FoxChat";
 import type { PanelLayout } from "../../lib/panels";
 import { movePanel, togglePanel, visibleLayout } from "../../lib/panels";
@@ -130,8 +131,10 @@ export interface MainShellProps {
   showTerminal: boolean;
   termH: number;
   setTermH: (n: number) => void;
-  openGraph: () => void;
-  newBoard: () => void;
+  barLabels: boolean;
+  barViews: ViewItem[];
+  flashKey: string | null;
+  onCustomizeBar: (x: number, y: number) => void;
 }
 
 // Deferred: the count scans the whole note, and typing must not wait for it.
@@ -181,8 +184,10 @@ export default function MainShell(props: MainShellProps) {
     openInRightPane, exportNote, saveTab, settings, updateContent, notify,
     knownNotes, resolveNote, openWiki, openPanel, setSearch, toggleTask,
     backlinks, unlinked, rightTab, closeRight, saveRight, updateRight,
-    showTerminal: terminalOpen, termH, setTermH, openGraph, newBoard,
+    showTerminal: terminalOpen, termH, setTermH,
+    barLabels, barViews, flashKey, onCustomizeBar,
   } = props;
+  const barW = barLabels ? 64 : 46;
   const on = (key: string) => featureOn(settings.modules, key, settings.featuresOff);
   const shown = visibleLayout(layout, on);
   const terminalOn = on("terminal");
@@ -201,27 +206,19 @@ export default function MainShell(props: MainShellProps) {
           layout={shown}
           onToggle={(id) => applyLayout(togglePanel(layout, id))}
           onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
+          labels={barLabels}
+          onCustomize={onCustomizeBar}
           extras={
             <>
-              <ViewButtons openGraph={openGraph} newBoard={newBoard} />
+              <ViewButtons items={barViews} labels={barLabels} flash={flashKey} />
               <div className="spacer" />
-              <button title="Cambia tema" onClick={toggleTheme}>
-                <Icon name={dark ? "sun" : "moon"} />
-              </button>
+              <BarButton label="Cambia tema" icon={dark ? "sun" : "moon"} showLabel={barLabels} onClick={toggleTheme} />
               {terminalOn && (
-                <button onClick={() => setShowTerminal((v) => !v)} title="Terminale">
-                  <Icon name="terminal" />
-                </button>
+                <BarButton label="Terminale" icon="terminal" showLabel={barLabels} onClick={() => setShowTerminal((v) => !v)} />
               )}
-              <button onClick={() => setShowTrash(true)} title="Cestino">
-                <Icon name="trash" />
-              </button>
-              <button onClick={() => setShowSettings(true)} title="Impostazioni">
-                <Icon name="settings" />
-              </button>
-              <button onClick={() => setShowHelp(true)} title="Aiuto">
-                <Icon name="command" />
-              </button>
+              <BarButton label="Cestino" icon="trash" showLabel={barLabels} onClick={() => setShowTrash(true)} />
+              <BarButton label="Impostazioni" icon="settings" showLabel={barLabels} onClick={() => setShowSettings(true)} />
+              <BarButton label="Aiuto" icon="command" showLabel={barLabels} onClick={() => setShowHelp(true)} />
             </>
           }
         />
@@ -233,7 +230,7 @@ export default function MainShell(props: MainShellProps) {
             <div
               className="resizer-v"
               onMouseDown={(e) =>
-                startDrag(e, "x", (v) => setSidebarW(Math.max(160, Math.min(500, v - 46))))
+                startDrag(e, "x", (v) => setSidebarW(Math.max(160, Math.min(500, v - barW))))
               }
             />
           </>
@@ -378,7 +375,7 @@ export default function MainShell(props: MainShellProps) {
               onMouseDown={(e) =>
                 startDrag(e, "x", (v) =>
                   setRightSidebarW(
-                    Math.max(180, Math.min(560, window.innerWidth - v - 46))
+                    Math.max(180, Math.min(560, window.innerWidth - v - barW))
                   )
                 )
               }
@@ -394,6 +391,8 @@ export default function MainShell(props: MainShellProps) {
           layout={shown}
           onToggle={(id) => applyLayout(togglePanel(layout, id))}
           onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
+          labels={barLabels}
+          onCustomize={onCustomizeBar}
         />
       </div>
       <div className="statusbar">

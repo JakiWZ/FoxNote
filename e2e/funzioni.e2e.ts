@@ -47,7 +47,7 @@ const row = (name: string) => $(`//div[contains(@class,'tree-row')]//span[text()
 
 /** Shows the file tree; its button would hide it if it is already there. */
 async function showFiles() {
-  if (!(await $("[title='Nuova nota']").isExisting())) await $("[title='File']").click();
+  if (!(await $("[title='Nuova nota']").isExisting())) await $("[aria-label='File']").click();
 }
 
 /** The app's real context menu (a WebKitWebDriver right click is a plain click). */
@@ -147,18 +147,18 @@ describe("FoxNote — giro di tutte le funzioni", () => {
   });
 
   it("ricerca nel testo, tag, struttura e preferiti", async () => {
-    await $("[title='Cerca']").click();
+    await $("[aria-label='Cerca']").click();
     await $(".search-input").setValue("parola-cercabile");
     await $("//div[@class='search-hit'][contains(., 'Perché no')]").waitForExist();
     await shot("ricerca");
-    await $("[title='Tag']").click();
+    await $("[aria-label='Tag']").click();
     await $("//div[@class='tag-item'][contains(., 'etichetta')]").waitForExist();
     await palette("Guida");
-    await $("[title='Struttura']").click();
+    await $("[aria-label='Struttura']").click();
     await $("//div[@class='outline-item'][text()='Seconda parte']").waitForExist();
     await showFiles();
     await menu("Guida", "Aggiungi preferito");
-    await $("[title='Preferiti']").click();
+    await $("[aria-label='Preferiti']").click();
     await $("//div[contains(@class,'sidepanel-body')]//span[text()='Guida']").waitForExist();
   });
 
@@ -179,7 +179,7 @@ describe("FoxNote — giro di tutte le funzioni", () => {
     const confirm = await $("//button[text()='Conferma']");
     if (await confirm.isExisting()) await confirm.click();
     await until("nota cestinata", () => !existsSync(join(root, "Butta.md")));
-    await $("[title='Cestino']").click();
+    await $("[aria-label='Cestino']").click();
     await $("//div[@class='trash-row'][contains(., 'Butta')]//button[text()='Ripristina']").click();
     await until("nota ripristinata", () => existsSync(join(root, "Butta.md")));
   });
@@ -192,7 +192,7 @@ describe("FoxNote — giro di tutte le funzioni", () => {
     await palette(">Apri nota di oggi");
     const today = new Date().toLocaleDateString("sv-SE");
     await until("nota di oggi", () => existsSync(join(root, `${today}.md`)));
-    await $("[title='Calendario']").click();
+    await $("[aria-label='Calendario']").click();
     await $(".calendar-day.today.has-note").waitForExist();
   });
 
@@ -233,7 +233,7 @@ describe("FoxNote — giro di tutte le funzioni", () => {
 
   it("git: inizializza con un remote, commit, push e cronologia", async () => {
     execFileSync("git", ["init", "--bare", remote]);
-    await $("[title='Controllo versione']").click();
+    await $("[aria-label='Controllo versione']").click();
     await $(".git-remote input").setValue(pathToFileURL(remote).href);
     await $("//button[text()='Imposta remote']").click();
     await $("//button[text()='aggiungi tutto']").waitForExist({ timeout: 10_000 });
@@ -253,7 +253,7 @@ describe("FoxNote — giro di tutte le funzioni", () => {
   });
 
   it("terminale: apre la shell nel vault ed esegue un comando", async () => {
-    await $("[title='Terminale']").click();
+    await $("[aria-label='Terminale']").click();
     const screen = () => browser.execute(() => (document.querySelector(".xterm-rows") as HTMLElement | null)?.innerText ?? "");
     await until("prompt della shell", async () => (await screen()).trim().length > 2, 20_000);
     await $(".xterm-screen").click();
@@ -295,7 +295,7 @@ describe("FoxNote — giro di tutte le funzioni", () => {
   it("cambia tema e lo ricorda dopo il riavvio", async () => {
     const theme = () => browser.execute(() => JSON.parse(localStorage.getItem("foxnote.settings") ?? "{}").theme as string);
     const before = await theme();
-    await $("[title='Cambia tema']").click();
+    await $("[aria-label='Cambia tema']").click();
     await until("tema cambiato", async () => (await theme()) !== before);
     const after = await theme();
     await browser.refresh();
@@ -325,7 +325,7 @@ describe("FoxNote — giro di tutte le funzioni", () => {
 
   it("accende l'IA e scarica il modello Leggero dalle impostazioni", async function () {
     this.timeout(20 * 60_000);
-    await $("[title='Impostazioni']").click();
+    await $("[aria-label='Impostazioni']").click();
     await $("//button[contains(@class,'settings-nav-item')][contains(., 'IA')]").click();
     const enable = await $("//*[contains(text(),\"Usa l'IA locale\")]/ancestor::*[.//input[@type='checkbox']][1]//input");
     await enable.click();
