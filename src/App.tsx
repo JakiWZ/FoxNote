@@ -561,6 +561,11 @@ export default function App() {
     ]
   );
 
+  // Same live-settings path as the fox tools, so a menu change never overwrites a newer write.
+  const saveSettings = (patch: Partial<typeof settings>) => {
+    settingsRef.current = { ...settingsRef.current, ...patch };
+    setSettings(settingsRef.current);
+  };
   // What the fox may act on. Settings are read live, so two changes in one reply build on each other.
   const settingsRef = useRef(settings);
   useEffect(() => {
@@ -773,8 +778,8 @@ export default function App() {
           views={barViews(settings.modules, settings.featuresOff, [])}
           hidden={settings.barHidden}
           labels={settings.barLabels}
-          onHidden={(barHidden) => setSettings({ ...settings, barHidden })}
-          onLabels={(barLabels) => setSettings({ ...settings, barLabels })}
+          onHidden={(barHidden) => saveSettings({ barHidden })}
+          onLabels={(barLabels) => saveSettings({ barLabels })}
           onClose={() => setBarMenu(null)}
         />
       )}

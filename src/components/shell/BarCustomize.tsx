@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BAR_VIEWS } from "../../lib/sidebar";
 
 interface Props {
@@ -21,10 +21,22 @@ export default function BarCustomize({ x, y, views, hidden, labels, onHidden, on
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  // Keep the menu on screen: right-clicks on the bar usually land low, on the spacer.
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+  useLayoutEffect(() => {
+    const r = menuRef.current?.getBoundingClientRect();
+    if (!r) return;
+    setPos({
+      left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
+      top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)),
+    });
+  }, [x, y]);
+
   return (
     <>
       <div className="menu-backdrop" onClick={onClose} />
-      <div className="ctx-menu bar-customize" style={{ left: x, top: y }} role="group" aria-label="Personalizza barra">
+      <div ref={menuRef} className="ctx-menu bar-customize" style={pos} role="group" aria-label="Personalizza barra">
         <div className="bar-customize-title">Personalizza barra</div>
         {views.map((v) => (
           <label key={v.key}>

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import ActivityBar from "./ActivityBar";
+import ViewButtons from "../shell/ViewButtons";
+import BarButton from "../shell/BarButton";
 import { DEFAULT_LAYOUT } from "../../lib/panels";
 
 const noop = () => {};
@@ -114,5 +116,32 @@ describe("ActivityBar — nomi e personalizzazione", () => {
     fireEvent.contextMenu(screen.getByRole("button", { name: "Tag" }));
     expect(onCustomize).not.toHaveBeenCalled();
     expect(screen.getByText(/sposta a sinistra/i)).toBeTruthy();
+  });
+});
+
+describe("ActivityBar — nessuna vista in barra", () => {
+  it("keeps panels, settings and help usable when every view button is hidden", () => {
+    const onToggle = vi.fn();
+    const onSettings = vi.fn();
+    render(
+      <ActivityBar
+        side="left"
+        layout={DEFAULT_LAYOUT}
+        onToggle={onToggle}
+        onMove={noop}
+        extras={
+          <>
+            <ViewButtons items={[]} labels={false} flash={null} />
+            <BarButton label="Impostazioni" icon="settings" showLabel={false} onClick={onSettings} />
+            <BarButton label="Aiuto" icon="command" showLabel={false} onClick={noop} />
+          </>
+        }
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cerca" }));
+    expect(onToggle).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Impostazioni" }));
+    expect(onSettings).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Aiuto" })).toBeTruthy();
   });
 });

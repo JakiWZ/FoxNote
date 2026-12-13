@@ -45,4 +45,15 @@ describe("BarCustomize", () => {
     setup(BAR_VIEWS.map((v) => v.key));
     for (const v of BAR_VIEWS) expect((screen.getByRole("checkbox", { name: v.title }) as HTMLInputElement).checked).toBe(false);
   });
+
+  it("moves up when opened near the bottom edge", () => {
+    const spy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ width: 200, height: 300 } as DOMRect);
+    const y = window.innerHeight - 10;
+    render(<BarCustomize x={10} y={y} views={BAR_VIEWS} hidden={[]} labels onClose={vi.fn()} onHidden={vi.fn()} onLabels={vi.fn()} />);
+    const top = parseFloat((document.querySelector(".bar-customize") as HTMLElement).style.top);
+    expect(top).toBe(window.innerHeight - 300 - 8);
+    spy.mockRestore();
+  });
 });
