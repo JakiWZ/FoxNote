@@ -9,7 +9,7 @@ export const BAR_VIEWS: {
   { key: "graph", title: "Grafo", icon: "graph" },
   { key: "new-canvas", title: "Nuova lavagna", icon: "board" },
   { key: "dashboard", title: "Dashboard", icon: "dashboard" },
-  { key: "repos", title: "Repository", icon: "branch" },
+  { key: "repos", title: "Repository", icon: "code" },
   { key: "base", title: "Base", icon: "table" },
   { key: "kanban", title: "Kanban", icon: "kanban" },
 ];
