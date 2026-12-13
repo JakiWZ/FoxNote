@@ -1,4 +1,4 @@
-import { useId, useState, type ButtonHTMLAttributes } from "react";
+import { useEffect, useId, useState, type ButtonHTMLAttributes, type CSSProperties } from "react";
 import Icon, { type IconName } from "./Icon";
 
 type Props = {
@@ -27,35 +27,50 @@ export default function BarButton({
   onMouseLeave,
   onFocus,
   onBlur,
-  onKeyDown,
   ...rest
 }: Props) {
   const tipId = useId();
-  const [open, setOpen] = useState(false);
+  // Fixed coordinates: the bar scrolls, so it would clip an absolutely positioned tip.
+  const [tipAt, setTipAt] = useState<CSSProperties | null>(null);
   // Esc hides the tip until the pointer or focus leaves (WCAG 1.4.13).
   const [dismissed, setDismissed] = useState(false);
-  const show = (): void => setOpen(true);
+  const show = (el: HTMLElement): void => {
+    const r = el.getBoundingClientRect();
+    const top = r.top + r.height / 2;
+    setTipAt(
+      el.closest(".activitybar-right")
+        ? { top, right: window.innerWidth - r.left + 8 }
+        : { top, left: r.right + 8 },
+    );
+  };
   const hide = (): void => {
-    setOpen(false);
+    setTipAt(null);
     setDismissed(false);
   };
   const classes = [className, active && "active", flash && "flash"]
     .filter(Boolean)
     .join(" ");
-  const visible = open && !dismissed;
+  const visible = tipAt !== null && !dismissed;
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") setDismissed(true);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [visible]);
   return (
     <button
       type="button"
       {...rest}
       className={classes || undefined}
       aria-label={label}
-      aria-describedby={visible ? tipId : undefined}
       // aria-disabled, not disabled: a real disabled button fires no hover or
       // focus events, so its tooltip could never explain why it is off.
       aria-disabled={disabled || undefined}
       onClick={disabled ? undefined : onClick}
       onMouseEnter={(e) => {
-        show();
+        show(e.currentTarget);
         onMouseEnter?.(e);
       }}
       onMouseLeave={(e) => {
@@ -63,22 +78,19 @@ export default function BarButton({
         onMouseLeave?.(e);
       }}
       onFocus={(e) => {
-        show();
+        show(e.currentTarget);
         onFocus?.(e);
       }}
       onBlur={(e) => {
         hide();
         onBlur?.(e);
       }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") setDismissed(true);
-        onKeyDown?.(e);
-      }}
     >
       <Icon name={icon} />
       {showLabel && <span className="bar-label">{short ?? label}</span>}
-      {visible && (
-        <span role="tooltip" id={tipId} className="bar-tip">
+      {tipAt && !dismissed && (
+        // A child of the button, so moving the pointer onto it does not fire mouseleave.
+        <span role="tooltip" id={tipId} className="bar-tip" style={tipAt}>
           {label}
         </span>
       )}

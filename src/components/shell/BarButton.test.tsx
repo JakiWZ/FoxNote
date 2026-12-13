@@ -21,9 +21,8 @@ describe("BarButton", () => {
     expect(screen.queryByRole("tooltip")).toBeNull();
     fireEvent.mouseEnter(b);
     expect(screen.getByRole("tooltip").textContent).toBe("Grafo");
-    expect(b.getAttribute("aria-describedby")).toBe(
-      screen.getByRole("tooltip").id,
-    );
+    // The tip repeats the accessible name, so describing the button with it would read it twice.
+    expect(b.hasAttribute("aria-describedby")).toBe(false);
     fireEvent.mouseLeave(b);
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
@@ -44,6 +43,55 @@ describe("BarButton", () => {
     fireEvent.mouseLeave(b);
     fireEvent.mouseEnter(b);
     expect(screen.getByRole("tooltip")).toBeTruthy();
+  });
+
+  it("closes the tooltip on Escape pressed anywhere, then stops listening", () => {
+    const b = setup();
+    const add = vi.spyOn(document, "addEventListener");
+    const remove = vi.spyOn(document, "removeEventListener");
+    fireEvent.mouseEnter(b);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    const listener = add.mock.calls.find(([type]) => type === "keydown")?.[1];
+    expect(listener).toBeTruthy();
+    expect(remove).toHaveBeenCalledWith("keydown", listener);
+    add.mockRestore();
+    remove.mockRestore();
+  });
+
+  it("keeps the tooltip while the pointer moves onto it and hides it after leaving both", () => {
+    const b = setup();
+    fireEvent.mouseEnter(b);
+    const tip = screen.getByRole("tooltip");
+    fireEvent.mouseOut(b, { relatedTarget: tip });
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+    fireEvent.mouseOut(tip, { relatedTarget: document.body });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("places the tooltip at fixed coordinates right of a left-bar button", () => {
+    const b = setup();
+    vi.spyOn(b, "getBoundingClientRect").mockReturnValue(new DOMRect(6, 100, 34, 34));
+    fireEvent.mouseEnter(b);
+    const tip = screen.getByRole("tooltip");
+    expect(tip.style.left).toBe("48px");
+    expect(tip.style.top).toBe("117px");
+    expect(tip.style.right).toBe("");
+  });
+
+  it("places the tooltip left of a right-bar button", () => {
+    render(
+      <div className="activitybar activitybar-right">
+        <BarButton label="Tag" icon="hash" onClick={() => {}} showLabel={false} />
+      </div>,
+    );
+    const b = screen.getByRole("button", { name: "Tag" });
+    vi.spyOn(b, "getBoundingClientRect").mockReturnValue(new DOMRect(window.innerWidth - 40, 50, 34, 34));
+    fireEvent.focus(b);
+    const tip = screen.getByRole("tooltip");
+    expect(tip.style.right).toBe("48px");
+    expect(tip.style.top).toBe("67px");
+    expect(tip.style.left).toBe("");
   });
 
   it("renders the label text only when showLabel is on", () => {
