@@ -68,4 +68,26 @@ describe("BarButton", () => {
     fireEvent.click(b);
     expect(onClick).toHaveBeenCalledTimes(1);
   });
+
+  it("still calls caller handlers", () => {
+    const onFocus = vi.fn();
+    const onKeyDown = vi.fn();
+    const b = setup({ onFocus, onKeyDown });
+    fireEvent.focus(b);
+    fireEvent.keyDown(b, { key: "a" });
+    expect(onFocus).toHaveBeenCalledTimes(1);
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+  });
+
+  it("disabled keeps the tooltip and ignores clicks", () => {
+    const onClick = vi.fn();
+    const b = setup({ disabled: true, onClick });
+    expect(b.getAttribute("aria-disabled")).toBe("true");
+    expect(b.hasAttribute("disabled")).toBe(false);
+    fireEvent.mouseEnter(b);
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+    fireEvent.click(b);
+    expect(onClick).not.toHaveBeenCalled();
+  });
 });

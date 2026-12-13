@@ -20,6 +20,11 @@ export default function BarButton({
   flash,
   disabled,
   className,
+  onMouseEnter,
+  onMouseLeave,
+  onFocus,
+  onBlur,
+  onKeyDown,
   ...rest
 }: Props) {
   const tipId = useId();
@@ -42,14 +47,29 @@ export default function BarButton({
       className={classes || undefined}
       aria-label={label}
       aria-describedby={visible ? tipId : undefined}
-      disabled={disabled}
-      onClick={onClick}
-      onMouseEnter={show}
-      onMouseLeave={hide}
-      onFocus={show}
-      onBlur={hide}
+      // aria-disabled, not disabled: a real disabled button fires no hover or
+      // focus events, so its tooltip could never explain why it is off.
+      aria-disabled={disabled || undefined}
+      onClick={disabled ? undefined : onClick}
+      onMouseEnter={(e) => {
+        show();
+        onMouseEnter?.(e);
+      }}
+      onMouseLeave={(e) => {
+        hide();
+        onMouseLeave?.(e);
+      }}
+      onFocus={(e) => {
+        show();
+        onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        hide();
+        onBlur?.(e);
+      }}
       onKeyDown={(e) => {
         if (e.key === "Escape") setDismissed(true);
+        onKeyDown?.(e);
       }}
     >
       <Icon name={icon} />
