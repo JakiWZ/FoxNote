@@ -23,6 +23,13 @@ describe("loadSettings", () => {
     expect(loadSettings().aiChatModel).toBe("light");
   });
 
+  it("falls back to defaults for garbage bar settings", () => {
+    localStorage.setItem("foxnote.settings", JSON.stringify({ barLabels: "yes", barHidden: 5 }));
+    const s = loadSettings();
+    expect(s.barLabels).toBe(true);
+    expect(s.barHidden).toEqual([]);
+  });
+
   it.each(["agent", "", 7, null])("falls back to fast for the stored chat model %j", (v) => {
     localStorage.setItem("foxnote.settings", JSON.stringify({ aiChatModel: v }));
     expect(loadSettings().aiChatModel).toBe("fast");
