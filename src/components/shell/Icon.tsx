@@ -5,6 +5,7 @@ export type IconName =
   | "files"
   | "search"
   | "graph"
+  | "board"
   | "sun"
   | "moon"
   | "terminal"
@@ -51,6 +52,13 @@ const paths: Record<IconName, JSX.Element> = {
     <>
       <circle cx="11" cy="11" r="7" />
       <path d="m21 21-4.3-4.3" />
+    </>
+  ),
+  board: (
+    <>
+      <rect x="3" y="3" width="8" height="7" rx="1.5" />
+      <rect x="13" y="14" width="8" height="7" rx="1.5" />
+      <path d="M11 6.5h6V14" />
     </>
   ),
   graph: (

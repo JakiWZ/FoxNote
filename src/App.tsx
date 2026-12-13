@@ -657,6 +657,8 @@ export default function App() {
         canvasData={canvasData}
         saveCanvas={saveCanvas}
         canvasFlush={canvasFlush}
+        openGraph={openGraph}
+        newBoard={createCanvas}
         mdFiles={mdFiles}
         vault={vault}
         tabs={tabs}

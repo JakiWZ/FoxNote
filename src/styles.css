@@ -1428,6 +1428,8 @@ a.embed-load, .preview a.embed-load { display: inline-block; color: #fff; text-d
   overflow: hidden;
   box-shadow: 0 3px 12px rgba(0,0,0,0.25);
 }
+/* The fox circle floats in the same corner: stay above it. */
+.main:has(.fox-ai) .canvas-minimap { bottom: 68px; }
 .canvas-minimap-node { position: absolute; border-radius: 2px; opacity: 0.8; }
 
 /* ---- Crittografia (Impostazioni) ----
