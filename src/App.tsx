@@ -19,9 +19,10 @@ import {
 } from "./lib/panels";
 import { EMBED_EVENT } from "./components/editor/slashComplete";
 import { buildCommands } from "./lib/commands";
-import { barViews, unhideSwitchedOn } from "./lib/sidebar";
+import { barViews } from "./lib/sidebar";
+import { useModuleSwitchOn } from "./hooks/useModuleSwitchOn";
 import BarCustomize from "./components/shell/BarCustomize";
-import { enableFeature, featureOn, gateCommands, newlyOn, shownView } from "./lib/modules";
+import { enableFeature, featureOn, gateCommands, shownView } from "./lib/modules";
 import type { ToolDeps } from "./lib/aiTools";
 import {
   useSettings,
@@ -591,29 +592,14 @@ export default function App() {
           }
         : null;
   });
-  // Tell where a module just switched on lives. Compared here so Settings, presets, palette and fox tools all count.
-  const prevModulesRef = useRef({ modules: settings.modules, off: settings.featuresOff });
-  const [flashKey, setFlashKey] = useState<string | null>(null);
-  const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => {
-    const prev = prevModulesRef.current;
-    prevModulesRef.current = { modules: settings.modules, off: settings.featuresOff };
-    const on = newlyOn(prev.modules, prev.off, settings.modules, settings.featuresOff);
-    if (on.length === 0) return;
-    // Runs after the sync above, so settingsRef holds this render's modules and the save cannot undo them.
-    const hidden = settingsRef.current.barHidden;
-    const barHidden = unhideSwitchedOn(hidden, prev.modules, prev.off, settings.modules, settings.featuresOff);
-    if (barHidden.length !== hidden.length) saveBarSettings({ barHidden });
-    notify(on.map((o) => o.message).join(" · "));
-    const key = on.find((o) => o.key)?.key;
-    if (!key) return;
-    clearTimeout(flashTimer.current);
-    // Drop to null first so the same key replays its animation.
-    setFlashKey(null);
-    requestAnimationFrame(() => setFlashKey(key));
-    flashTimer.current = setTimeout(() => setFlashKey(null), 1500);
-  }, [settings.modules, settings.featuresOff, notify, saveBarSettings]);
-  useEffect(() => () => clearTimeout(flashTimer.current), []);
+  // After the settingsRef sync above, so the un-hide save builds on this render's modules.
+  const flashKey = useModuleSwitchOn(
+    settings.modules,
+    settings.featuresOff,
+    () => settingsRef.current.barHidden,
+    (barHidden) => saveBarSettings({ barHidden }),
+    notify,
+  );
 
   // Asked once, on top of whatever screen is showing.
   const modulePicker = settings.modules === null && (
