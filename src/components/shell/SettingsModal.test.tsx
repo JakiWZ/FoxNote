@@ -91,3 +91,17 @@ describe("SettingsModal — Moduli", () => {
     expect(screen.getByRole("checkbox", { name: "Kanban" })).toBeTruthy();
   });
 });
+
+describe("SettingsModal — Aspetto", () => {
+  it("switches the names under the bar icons on and saves it", () => {
+    const onSave = vi.fn();
+    render(<SettingsModal settings={{ ...DEFAULT_SETTINGS, barLabels: false }} onSave={onSave} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /Aspetto/ }));
+    expect(screen.getByText(/Si cambia anche col tasto destro sulla barra/)).toBeTruthy();
+    const box = screen.getByRole("checkbox", { name: "Nomi sotto le icone" }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "Salva" }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ barLabels: true }));
+  });
+});

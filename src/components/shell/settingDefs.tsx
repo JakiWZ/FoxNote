@@ -219,6 +219,19 @@ export const SETTING_DEFS: SettingDef[] = [
   },
   {
     cat: "aspetto",
+    title: "Nomi sotto le icone",
+    hint: "Mostra il nome sotto ogni pulsante della barra. Si cambia anche col tasto destro sulla barra.",
+    render: (d, set) => (
+      <input
+        type="checkbox"
+        aria-label="Nomi sotto le icone"
+        checked={d.barLabels}
+        onChange={(e) => set("barLabels", e.target.checked)}
+      />
+    ),
+  },
+  {
+    cat: "aspetto",
     group: "Carattere",
     title: "Font interfaccia",
     hint: "Menu, barra laterale e pannelli.",
