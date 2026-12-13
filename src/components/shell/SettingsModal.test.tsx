@@ -58,12 +58,22 @@ describe("SettingsModal — Moduli", () => {
     );
   });
 
-  it("shows the parts of a module only while the module is on", () => {
+  it("lets the parts of a module be chosen before the module is on", () => {
+    const onSave = vi.fn();
+    render(<SettingsModal settings={{ ...DEFAULT_SETTINGS, modules: [] }} onSave={onSave} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /Moduli/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Vista Repository" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Sviluppo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salva" }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ modules: ["dev"], featuresOff: ["repos"] })
+    );
+  });
+
+  it("keeps the parts of a module in view while it is off", () => {
     render(<SettingsModal settings={DEFAULT_SETTINGS} onSave={() => {}} onClose={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: /Moduli/ }));
-    expect(screen.getByRole("checkbox", { name: "Kanban" })).toBeTruthy();
     fireEvent.click(screen.getByRole("checkbox", { name: "Database e bacheche" }));
-    expect(screen.queryByRole("checkbox", { name: "Kanban" })).toBeNull();
-    expect(screen.getByRole("checkbox", { name: "Terminale" })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Kanban" })).toBeTruthy();
   });
 });

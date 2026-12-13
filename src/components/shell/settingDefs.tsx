@@ -76,7 +76,7 @@ export interface SettingDef {
 /** Every setting but the shortcuts, whose rows need the panel's capture state. */
 export const SETTING_DEFS: SettingDef[] = [
   // ---- moduli ----
-  // Each module, then its own parts: those rows show only while the module is on.
+  // Each module, then its own parts: always shown, so they can be chosen before the module is on.
   ...MODULES.flatMap<SettingDef>((m) => [
     {
       cat: "moduli",
@@ -93,7 +93,6 @@ export const SETTING_DEFS: SettingDef[] = [
     },
     ...FEATURES.filter((f) => f.module === m.id).map<SettingDef>((f) => ({
       cat: "moduli",
-      module: m.id,
       title: `${m.title} › ${f.title}`,
       render: (d, set) => (
         <input
