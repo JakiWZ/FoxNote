@@ -222,13 +222,6 @@ export default function MainShell(props: MainShellProps) {
               <button onClick={() => setShowHelp(true)} title="Aiuto">
                 <Icon name="command" />
               </button>
-              <button
-                className="home-btn"
-                onClick={onHome}
-                title="Torna al menu principale"
-              >
-                <Icon name="fox" />
-              </button>
             </>
           }
         />
@@ -405,7 +398,7 @@ export default function MainShell(props: MainShellProps) {
       </div>
       <div className="statusbar">
         <VaultSwitcher current={vault} vaults={vaults} onSwitch={onSwitchVault} onManage={onHome} />
-        <span>{mdFiles.length} note</span>
+        <span>{mdFiles.length} {mdFiles.length === 1 ? "nota" : "note"}</span>
         {activeTab && <NoteStats content={activeTab.content} />}
         <span className="spacer" style={{ flex: 1 }} />
         <span className="clickable statusitem" onClick={onOpenPalette}>

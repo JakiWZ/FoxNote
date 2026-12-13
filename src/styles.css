@@ -156,7 +156,6 @@ body {
   padding-top: 4px;
 }
 /* Home: in fondo alla barra, separata dal resto con un piccolo margine */
-.activitybar .home-btn { margin-top: 4px; }
 
 /* Right-hand mirror of the activity bar */
 .activitybar-right { border-right: none; border-left: 1px solid var(--border); padding-bottom: 8px; }
@@ -1430,6 +1429,7 @@ a.embed-load, .preview a.embed-load { display: inline-block; color: #fff; text-d
 }
 /* The fox circle floats in the same corner: stay above it. */
 .main:has(.fox-ai) .canvas-minimap { bottom: 68px; }
+.canvas-placeholder { color: var(--text-muted); }
 .canvas-minimap-node { position: absolute; border-radius: 2px; opacity: 0.8; }
 
 /* ---- Crittografia (Impostazioni) ----

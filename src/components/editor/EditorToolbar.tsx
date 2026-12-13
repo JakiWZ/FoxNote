@@ -29,6 +29,7 @@ const MODES: ReadonlyArray<[EditorMode, string]> = [
   ["split", "Split"],
   ["preview", "Anteprima"],
 ];
+const isMain = (m: EditorMode) => m === "live" || m === "preview";
 
 export default function EditorToolbar({
   mode, setMode, editorRef, activeTab, toolbarMenu, setToolbarMenu,
@@ -37,7 +38,8 @@ export default function EditorToolbar({
   return (
     <div className="editor-toolbar">
       <div className="mode-switch">
-        {MODES.map(([m, label]) => (
+        {/* The two everyday modes, plus whichever is on; the rest live in the menu. */}
+        {MODES.filter(([m]) => isMain(m) || m === mode).map(([m, label]) => (
           <button
             key={m}
             className={mode === m ? "active" : ""}
@@ -100,6 +102,18 @@ export default function EditorToolbar({
         </button>
         {toolbarMenu && (
           <div className="toolbar-menu">
+            {MODES.filter(([m]) => !isMain(m) && m !== mode).map(([m, label]) => (
+              <button
+                key={m}
+                onClick={() => {
+                  setToolbarMenu(() => false);
+                  setMode(m);
+                }}
+              >
+                <Icon name={m === "split" ? "split" : "code"} size={14} /> {label}
+              </button>
+            ))}
+            <span className="menu-divider" />
             {kanban && (
               <button
                 onClick={() => {

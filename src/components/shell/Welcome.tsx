@@ -4,6 +4,8 @@ import appIcon from "../../../assets/logo/foxnote-icon.svg";
 import { DEFAULT_SETTINGS, type Hotkeys, type Settings } from "../../lib/settings";
 import type { RecentVault } from "../../lib/vaults";
 import { APP_VERSION, fetchAppVersion } from "../../lib/version";
+import { featureOn } from "../../lib/modules";
+import { documentDir } from "@tauri-apps/api/path";
 
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
@@ -22,7 +24,7 @@ function formatHotkey(hk: string): string {
 
 const HOTKEY_LABELS: Record<keyof Hotkeys, string> = {
   save: "Salva la nota attiva",
-  palette: "Apri la command palette (cerca note)",
+  palette: "Cerca e apri una nota",
   terminal: "Mostra o nascondi il terminale",
   daily: "Apri la nota di oggi",
   settings: "Apri le impostazioni",
@@ -30,13 +32,14 @@ const HOTKEY_LABELS: Record<keyof Hotkeys, string> = {
 
 /** Fixed gestures that aren't remappable, shown after the configurable ones. */
 const LITERAL_SHORTCUTS: [string, string][] = [
-  ["\u2318\u21e7P", "Command palette in modalit\u00e0 comandi"],
-  ["[[", "Inserisci un wikilink verso un'altra nota"],
-  ["/", "Apri il menu slash (tabelle, codice, immagini\u2026)"],
+  ["\u2318\u21e7P", "Cerca un comando"],
+  ["[[", "Collega un'altra nota"],
+  ["/", "Inserisci tabelle, codice, immagini\u2026"],
 ];
 
 function shortcutRows(settings: Settings): [string, string][] {
-  const order: (keyof Hotkeys)[] = ["save", "palette", "terminal", "daily", "settings"];
+  const all: (keyof Hotkeys)[] = ["save", "palette", "terminal", "daily", "settings"];
+  const order = all.filter((k) => k !== "terminal" || featureOn(settings.modules, k, settings.featuresOff));
   return [
     ...order.map(
       (k) => [formatHotkey(settings.hotkeys[k]), HOTKEY_LABELS[k]] as [string, string]
@@ -75,6 +78,14 @@ function CreateVaultView({
   const [location, setLocation] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    // Outside Tauri there is no Documents folder to offer: "Sfoglia" still works.
+    Promise.resolve()
+      .then(documentDir)
+      .then((dir) => setLocation((chosen) => chosen ?? dir))
+      .catch(() => {});
+  }, []);
 
   const handleBrowse = async () => {
     const dir = await onBrowseLocation();
@@ -229,7 +240,7 @@ export default function Welcome({
             <div className="setting-row">
               <div className="setting-info">
                 <div className="setting-title">Crea nuovo vault</div>
-                <div className="setting-hint">Crea una cartella nuova per le tue note.</div>
+                <div className="setting-hint">Un vault è la cartella delle tue note: creane una nuova.</div>
               </div>
               <div className="setting-control">
                 <button className="btn-primary" onClick={() => setView("create")}>
@@ -291,6 +302,7 @@ export function HelpPanel({
       <div className="settings-modal" onClick={(e) => e.stopPropagation()}>
         <h2>Aiuto — scorciatoie</h2>
         <ShortcutsList settings={settings} />
+        <p className="hint">Grafo e lavagna: i due pulsanti nella barra a sinistra.</p>
         <div className="settings-actions">
           <button className="btn-primary" onClick={onClose}>
             Chiudi

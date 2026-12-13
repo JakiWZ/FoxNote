@@ -31,7 +31,10 @@ export default function ModulePicker({
               autoFocus={i === 0}
               onClick={() => onPick(p.modules, ai)}
             >
-              <span className="module-picker-title">{p.title}</span>
+              <span className="module-picker-title">
+                {p.title}
+                {p.id === "note" && " · consigliato"}
+              </span>
               <span className="module-picker-hint">{p.hint}</span>
             </button>
           ))}
