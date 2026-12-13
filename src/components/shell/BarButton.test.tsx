@@ -146,4 +146,13 @@ describe("BarButton", () => {
     fireEvent.click(b);
     expect(onClick).not.toHaveBeenCalled();
   });
+
+  // Bug: the fixed tip stays where the button was when the bar scrolls.
+  it.fails("hides the tooltip when the bar scrolls", () => {
+    const b = setup();
+    fireEvent.mouseEnter(b);
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+    fireEvent.scroll(document.body);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
 });
