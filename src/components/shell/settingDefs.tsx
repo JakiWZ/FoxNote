@@ -81,7 +81,7 @@ export const SETTING_DEFS: SettingDef[] = [
     {
       cat: "moduli",
       title: m.title,
-      hint: m.hint,
+      hint: `${m.hint} ${m.where}`,
       render: (d, set) => (
         <input
           type="checkbox"
@@ -94,6 +94,7 @@ export const SETTING_DEFS: SettingDef[] = [
     ...FEATURES.filter((f) => f.module === m.id).map<SettingDef>((f) => ({
       cat: "moduli",
       title: `${m.title} › ${f.title}`,
+      hint: f.where,
       render: (d, set) => (
         <input
           type="checkbox"

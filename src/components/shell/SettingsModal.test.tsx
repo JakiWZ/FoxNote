@@ -17,6 +17,13 @@ describe("SettingsModal — Crittografia", () => {
 });
 
 describe("SettingsModal — Moduli", () => {
+  it("says where a module and a part of it can be found", () => {
+    render(<SettingsModal settings={DEFAULT_SETTINGS} onSave={() => {}} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /Moduli/ }));
+    expect(screen.getByText(/Nella Dashboard/)).toBeTruthy();
+    expect(screen.getByText("Pulsante Terminale in basso a sinistra.")).toBeTruthy();
+  });
+
   it("switches a module off and saves the choice", () => {
     const onSave = vi.fn();
     render(<SettingsModal settings={DEFAULT_SETTINGS} onSave={onSave} onClose={() => {}} />);
