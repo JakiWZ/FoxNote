@@ -22,7 +22,7 @@ vi.stubGlobal(
 
 const tab = (path: string) => ({ path, name: path, content: "", dirty: false });
 
-function setup(strict: boolean) {
+function setup(strict: boolean, over: Partial<SplitViewProps> = {}) {
   let open: ((path: string, where: OpenWhere) => void) | null = null;
   let split: ((dir: SplitDir) => boolean) | null = null;
   const props: SplitViewProps = {
@@ -35,6 +35,7 @@ function setup(strict: boolean) {
     registerSplit: (fn) => (split = fn),
     registerFollow: () => {},
     renderNote: () => null,
+    ...over,
   };
   const ctx = {
     tabs: [tab("/v/A.md"), tab("/v/B.md"), tab("/v/C.md")],
@@ -174,5 +175,19 @@ describe("SplitView — minimum pane size", () => {
     await sized(1200, 300);
     fireEvent.contextMenu(screen.getAllByText("/v/A.md")[0]);
     expect(screen.getByText("Dividi sotto").closest("button")!.getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
+describe("SplitView — closing a pane", () => {
+  // The focus moved to the neighbour before the tab's save was known; when it
+  // failed the note stayed open but lost the focus.
+  it.fails("keeps the focus on a pane whose note stays open (its save failed)", async () => {
+    const { props, open } = setup(false, { onClosePanel: (() => false) as never });
+    await waitFor(() => expect(open()).not.toBeNull());
+    act(() => open()!("/v/C.md", "right"));
+    await waitFor(() => expect(vi.mocked(props.onLayout).mock.calls.at(-1)![0].focusedId).toBe("/v/C.md"));
+    fireEvent.click(screen.getByRole("button", { name: "Chiudi /v/C.md" }));
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(vi.mocked(props.onLayout).mock.calls.at(-1)![0].focusedId).toBe("/v/C.md");
   });
 });
