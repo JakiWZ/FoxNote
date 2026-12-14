@@ -193,9 +193,12 @@ describe("SplitView — minimum pane size", () => {
 async function flow() {
   let panes!: ReturnType<typeof usePanes>;
   let last: unknown;
+  let shown: Tab[] = [];
+  const closeTab = vi.fn(async () => true);
   function Harness() {
     const [tabs, setTabs] = useState<Tab[]>(["/v/A.md", "/v/B.md", "/v/C.md"].map(tab));
     const [activePath, setActivePath] = useState<string | null>("/v/A.md");
+    shown = tabs;
     panes = usePanes({
       vault: "/v",
       tabs,
@@ -207,7 +210,7 @@ async function flow() {
         setActivePath(path);
         return "note";
       },
-      closeTab: async () => true,
+      closeTab,
     });
     const { start } = panes;
     return (
@@ -242,7 +245,7 @@ async function flow() {
     act(() => panes.startSplit("/v/A.md", "right"));
     // Two groups: A, B and C on the left, a copy of A on the right.
     await waitFor(() => expect(screen.getAllByText("/v/A.md")).toHaveLength(2));
-    return { panes: () => panes, views };
+    return { panes: () => panes, views, tabs: () => shown, closeTab };
   };
   return withSize(1200, 800, mount);
 }
@@ -280,5 +283,18 @@ describe("SplitView — closing a pane", () => {
     fireEvent.click(screen.getByRole("button", { name: "Chiudi /v/C.md" }));
     await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(vi.mocked(props.onLayout).mock.calls.at(-1)![0].focusedId).toBe("/v/C.md");
+  });
+});
+
+// A fresh split: nothing had told the hook yet which panes there were, so
+// closing the copy looked like closing the note's last copy.
+describe("SplitView — closing the only copy of a pane, right after the split", () => {
+  it.fails("keeps the note open in the other pane", async () => {
+    const { panes, tabs, closeTab } = await flow();
+    fireEvent.click(screen.getAllByRole("button", { name: "Chiudi /v/A.md" }).at(-1)!);
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(closeTab).not.toHaveBeenCalled();
+    expect(tabs().map((t) => t.path)).toEqual(["/v/A.md", "/v/B.md", "/v/C.md"]);
+    expect(panes().split).toBe(false);
   });
 });
