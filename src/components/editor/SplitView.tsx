@@ -111,6 +111,7 @@ function NoteTab({ api, containerApi }: IDockviewPanelHeaderProps) {
           y={menu.y}
           pinned={pinned.has(path)}
           canRight={canSplit("right", { width: group.api.width, height: group.api.height })}
+          canBelow={canSplit("below", { width: group.api.width, height: group.api.height })}
           onClose={close}
           onTogglePin={togglePin}
           onSplit={(dir: SplitDir) => addNote(containerApi, path, { referenceGroup: group, direction: dir })}
@@ -199,9 +200,13 @@ export default function SplitView(props: SplitViewProps) {
       if (start.split) addNote(api, start.split.path, ref && { referenceGroup: ref, direction: start.split.dir });
     }
     registerOpen((path, where) => {
-      const other = api.groups.find((g) => g !== api.activeGroup);
+      const group = api.activeGroup;
+      const other = api.groups.find((g) => g !== group);
       if (where === "beside" && other) addNote(api, path, { referenceGroup: other, direction: "within" });
-      else addNote(api, path, api.activeGroup && { referenceGroup: api.activeGroup, direction: "right" });
+      // Too narrow for a new column: a tab in the focused pane, not a clipped sliver.
+      else if (group && canSplit("right", { width: group.api.width, height: group.api.height }))
+        addNote(api, path, { referenceGroup: group, direction: "right" });
+      else addNote(api, path, inActiveGroup(api));
     });
     registerFollow((ids) => {
       const focusedId = api.activePanel?.id;

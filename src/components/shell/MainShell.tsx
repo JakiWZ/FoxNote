@@ -199,15 +199,20 @@ export default function MainShell(props: MainShellProps) {
   // panes wide enough.
   const mainRef = useRef<HTMLDivElement>(null);
   const [canRight, setCanRight] = useState(true);
+  const [canBelow, setCanBelow] = useState(true);
+  const { setRoom } = panes;
   useEffect(() => {
     const el = mainRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([e]) =>
-      setCanRight(canSplit("right", { width: e.contentRect.width, height: e.contentRect.height }))
-    );
+    const ro = new ResizeObserver(([e]) => {
+      const room = { right: canSplit("right", e.contentRect), below: canSplit("below", e.contentRect) };
+      setCanRight(room.right);
+      setCanBelow(room.below);
+      setRoom(room);
+    });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [setRoom]);
   const area: PaneCtx["area"] = {
     mode, setMode, editorRef, toolbarMenu, setToolbarMenu, setCenter, exportNote, saveTab,
     vault, dark, settings, mdFiles, updateContent, notify, knownNotes, resolveNote, openWiki,
@@ -334,6 +339,7 @@ export default function MainShell(props: MainShellProps) {
                   onNew={onNewTab}
                   onSplit={onSplit}
                   canRight={canRight}
+                  canBelow={canBelow}
                 />
 
                 <EditorArea activeTab={activeTab} {...area} />

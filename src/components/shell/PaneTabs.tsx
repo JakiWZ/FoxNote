@@ -75,12 +75,13 @@ function useFloating(x: number, y: number, onDismiss: () => void) {
 }
 
 export function TabMenu({
-  x, y, pinned, canRight, onClose, onTogglePin, onSplit, onDismiss,
+  x, y, pinned, canRight, canBelow, onClose, onTogglePin, onSplit, onDismiss,
 }: {
   x: number;
   y: number;
   pinned: boolean;
   canRight: boolean;
+  canBelow: boolean;
   onClose: () => void;
   onTogglePin: () => void;
   onSplit: (dir: "right" | "below") => void;
@@ -105,7 +106,14 @@ export function TabMenu({
         >
           Dividi a destra
         </button>
-        <button onClick={run(() => onSplit("below"))}>Dividi sotto</button>
+        <button
+          aria-disabled={!canBelow}
+          title={canBelow ? undefined : "Non c'è spazio per dividere sotto"}
+          className={canBelow ? undefined : "disabled"}
+          onClick={canBelow ? run(() => onSplit("below")) : undefined}
+        >
+          Dividi sotto
+        </button>
       </div>
     </>
   );
@@ -213,11 +221,12 @@ interface Props {
   onNew: () => void;
   onSplit: (path: string, dir: "right" | "below") => void;
   canRight: boolean;
+  canBelow: boolean;
 }
 
 export default function PaneTabs({
   tabs, activePath, pinned, canGoBack, canGoForward, onNavBack, onNavForward,
-  setActivePath, setPinned, closeTab, onNew, onSplit, canRight,
+  setActivePath, setPinned, closeTab, onNew, onSplit, canRight, canBelow,
 }: Props) {
   const [menu, setMenu] = useState<{ path: string; x: number; y: number } | null>(null);
   const sorted = [...tabs].sort(
@@ -246,6 +255,7 @@ export default function PaneTabs({
           y={menu.y}
           pinned={pinned.has(menu.path)}
           canRight={canRight}
+          canBelow={canBelow}
           onClose={() => closeTab(menu.path)}
           onTogglePin={() => togglePin(menu.path)}
           onSplit={(dir) => onSplit(menu.path, dir)}

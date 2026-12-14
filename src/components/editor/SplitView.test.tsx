@@ -1,15 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import SplitView, { type SplitViewProps } from "./SplitView";
 import { PaneContext, type PaneCtx } from "./PaneNote";
 import type { OpenWhere } from "../../hooks/usePanes";
 
-// jsdom has no layout: Dockview only needs the observer to exist.
+// jsdom has no layout: Dockview only needs the observer to exist. With
+// `area` set it reports that size, so Dockview lays its groups out.
+let area: { width: number; height: number } | null = null;
 vi.stubGlobal(
   "ResizeObserver",
   class {
-    observe() {}
+    constructor(private cb: (entries: unknown[]) => void) {}
+    observe(target: Element) {
+      if (area) setTimeout(() => this.cb([{ target, contentRect: area }]));
+    }
     unobserve() {}
     disconnect() {}
   }
@@ -30,7 +35,7 @@ function setup(strict: boolean) {
     renderNote: () => null,
   };
   const ctx = {
-    tabs: [tab("/v/A.md"), tab("/v/B.md")],
+    tabs: [tab("/v/A.md"), tab("/v/B.md"), tab("/v/C.md")],
     pinned: new Set<string>(),
     setPinned: () => {},
     focusedId: null,
@@ -112,3 +117,42 @@ describe("SplitView — remembered layout", () => {
   });
 });
 
+// The start splits A to the right: two columns, the copy on the right focused.
+async function sized(width: number, height: number) {
+  area = { width, height };
+  // Dockview skips a resize while the element looks hidden (no offsetParent).
+  const shown = vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(document.body);
+  const s = setup(false);
+  await waitFor(() => expect(s.open()).not.toBeNull());
+  // The observer answers on a timer and Dockview lays out on the next frame.
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+  area = null;
+  shown.mockRestore();
+  return s;
+}
+
+type Leaf = { data: { views: string[] } };
+const lastLayout = (props: SplitViewProps) =>
+  vi.mocked(props.onLayout).mock.calls.at(-1)![1] as { grid: { width: number; root: { data: Leaf[] } } };
+const columns = (props: SplitViewProps) => lastLayout(props).grid.root.data.map((l) => l.data.views);
+
+describe("SplitView — minimum pane size", () => {
+  it("opens to the right in a new column when both keep the minimum width", async () => {
+    const { props, open } = await sized(1200, 800);
+    act(() => open()!("/v/C.md", "right"));
+    await waitFor(() => expect(columns(props)).toEqual([["/v/A.md", "/v/B.md"], ["/v/A.md#2"], ["/v/C.md"]]));
+  });
+
+  // Dockview clamps each pane to its minimum, so the sum overflowed and the last pane was clipped.
+  it("opens to the right as a tab of the focused pane when a new column would be too narrow", async () => {
+    const { props, open } = await sized(1000, 800);
+    act(() => open()!("/v/C.md", "right"));
+    await waitFor(() => expect(columns(props)).toEqual([["/v/A.md", "/v/B.md"], ["/v/A.md#2", "/v/C.md"]]));
+  });
+
+  it("offers split below only when both halves keep the minimum height", async () => {
+    await sized(1200, 300);
+    fireEvent.contextMenu(screen.getAllByText("/v/A.md")[0]);
+    expect(screen.getByText("Dividi sotto").closest("button")!.getAttribute("aria-disabled")).toBe("true");
+  });
+});

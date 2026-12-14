@@ -58,6 +58,8 @@ export function usePanes(deps: Deps) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Answers a pending restore once the split view has tried the layout.
   const restoredRef = useRef<((ok: boolean) => void) | null>(null);
+  // Whether the single view has room to split, from the shell's resize observer.
+  const roomRef = useRef({ right: true, below: true });
 
   // The copy gets the focus, so its note becomes the active one; the first
   // group keeps the tab that was active.
@@ -73,7 +75,7 @@ export function usePanes(deps: Deps) {
     const paths = tabs.map((t) => t.path);
     if (!paths.includes(path) && (await openFile(path)) !== "note") return;
     if (splitRef.current) openRef.current?.(path, where);
-    else setStart({ paths, active: activePath, split: { path, dir: "right" } });
+    else if (roomRef.current.right) setStart({ paths, active: activePath, split: { path, dir: "right" } });
     depsRef.current.setActivePath(path);
   }, []);
 
@@ -182,6 +184,10 @@ export function usePanes(deps: Deps) {
     followRef.current = fn;
   }, []);
 
+  const setRoom = useCallback((room: { right: boolean; below: boolean }) => {
+    roomRef.current = room;
+  }, []);
+
   const registerOpen = useCallback((fn: (path: string, where: OpenWhere) => void) => {
     openRef.current = fn;
   }, []);
@@ -199,6 +205,7 @@ export function usePanes(deps: Deps) {
     collapse,
     closePanel,
     registerOpen,
+    setRoom,
     followPath,
     registerFollow,
     focusedId: panes.focusedId,

@@ -21,6 +21,7 @@ function setup(over: Partial<React.ComponentProps<typeof PaneTabs>> = {}) {
     onNew: vi.fn(),
     onSplit: vi.fn(),
     canRight: true,
+    canBelow: true,
     ...over,
   };
   render(<PaneTabs {...props} />);
@@ -64,6 +65,16 @@ describe("PaneTabs", () => {
     const item = screen.getByText("Dividi a destra").closest("button")!;
     expect(item.getAttribute("aria-disabled")).toBe("true");
     expect(item.title).toBe("Non c'è spazio per dividere a destra");
+    fireEvent.click(item);
+    expect(p.onSplit).not.toHaveBeenCalled();
+  });
+
+  it("disables split below without room", () => {
+    const p = setup({ canBelow: false });
+    fireEvent.contextMenu(screen.getByText("b"));
+    const item = screen.getByText("Dividi sotto").closest("button")!;
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    expect(item.title).toBe("Non c'è spazio per dividere sotto");
     fireEvent.click(item);
     expect(p.onSplit).not.toHaveBeenCalled();
   });

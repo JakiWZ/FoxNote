@@ -124,6 +124,15 @@ describe("usePanes", () => {
     });
   });
 
+  it("open to the right without room in the single view opens the note as a tab, not a split", async () => {
+    const { result, openFile } = setup(["/v/A.md"], "/v/A.md");
+    act(() => result.current.panes.setRoom({ right: false, below: true }));
+    await act(() => result.current.panes.openToRight("/v/C.md"));
+    expect(openFile).toHaveBeenCalledWith("/v/C.md");
+    expect(result.current.panes.split).toBe(false);
+    expect(result.current.activePath).toBe("/v/C.md");
+  });
+
   it("open to the right of an open note does not reopen it", async () => {
     const { result, openFile } = setup(["/v/A.md", "/v/B.md"], "/v/A.md");
     await act(() => result.current.panes.openToRight("/v/B.md"));
