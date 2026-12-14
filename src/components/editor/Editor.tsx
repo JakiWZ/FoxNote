@@ -19,6 +19,8 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 
 /** Marks the doc changes that come from the `content` prop, not from typing. */
 const fromOutside = Annotation.define<boolean>();
+/** Cursor and scroll of each note's last editor: one pane ↔ two remounts it. */
+const lastPlace = new Map<string, { anchor: number; head: number; scrollTop: number }>();
 interface Props {
   path: string;
   content: string;
@@ -302,9 +304,18 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       parent: hostRef.current,
     });
     viewRef.current = view;
+    const place = lastPlace.get(path);
+    if (place) {
+      // The note may have got shorter while no editor showed it.
+      const end = view.state.doc.length;
+      view.dispatch({ selection: { anchor: Math.min(place.anchor, end), head: Math.min(place.head, end) } });
+      view.scrollDOM.scrollTop = place.scrollTop;
+    }
 
     return () => {
       destroyed = true;
+      const { anchor, head } = view.state.selection.main;
+      lastPlace.set(path, { anchor, head, scrollTop: view.scrollDOM.scrollTop });
       view.destroy();
       viewRef.current = null;
     };

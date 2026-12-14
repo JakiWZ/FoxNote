@@ -85,3 +85,38 @@ describe("Editor — testo esterno e digitazione", () => {
     expect(view.state.doc.toString()).toBe("uno due tre");
   });
 });
+
+// Going from one pane to two (and back) mounts a new editor for the same note.
+describe("Editor — cursor kept across a remount", () => {
+  it("a note shown again keeps its selection and scroll", () => {
+    const props = { ...base, path: "/v/place.md", content: "uno due tre", onChange: () => {} };
+    const first = render(<Editor {...props} />);
+    const view = viewOf(first.container);
+    act(() => view.dispatch({ selection: { anchor: 4, head: 7 } }));
+    view.scrollDOM.scrollTop = 40;
+    first.unmount();
+    const again = viewOf(render(<Editor {...props} />).container);
+    expect(again.state.selection.main.anchor).toBe(4);
+    expect(again.state.selection.main.head).toBe(7);
+    expect(again.scrollDOM.scrollTop).toBe(40);
+  });
+
+  it("a note that got shorter meanwhile puts the cursor at its end", () => {
+    const props = { ...base, path: "/v/short.md", onChange: () => {} };
+    const first = render(<Editor {...props} content="uno due tre" />);
+    const view = viewOf(first.container);
+    act(() => view.dispatch({ selection: { anchor: 11, head: 2 } }));
+    first.unmount();
+    const again = viewOf(render(<Editor {...props} content="uno" />).container);
+    expect(again.state.selection.main.anchor).toBe(3);
+    expect(again.state.selection.main.head).toBe(2);
+  });
+
+  it("another note starts at the top", () => {
+    const first = render(<Editor {...base} path="/v/one.md" content="uno due" onChange={() => {}} />);
+    act(() => viewOf(first.container).dispatch({ selection: { anchor: 5 } }));
+    first.unmount();
+    const other = viewOf(render(<Editor {...base} path="/v/two.md" content="uno due" onChange={() => {}} />).container);
+    expect(other.state.selection.main.head).toBe(0);
+  });
+});
