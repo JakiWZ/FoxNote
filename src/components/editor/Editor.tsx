@@ -12,6 +12,7 @@ import { wikilinkComplete } from "./wikilinkComplete";
 import { pasteAs } from "./pasteAs";
 import { slashComplete, slashAddToOptions } from "./slashComplete";
 import { selectionTarget, applyAiResult, type AiTarget, type AiApplyMode } from "./aiApply";
+import { minimalChange } from "../../lib/textDiff";
 import { savePastedImage } from "../../lib/api";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
@@ -316,9 +317,11 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
     // Our own edit coming back: the doc already holds it, skip a full read.
     if (!view || content === emittedRef.current) return;
     const current = view.state.doc.toString();
-    if (current !== content) {
+    const change = minimalChange(current, content);
+    if (change) {
+      // A minimal edit, not a full replace, so the cursor survives (the same note can be open in two panes).
       view.dispatch({
-        changes: { from: 0, to: current.length, insert: content },
+        changes: change,
         annotations: fromOutside.of(true),
       });
     }

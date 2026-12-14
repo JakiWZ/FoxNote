@@ -33,6 +33,15 @@ describe("Editor — testo esterno e digitazione", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("keeps the cursor when text is added after it from outside", () => {
+    const { container, rerender } = render(<Editor {...base} content="uno due" onChange={() => {}} />);
+    const view = viewOf(container);
+    act(() => view.dispatch({ selection: { anchor: 3 } }));
+    rerender(<Editor {...base} content="uno due tre" onChange={() => {}} />);
+    expect(view.state.doc.toString()).toBe("uno due tre");
+    expect(view.state.selection.main.head).toBe(3);
+  });
+
   it("typed text reaches the app and stays in the editor", () => {
     const seen: string[] = [];
     function Host() {
