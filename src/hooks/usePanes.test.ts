@@ -41,7 +41,7 @@ describe("usePanes", () => {
 
   // Bug: splitting a tab other than the active one left activePath on the old
   // note, so the split view pulled focus back from the copy.
-  it.fails("splitting a tab that is not the active one makes its note active", () => {
+  it("splitting a tab that is not the active one makes its note active", () => {
     const { result } = setup(["/v/A.md", "/v/B.md"], "/v/B.md");
     act(() => result.current.panes.startSplit("/v/A.md", "right"));
     expect(result.current.activePath).toBe("/v/A.md");
@@ -49,7 +49,7 @@ describe("usePanes", () => {
     expect(result.current.panes.start?.active).toBe("/v/B.md");
   });
 
-  it.fails("open to the right of an open note that is not active makes it active", async () => {
+  it("open to the right of an open note that is not active makes it active", async () => {
     const { result } = setup(["/v/A.md", "/v/B.md"], "/v/A.md");
     await act(() => result.current.panes.openToRight("/v/B.md"));
     expect(result.current.activePath).toBe("/v/B.md");

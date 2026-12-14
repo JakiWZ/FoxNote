@@ -40,9 +40,12 @@ export function usePanes(deps: Deps) {
   splitRef.current = start !== null;
   const openRef = useRef<((path: string, where: OpenWhere) => void) | null>(null);
 
+  // The copy gets the focus, so its note becomes the active one; the first
+  // group keeps the tab that was active.
   const startSplit = useCallback((path: string, dir: SplitDir) => {
-    const { tabs, activePath } = depsRef.current;
+    const { tabs, activePath, setActivePath } = depsRef.current;
     setStart({ paths: tabs.map((t) => t.path), active: activePath, split: { path, dir } });
+    setActivePath(path);
   }, []);
 
   const openToRight = useCallback(async (path: string) => {
@@ -51,6 +54,7 @@ export function usePanes(deps: Deps) {
     if (!paths.includes(path) && (await openFile(path)) !== "note") return;
     if (splitRef.current) openRef.current?.(path, "right");
     else setStart({ paths, active: activePath, split: { path, dir: "right" } });
+    depsRef.current.setActivePath(path);
   }, []);
 
   const onLayout = useCallback((s: PanesState) => {
