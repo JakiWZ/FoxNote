@@ -246,6 +246,9 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       pasteAs(),
       EditorView.domEventHandlers({
         scroll(_event, view) {
+          // No height, no scroll to keep: CodeMirror also calls this when the
+          // editor leaves the screen, by then with a scroll of 0.
+          if (!view.dom.isConnected || !view.scrollDOM.clientHeight) return false;
           scroll = view.scrollSnapshot();
           return false;
         },

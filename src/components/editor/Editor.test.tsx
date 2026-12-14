@@ -165,7 +165,7 @@ describe("Editor — cursor kept across a remount", () => {
 
   // Bug: on the way to a split, the single editor's box closes before it is
   // unmounted; CodeMirror then reports a scroll of 0, which was kept.
-  it.fails("ignores the scroll of an editor with nothing left to show", async () => {
+  it("ignores the scroll of an editor with nothing left to show", async () => {
     // CodeMirror asks an IntersectionObserver whether the editor is on screen; jsdom has none.
     const onScreen = new Map<Element, (entries: { intersectionRatio: number }[]) => void>();
     vi.stubGlobal(
