@@ -1,5 +1,5 @@
-// The editor area: toolbar + the main editor pane (or empty state), the
-// preview/backlinks/unlinked pane, and the optional right-side split editor.
+// The editor area: toolbar + the main editor pane (or empty state) and the
+// preview/backlinks/unlinked pane.
 // Estratto da App.tsx perché era ~230 righe di JSX con molte dipendenze
 // strette (editorRef, mode, settings) che nascondevano il resto.
 import { lazy } from "react";
