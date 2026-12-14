@@ -11,6 +11,7 @@ import VaultSwitcher from "../panels/VaultSwitcher";
 import PaneTabs from "./PaneTabs";
 import CenterView from "../views/CenterView";
 import EditorArea from "../editor/EditorArea";
+import PaneNote, { PaneContext, type PaneCtx } from "../editor/PaneNote";
 import Icon from "./Icon";
 import { countWords } from "../../lib/noteStats";
 import FoxButton from "../ai/FoxButton";
@@ -22,6 +23,7 @@ import { movePanel, togglePanel, visibleLayout } from "../../lib/panels";
 import { canSplit } from "../../lib/panes";
 import { featureOn } from "../../lib/modules";
 import type { Tab } from "../../hooks/useTabs";
+import type { usePanes } from "../../hooks/usePanes";
 import type { EditorHandle } from "../editor/Editor";
 import type { GraphNode, GraphLink } from "../views/GraphView";
 import type { CanvasData } from "../views/Canvas";
@@ -31,6 +33,8 @@ import type { Settings } from "../../lib/settings";
 import type { RecentVault } from "../../lib/vaults";
 
 const TerminalPanel = lazy(() => import("../terminal/TerminalPanel"));
+const SplitView = lazy(() => import("../editor/SplitView"));
+const renderNote = (id: string) => <PaneNote id={id} />;
 
 function Lazy({ children }: { children: React.ReactNode }) {
   return (
@@ -101,6 +105,7 @@ export interface MainShellProps {
   closeTab: (path: string) => void;
   onNewTab: () => void;
   onSplit: (path: string, dir: "right" | "below") => void;
+  panes: ReturnType<typeof usePanes>;
   onNavBack: () => void;
   onNavForward: () => void;
   openFile: (path: string) => void | Promise<void>;
@@ -176,7 +181,7 @@ export default function MainShell(props: MainShellProps) {
     onFitReady, onFit, canvasPath, canvasKey, canvasData, saveCanvas, canvasFlush,
     mdFiles, vault,
     tabs, activePath, activeTab, pinned, canGoBack, canGoForward,
-    setActivePath, setPinned, closeTab, onNewTab, onSplit, onNavBack, onNavForward, openFile,
+    setActivePath, setPinned, closeTab, onNewTab, onSplit, panes, onNavBack, onNavForward, openFile,
     recent, openDailyNote,
     mode, setMode, editorRef, toolbarMenu, setToolbarMenu, setCenter,
     exportNote, saveTab, settings, updateContent, notify,
@@ -203,6 +208,11 @@ export default function MainShell(props: MainShellProps) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  const area: PaneCtx["area"] = {
+    mode, setMode, editorRef, toolbarMenu, setToolbarMenu, setCenter, exportNote, saveTab,
+    vault, dark, settings, mdFiles, updateContent, notify, knownNotes, resolveNote, openWiki,
+    openPanel, setSearch, toggleTask, backlinks, unlinked, openFile,
+  };
   const [terminalAt, setTerminalAt] = useState<TerminalRequest | null>(null);
   const openTerminalAt = (dir: string) => {
     setTerminalAt((prev) => ({ dir, seq: (prev?.seq ?? 0) + 1 }));
@@ -287,7 +297,23 @@ export default function MainShell(props: MainShellProps) {
               notify={notify}
               dark={dark}
             />
-            {(center === "editor" || (center === "kanban" && !activeTab)) && (
+            {(center === "editor" || (center === "kanban" && !activeTab)) && (panes.start ? (
+              <PaneContext.Provider
+                value={{
+                  tabs, pinned, setPinned, focusedId: panes.focusedId, activePath,
+                  canGoBack, canGoForward, onNavBack, onNavForward, onNew: onNewTab, area,
+                }}
+              >
+                <SplitView
+                  start={panes.start}
+                  onLayout={panes.onLayout}
+                  onCollapse={panes.collapse}
+                  onClosePanel={panes.closePanel}
+                  registerOpen={panes.registerOpen}
+                  renderNote={renderNote}
+                />
+              </PaneContext.Provider>
+            ) : (
               <>
                 <PaneTabs
                   tabs={tabs}
@@ -305,41 +331,9 @@ export default function MainShell(props: MainShellProps) {
                   canRight={canRight}
                 />
 
-                {activeTab ? (
-                  <EditorArea
-                    activeTab={activeTab}
-                    mode={mode}
-                    setMode={setMode}
-                    editorRef={editorRef}
-                    toolbarMenu={toolbarMenu}
-                    setToolbarMenu={setToolbarMenu}
-                    setCenter={setCenter}
-                    exportNote={exportNote}
-                    saveTab={saveTab}
-                    vault={vault}
-                    dark={dark}
-                    settings={settings}
-                    mdFiles={mdFiles}
-                    updateContent={updateContent}
-                    notify={notify}
-                    knownNotes={knownNotes}
-                    resolveNote={resolveNote}
-                    openWiki={openWiki}
-                    openPanel={openPanel}
-                    setSearch={setSearch}
-                    toggleTask={toggleTask}
-                    backlinks={backlinks}
-                    unlinked={unlinked}
-                    openFile={openFile}
-                  />
-                ) : (
-                  <div className="empty-state">
-                    <h2>Nessuna nota aperta</h2>
-                    <p>Seleziona una nota dalla barra laterale.</p>
-                  </div>
-                )}
+                <EditorArea activeTab={activeTab} {...area} />
               </>
-            )}
+            ))}
           </Lazy>
 
           {showTerminal && (

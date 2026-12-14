@@ -172,6 +172,33 @@ function TabList({
   );
 }
 
+export const togglePinned = (path: string) => (p: Set<string>) => {
+  const n = new Set(p);
+  if (n.has(path)) n.delete(path);
+  else n.add(path);
+  return n;
+};
+
+export function NavButtons({
+  canGoBack, canGoForward, onNavBack, onNavForward,
+}: {
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onNavBack: () => void;
+  onNavForward: () => void;
+}) {
+  return (
+    <>
+      <button className="navbtn" disabled={!canGoBack} title="Indietro" onClick={onNavBack}>
+        <Icon name="arrowLeft" size={15} />
+      </button>
+      <button className="navbtn" disabled={!canGoForward} title="Avanti" onClick={onNavForward}>
+        <Icon name="arrowRight" size={15} />
+      </button>
+    </>
+  );
+}
+
 interface Props {
   tabs: Tab[];
   activePath: string | null;
@@ -196,21 +223,10 @@ export default function PaneTabs({
   const sorted = [...tabs].sort(
     (a, b) => (pinned.has(b.path) ? 1 : 0) - (pinned.has(a.path) ? 1 : 0)
   );
-  const togglePin = (path: string) =>
-    setPinned((p) => {
-      const n = new Set(p);
-      if (n.has(path)) n.delete(path);
-      else n.add(path);
-      return n;
-    });
+  const togglePin = (path: string) => setPinned(togglePinned(path));
   return (
     <div className="tabbar">
-      <button className="navbtn" disabled={!canGoBack} title="Indietro" onClick={onNavBack}>
-        <Icon name="arrowLeft" size={15} />
-      </button>
-      <button className="navbtn" disabled={!canGoForward} title="Avanti" onClick={onNavForward}>
-        <Icon name="arrowRight" size={15} />
-      </button>
+      <NavButtons canGoBack={canGoBack} canGoForward={canGoForward} onNavBack={onNavBack} onNavForward={onNavForward} />
       {sorted.map((t) => (
         <TabChip
           key={t.path}

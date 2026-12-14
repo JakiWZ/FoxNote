@@ -34,6 +34,7 @@ import { useCryptoSession } from "./hooks/useCryptoSession";
 import { useAiUnload } from "./hooks/useAiUnload";
 import { useGitAutomation } from "./hooks/useGitAutomation";
 import { useTabs } from "./hooks/useTabs";
+import { usePanes } from "./hooks/usePanes";
 import { useGraph } from "./hooks/useGraph";
 import { useBacklinks } from "./hooks/useBacklinks";
 import { useUnlinked } from "./hooks/useUnlinked";
@@ -316,6 +317,7 @@ export default function App() {
     async (path: string, fromHistory = false) => void (await openNote(path, fromHistory)),
     [openNote]
   );
+  const panes = usePanes({ tabs, setTabs, activePath, setActivePath, openFile: openNote, closeTab });
 
   // Once locked, rescan: search hits, tags and mentions must drop the text
   // they took from encrypted notes, which the locked backend no longer reads.
@@ -698,7 +700,8 @@ export default function App() {
         onNavBack={navBackClick}
         onNavForward={navForwardClick}
         onNewTab={() => { setPaletteCmd(false); setPalette(true); }}
-        onSplit={() => {}}
+        onSplit={panes.startSplit}
+        panes={panes}
         openFile={openFile}
         recent={recent}
         openDailyNote={openDailyNote}
