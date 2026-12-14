@@ -289,7 +289,7 @@ describe("SplitView — closing a pane", () => {
 // A fresh split: nothing had told the hook yet which panes there were, so
 // closing the copy looked like closing the note's last copy.
 describe("SplitView — closing the only copy of a pane, right after the split", () => {
-  it.fails("keeps the note open in the other pane", async () => {
+  it("keeps the note open in the other pane", async () => {
     const { panes, tabs, closeTab } = await flow();
     fireEvent.click(screen.getAllByRole("button", { name: "Chiudi /v/A.md" }).at(-1)!);
     await act(() => new Promise((r) => setTimeout(r, 50)));

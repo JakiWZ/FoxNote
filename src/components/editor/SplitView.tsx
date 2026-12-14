@@ -248,12 +248,11 @@ export default function SplitView(props: SplitViewProps) {
     };
     // Subscribed after the first panels: the one-group moment before the
     // split must not collapse the view. Changes made before it are not
-    // reported, so a restored layout is checked once by hand.
+    // reported, so what is shown now is said once by hand: without it a fresh
+    // split stayed unknown (and unsaved) until something else changed.
     api.onDidLayoutChange(sync);
-    if (start.restore) {
-      sync();
-      propsRef.current.onRestored(true);
-    }
+    sync();
+    if (start.restore) propsRef.current.onRestored(true);
   };
 
   // A note closed, deleted or locked elsewhere leaves every pane showing it.
