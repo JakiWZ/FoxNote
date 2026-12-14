@@ -163,6 +163,39 @@ describe("Editor — cursor kept across a remount", () => {
     expect(again.scrollDOM.scrollTop).toBe(50);
   });
 
+  // Bug: on the way to a split, the single editor's box closes before it is
+  // unmounted; CodeMirror then reports a scroll of 0, which was kept.
+  it.fails("ignores the scroll of an editor with nothing left to show", async () => {
+    // CodeMirror asks an IntersectionObserver whether the editor is on screen; jsdom has none.
+    const onScreen = new Map<Element, (entries: { intersectionRatio: number }[]) => void>();
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private cb: (entries: { intersectionRatio: number }[]) => void) {}
+        observe(el: Element) {
+          onScreen.set(el, this.cb);
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    const props = { ...base, path: "/v/closing.md", content: longNote, onChange: () => {} };
+    const first = render(<Editor {...props} />);
+    const view = viewOf(first.container);
+    await frames();
+    onScreen.get(view.contentDOM)!([{ intersectionRatio: 1 }]);
+    scroll(view, 50);
+    // Its box closing: no height and the scroll back to 0. CodeMirror notices, and tells its handlers.
+    Object.defineProperty(view.scrollDOM, "clientHeight", { configurable: true, get: () => 0 });
+    view.scrollDOM.scrollTop = 0;
+    onScreen.get(view.contentDOM)!([{ intersectionRatio: 0 }]);
+    first.unmount();
+    vi.unstubAllGlobals();
+    const again = viewOf(render(<Editor {...props} />).container);
+    await frames();
+    expect(again.scrollDOM.scrollTop).toBe(50);
+  });
+
   it("a note shown again that never scrolled starts at the top", async () => {
     const props = { ...base, path: "/v/top.md", content: "uno due tre", onChange: () => {} };
     const first = render(<Editor {...props} />);
