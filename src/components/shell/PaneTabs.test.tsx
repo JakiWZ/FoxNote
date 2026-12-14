@@ -79,6 +79,40 @@ describe("PaneTabs", () => {
     expect(p.onSplit).not.toHaveBeenCalled();
   });
 
+  it("the menu offers menu items and focuses the first one", () => {
+    setup();
+    fireEvent.contextMenu(screen.getByText("b"));
+    const items = screen.getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["Chiudi", "Fissa", "Dividi a destra", "Dividi sotto"]);
+    expect(document.activeElement).toBe(items[0]);
+  });
+
+  it("a disabled split says why to screen readers too", () => {
+    setup({ canRight: false });
+    fireEvent.contextMenu(screen.getByText("b"));
+    const item = screen.getByRole("menuitem", { name: "Dividi a destra" });
+    const reason = document.getElementById(item.getAttribute("aria-describedby") ?? "");
+    expect(reason?.textContent).toBe("Non c'è spazio per dividere a destra");
+  });
+
+  it("the tab list offers menu items and focuses the first one", () => {
+    setup();
+    fireEvent.click(screen.getByLabelText("Schede aperte"));
+    const items = screen.getAllByRole("menuitem");
+    expect(items).toHaveLength(3);
+    expect(document.activeElement).toBe(items[0]);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menuitem")).toBeNull();
+  });
+
+  it("the close and pin buttons are named after their note", () => {
+    const p = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Chiudi a" }));
+    expect(p.closeTab).toHaveBeenCalledWith("/v/a.md");
+    fireEvent.click(screen.getByRole("button", { name: "Sfissa c" }));
+    expect(p.setPinned).toHaveBeenCalled();
+  });
+
   it("Esc closes the menu", () => {
     setup();
     fireEvent.contextMenu(screen.getByText("b"));

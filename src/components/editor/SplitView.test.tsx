@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { StrictMode } from "react";
 import SplitView, { type SplitViewProps } from "./SplitView";
 import { PaneContext, type PaneCtx } from "./PaneNote";
-import type { OpenWhere } from "../../hooks/usePanes";
+import type { OpenWhere, SplitDir } from "../../hooks/usePanes";
 
 // jsdom has no layout: Dockview only needs the observer to exist. With
 // `area` set it reports that size, so Dockview lays its groups out.
@@ -24,6 +24,7 @@ const tab = (path: string) => ({ path, name: path, content: "", dirty: false });
 
 function setup(strict: boolean) {
   let open: ((path: string, where: OpenWhere) => void) | null = null;
+  let split: ((dir: SplitDir) => boolean) | null = null;
   const props: SplitViewProps = {
     start: { paths: ["/v/A.md", "/v/B.md"], active: "/v/A.md", split: { path: "/v/A.md", dir: "right" } },
     onLayout: vi.fn(),
@@ -31,6 +32,7 @@ function setup(strict: boolean) {
     onRestored: vi.fn(),
     onClosePanel: () => true,
     registerOpen: (fn) => (open = fn),
+    registerSplit: (fn) => (split = fn),
     registerFollow: () => {},
     renderNote: () => null,
   };
@@ -53,7 +55,7 @@ function setup(strict: boolean) {
     </PaneContext.Provider>
   );
   render(strict ? <StrictMode>{view}</StrictMode> : view);
-  return { props, open: () => open };
+  return { props, open: () => open, split: () => split };
 }
 
 describe("SplitView — layout changes", () => {
@@ -148,6 +150,24 @@ describe("SplitView — minimum pane size", () => {
     const { props, open } = await sized(1000, 800);
     act(() => open()!("/v/C.md", "right"));
     await waitFor(() => expect(columns(props)).toEqual([["/v/A.md", "/v/B.md"], ["/v/A.md#2", "/v/C.md"]]));
+  });
+
+  it("splits the focused note from the palette only where it fits", async () => {
+    const { props, split } = await sized(1200, 700);
+    let ok = true;
+    act(() => {
+      ok = split()!("right");
+    });
+    expect(ok).toBe(true);
+    await waitFor(() => expect(columns(props)).toEqual([["/v/A.md", "/v/B.md"], ["/v/A.md#2"], ["/v/A.md#3"]]));
+    act(() => {
+      ok = split()!("below");
+    });
+    expect(ok).toBe(true);
+    act(() => {
+      ok = split()!("below");
+    });
+    expect(ok).toBe(false);
   });
 
   it("offers split below only when both halves keep the minimum height", async () => {

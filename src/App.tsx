@@ -555,6 +555,7 @@ export default function App() {
         setGitRefresh,
         openFox,
         runAiAction,
+        splitActive: panes.splitActive,
       }), settings.modules, (key) =>
         setSettings({ ...settings, ...enableFeature(settings.modules, settings.featuresOff, key) }),
       settings.featuresOff),
@@ -564,7 +565,7 @@ export default function App() {
       setCenter, openPanel, saveWorkspace, loadWorkspace, setShowTerminal,
       toggleTheme, settings, setSettings, exportNote, saveTab, setShowTrash, setShowSettings,
       openVault, gitAutoCommit, resetTabs, askInput, refreshTree, notify,
-      setGitRefresh, openFox, runAiAction,
+      setGitRefresh, openFox, runAiAction, panes.splitActive,
     ]
   );
 

@@ -59,7 +59,8 @@ export function usePanes(deps: Deps) {
   // Answers a pending restore once the split view has tried the layout.
   const restoredRef = useRef<((ok: boolean) => void) | null>(null);
   // Whether the single view has room to split, from the shell's resize observer.
-  const roomRef = useRef({ right: true, below: true });
+  const roomRef = useRef<Record<SplitDir, boolean>>({ right: true, below: true });
+  const splitFnRef = useRef<((dir: SplitDir) => boolean) | null>(null);
 
   // The copy gets the focus, so its note becomes the active one; the first
   // group keeps the tab that was active.
@@ -184,8 +185,21 @@ export function usePanes(deps: Deps) {
     followRef.current = fn;
   }, []);
 
-  const setRoom = useCallback((room: { right: boolean; below: boolean }) => {
+  /** The palette's split of the focused note; false when there is no room for it. */
+  const splitActive = useCallback((dir: SplitDir) => {
+    if (splitRef.current) return splitFnRef.current?.(dir) ?? false;
+    const { activePath } = depsRef.current;
+    if (!activePath || !roomRef.current[dir]) return false;
+    startSplit(activePath, dir);
+    return true;
+  }, [startSplit]);
+
+  const setRoom = useCallback((room: Record<SplitDir, boolean>) => {
     roomRef.current = room;
+  }, []);
+
+  const registerSplit = useCallback((fn: (dir: SplitDir) => boolean) => {
+    splitFnRef.current = fn;
   }, []);
 
   const registerOpen = useCallback((fn: (path: string, where: OpenWhere) => void) => {
@@ -205,6 +219,8 @@ export function usePanes(deps: Deps) {
     collapse,
     closePanel,
     registerOpen,
+    splitActive,
+    registerSplit,
     setRoom,
     followPath,
     registerFollow,

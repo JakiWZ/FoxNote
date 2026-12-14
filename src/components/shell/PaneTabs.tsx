@@ -3,7 +3,7 @@
 // them. Double click pins a tab (its close button turns into a pin); pinned
 // tabs sort to the left. The recovered flag gets its own badge so a
 // partially-recovered note is visually distinct.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import Icon from "./Icon";
 import type { Tab } from "../../hooks/useTabs";
 
@@ -40,6 +40,7 @@ export function TabChip({
       {tab.recovered && <span className="tab-recovered">recuperata</span>}
       <button
         className={pinned ? "pin" : "close"}
+        aria-label={`${pinned ? "Sfissa" : "Chiudi"} ${tab.name}`}
         onClick={(e) => {
           e.stopPropagation();
           if (pinned) onTogglePin();
@@ -52,7 +53,8 @@ export function TabChip({
   );
 }
 
-// Esc and the backdrop dismiss; the menu is nudged back inside the window.
+// Esc and the backdrop dismiss; the menu is nudged back inside the window and
+// takes the focus, so the keyboard can use it.
 function useFloating(x: number, y: number, onDismiss: () => void) {
   const dismissRef = useRef(onDismiss);
   dismissRef.current = onDismiss;
@@ -62,6 +64,9 @@ function useFloating(x: number, y: number, onDismiss: () => void) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
   const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
+  }, []);
   const [pos, setPos] = useState({ left: x, top: y });
   useLayoutEffect(() => {
     const r = ref.current?.getBoundingClientRect();
@@ -96,26 +101,30 @@ export function TabMenu({
     <>
       <div className="menu-backdrop" onClick={onDismiss} onContextMenu={(e) => { e.preventDefault(); onDismiss(); }} />
       <div ref={ref} className="ctx-menu" style={pos} role="menu">
-        <button onClick={run(onClose)}>Chiudi</button>
-        <button onClick={run(onTogglePin)}>{pinned ? "Sfissa" : "Fissa"}</button>
-        <button
-          aria-disabled={!canRight}
-          title={canRight ? undefined : "Non c'è spazio per dividere a destra"}
-          className={canRight ? undefined : "disabled"}
-          onClick={canRight ? run(() => onSplit("right")) : undefined}
-        >
-          Dividi a destra
-        </button>
-        <button
-          aria-disabled={!canBelow}
-          title={canBelow ? undefined : "Non c'è spazio per dividere sotto"}
-          className={canBelow ? undefined : "disabled"}
-          onClick={canBelow ? run(() => onSplit("below")) : undefined}
-        >
-          Dividi sotto
-        </button>
+        <button role="menuitem" onClick={run(onClose)}>Chiudi</button>
+        <button role="menuitem" onClick={run(onTogglePin)}>{pinned ? "Sfissa" : "Fissa"}</button>
+        <SplitItem label="Dividi a destra" reason="Non c'è spazio per dividere a destra" can={canRight} onRun={run(() => onSplit("right"))} />
+        <SplitItem label="Dividi sotto" reason="Non c'è spazio per dividere sotto" can={canBelow} onRun={run(() => onSplit("below"))} />
       </div>
     </>
+  );
+}
+
+// Disabled, it stays focusable and readable; the reason is its description, not only a tooltip.
+function SplitItem({ label, reason, can, onRun }: { label: string; reason: string; can: boolean; onRun: () => void }) {
+  const id = useId();
+  return (
+    <button
+      role="menuitem"
+      aria-disabled={!can}
+      aria-describedby={can ? undefined : id}
+      title={can ? undefined : reason}
+      className={can ? undefined : "disabled"}
+      onClick={can ? onRun : undefined}
+    >
+      {label}
+      {!can && <span id={id} hidden>{reason}</span>}
+    </button>
   );
 }
 
@@ -167,6 +176,7 @@ function TabList({
         {tabs.map((t) => (
           <button
             key={t.path}
+            role="menuitem"
             onClick={() => {
               onPick(t.path);
               onDismiss();

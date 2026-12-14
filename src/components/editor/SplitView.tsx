@@ -35,6 +35,8 @@ export interface SplitViewProps {
   /** True when the panel can go now; otherwise it goes when its tab closes. */
   onClosePanel: (id: string) => boolean;
   registerOpen: (fn: (path: string, where: OpenWhere) => void) => void;
+  /** The palette's split of the focused note: false when it would not fit. */
+  registerSplit: (fn: (dir: SplitDir) => boolean) => void;
   /** Renamed notes: old panel id → new one, replaced in place. */
   registerFollow: (fn: (ids: Map<string, string>) => void) => void;
   renderNote: (id: string) => ReactNode;
@@ -180,7 +182,7 @@ export default function SplitView(props: SplitViewProps) {
       const box = e.kind === "edge" || !e.group ? api : e.group.api;
       if (!canDrop(e.kind, e.position, { width: box.width, height: box.height })) e.preventDefault();
     });
-    const { start, registerOpen, registerFollow } = propsRef.current;
+    const { start, registerOpen, registerSplit, registerFollow } = propsRef.current;
     if (start.restore) {
       try {
         api.fromJSON(start.restore.layout as unknown as SerializedDockview);
@@ -207,6 +209,13 @@ export default function SplitView(props: SplitViewProps) {
       else if (group && canSplit("right", { width: group.api.width, height: group.api.height }))
         addNote(api, path, { referenceGroup: group, direction: "right" });
       else addNote(api, path, inActiveGroup(api));
+    });
+    registerSplit((dir) => {
+      const group = api.activeGroup;
+      const panel = api.activePanel;
+      if (!group || !panel || !canSplit(dir, { width: group.api.width, height: group.api.height })) return false;
+      addNote(api, pathOf(panel.id), { referenceGroup: group, direction: dir });
+      return true;
     });
     registerFollow((ids) => {
       const focusedId = api.activePanel?.id;

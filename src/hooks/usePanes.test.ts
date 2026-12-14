@@ -133,6 +133,36 @@ describe("usePanes", () => {
     expect(result.current.activePath).toBe("/v/C.md");
   });
 
+  it("split from the palette splits the active note in the single view", () => {
+    const { result } = setup(["/v/A.md", "/v/B.md"], "/v/B.md");
+    let ok = false;
+    act(() => {
+      ok = result.current.panes.splitActive("below");
+    });
+    expect(ok).toBe(true);
+    expect(result.current.panes.start?.split).toEqual({ path: "/v/B.md", dir: "below" });
+  });
+
+  it("split from the palette refuses without room in the single view", () => {
+    const { result } = setup(["/v/A.md"], "/v/A.md");
+    act(() => result.current.panes.setRoom({ right: true, below: false }));
+    let ok = true;
+    act(() => {
+      ok = result.current.panes.splitActive("below");
+    });
+    expect(ok).toBe(false);
+    expect(result.current.panes.split).toBe(false);
+  });
+
+  it("split from the palette while split asks the split view", () => {
+    const { result } = setup(["/v/A.md"], "/v/A.md");
+    const split = vi.fn(() => false);
+    act(() => result.current.panes.startSplit("/v/A.md", "right"));
+    act(() => result.current.panes.registerSplit(split));
+    expect(result.current.panes.splitActive("right")).toBe(false);
+    expect(split).toHaveBeenCalledWith("right");
+  });
+
   it("open to the right of an open note does not reopen it", async () => {
     const { result, openFile } = setup(["/v/A.md", "/v/B.md"], "/v/A.md");
     await act(() => result.current.panes.openToRight("/v/B.md"));

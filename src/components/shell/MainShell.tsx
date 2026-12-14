@@ -319,6 +319,7 @@ export default function MainShell(props: MainShellProps) {
                   onRestored={panes.onRestored}
                   onClosePanel={panes.closePanel}
                   registerOpen={panes.registerOpen}
+                  registerSplit={panes.registerSplit}
                   registerFollow={panes.registerFollow}
                   renderNote={renderNote}
                 />
