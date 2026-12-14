@@ -56,6 +56,8 @@ export function usePanes(deps: Deps) {
   // the user may have moved to another one.
   const pendingRef = useRef<{ vault: string; layout: unknown } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Answers a pending restore once the split view has tried the layout.
+  const restoredRef = useRef<((ok: boolean) => void) | null>(null);
 
   // The copy gets the focus, so its note becomes the active one; the first
   // group keeps the tab that was active.
@@ -99,6 +101,8 @@ export function usePanes(deps: Deps) {
 
   /** Before another vault (or none) shows: its layout is stored, the split ends. */
   const leave = useCallback(() => {
+    restoredRef.current?.(true);
+    restoredRef.current = null;
     flushLayout();
     setStart(null);
     setPanes({ panelIds: [], focusedId: null });
@@ -106,7 +110,8 @@ export function usePanes(deps: Deps) {
 
   /**
    * Reopens the vault's remembered split; false when there is none or it
-   * cannot be read, so the tab list comes back instead.
+   * cannot be read, so the tab list comes back instead. With a layout it
+   * answers once the split view has tried to load it (onRestored).
    */
   const restore = useCallback(async (vault: string) => {
     const saved = cleanLayout(loadPaneLayout(vault));
@@ -114,6 +119,8 @@ export function usePanes(deps: Deps) {
     if (saved) {
       for (const path of new Set(saved.ids.map(pathOf))) {
         const res = await depsRef.current.openFile(path);
+        // Another vault now: its own restore runs, this one stops.
+        if (depsRef.current.vault !== vault) return true;
         if (res === "error" || res === "needs-unlock") failed.add(path);
       }
     }
@@ -122,13 +129,25 @@ export function usePanes(deps: Deps) {
       clearPaneLayout(vault);
       return false;
     }
-    if (depsRef.current.vault !== vault) return true;
     // Every open made its note the active one: focus the remembered pane instead.
     const active = saved.active && kept.includes(saved.active) ? saved.active : kept[0];
     depsRef.current.setActivePath(pathOf(active));
     const drop = saved.ids.filter((id) => failed.has(pathOf(id)));
     setStart({ paths: [], active: null, restore: { layout: saved.layout, drop } });
-    return true;
+    return new Promise<boolean>((resolve) => {
+      restoredRef.current = resolve;
+    });
+  }, []);
+
+  /** From the split view: false when Dockview could not load the layout. */
+  const onRestored = useCallback((ok: boolean) => {
+    restoredRef.current?.(ok);
+    restoredRef.current = null;
+    if (ok) return;
+    const { vault } = depsRef.current;
+    if (vault) clearPaneLayout(vault);
+    setStart(null);
+    setPanes({ panelIds: [], focusedId: null });
   }, []);
 
   const collapse = useCallback((paths: string[], active: string | null) => {
@@ -176,6 +195,7 @@ export function usePanes(deps: Deps) {
     flushLayout,
     leave,
     restore,
+    onRestored,
     collapse,
     closePanel,
     registerOpen,

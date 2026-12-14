@@ -30,6 +30,8 @@ export interface SplitViewProps {
   /** `layout` is Dockview's toJSON, to be remembered. */
   onLayout: (s: PanesState, layout: unknown) => void;
   onCollapse: (paths: string[], active: string | null) => void;
+  /** Whether Dockview could load `start.restore`'s layout. */
+  onRestored: (ok: boolean) => void;
   /** True when the panel can go now; otherwise it goes when its tab closes. */
   onClosePanel: (id: string) => boolean;
   registerOpen: (fn: (path: string, where: OpenWhere) => void) => void;
@@ -156,15 +158,23 @@ export default function SplitView(props: SplitViewProps) {
   const propsRef = useRef(props);
   propsRef.current = props;
   const apiRef = useRef<DockviewApi | null>(null);
-  const layoutSub = useRef<{ dispose: () => void } | null>(null);
   const { tabs, activePath } = usePaneContext();
-  // Dockview's teardown must not read as the user closing every pane.
-  useEffect(() => () => layoutSub.current?.dispose(), []);
+  // Dockview's teardown must not read as the user closing every pane. Not a
+  // disposed subscription: StrictMode replays effects, Dockview keeps its
+  // instance and never calls onReady again.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
 
   const onReady = ({ api }: DockviewReadyEvent) => {
     apiRef.current = api;
     api.onDidAddGroup((g) => g.api.setConstraints({ minimumWidth: MIN_PANE_W, minimumHeight: MIN_PANE_H }));
     // No drop preview where the split would leave a pane under the minimum size.
+    // shortcut: outer-edge drops are checked against the whole layout size, not the new column's; exact with up to 2 columns, upgrade if 3+ columns get squeezed
     api.onWillShowOverlay((e) => {
       const box = e.kind === "edge" || !e.group ? api : e.group.api;
       if (!canDrop(e.kind, e.position, { width: box.width, height: box.height })) e.preventDefault();
@@ -178,7 +188,9 @@ export default function SplitView(props: SplitViewProps) {
           if (p) api.removePanel(p);
         }
       } catch {
-        // Dockview clears itself; the check below then collapses to the open tabs.
+        // Dockview clears itself; the tab list comes back instead.
+        propsRef.current.onRestored(false);
+        return;
       }
     } else {
       for (const p of start.paths) addNote(api, p, inActiveGroup(api));
@@ -210,6 +222,7 @@ export default function SplitView(props: SplitViewProps) {
       if (focusedId) api.getPanel(ids.get(focusedId) ?? focusedId)?.api.setActive();
     });
     const sync = () => {
+      if (gone.current) return;
       const { onLayout, onCollapse } = propsRef.current;
       const active = api.activePanel;
       onLayout({ panelIds: api.panels.map((p) => p.id), focusedId: active?.id ?? null }, api.toJSON());
@@ -219,8 +232,11 @@ export default function SplitView(props: SplitViewProps) {
     // Subscribed after the first panels: the one-group moment before the
     // split must not collapse the view. Changes made before it are not
     // reported, so a restored layout is checked once by hand.
-    layoutSub.current = api.onDidLayoutChange(sync);
-    if (start.restore) sync();
+    api.onDidLayoutChange(sync);
+    if (start.restore) {
+      sync();
+      propsRef.current.onRestored(true);
+    }
   };
 
   // A note closed, deleted or locked elsewhere leaves every pane showing it.

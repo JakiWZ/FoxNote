@@ -311,6 +311,7 @@ export default function MainShell(props: MainShellProps) {
                   start={panes.start}
                   onLayout={panes.onLayout}
                   onCollapse={panes.collapse}
+                  onRestored={panes.onRestored}
                   onClosePanel={panes.closePanel}
                   registerOpen={panes.registerOpen}
                   registerFollow={panes.registerFollow}

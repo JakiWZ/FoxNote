@@ -262,11 +262,13 @@ describe("usePanes — remembered layout", () => {
     localStorage.setItem("foxnote.panes./v", JSON.stringify(saved));
     const { result, openFile } = setup([], null);
     openFile.mockImplementation(async (p: string) => (p === "/v/B.md" ? "needs-unlock" : "note"));
-    let ok = false;
-    await act(async () => {
-      ok = await result.current.panes.restore("/v");
+    let done!: Promise<boolean>;
+    act(() => {
+      done = result.current.panes.restore("/v");
     });
-    expect(ok).toBe(true);
+    await waitFor(() => expect(result.current.panes.split).toBe(true));
+    act(() => result.current.panes.onRestored(true));
+    await expect(done).resolves.toBe(true);
     expect(openFile.mock.calls.map(([p]) => p)).toEqual(["/v/A.md", "/v/B.md"]);
     expect(result.current.panes.start?.restore?.drop).toEqual(["/v/B.md"]);
     expect(result.current.panes.start?.restore?.layout.panels).toHaveProperty("/v/A.md#2");
@@ -278,7 +280,8 @@ describe("usePanes — remembered layout", () => {
     localStorage.setItem("foxnote.panes./v", JSON.stringify({ ...saved, activeGroup: "1" }));
     const { result, openFile } = setup([], null);
     openFile.mockImplementation(async (p: string) => (p === "/v/A.md" ? "error" : "note"));
-    await act(() => result.current.panes.restore("/v"));
+    act(() => void result.current.panes.restore("/v"));
+    await waitFor(() => expect(result.current.panes.split).toBe(true));
     expect(result.current.panes.start?.restore?.drop).toEqual(["/v/A.md", "/v/A.md#2"]);
     expect(result.current.activePath).toBe("/v/B.md");
   });
@@ -319,8 +322,8 @@ describe("usePanes — remembered layout", () => {
     expect(localStorage.getItem("foxnote.panes./v")).toBeNull();
   });
 
-  // Bug: the restore went on opening the old vault's notes after a switch.
-  it.fails("restore stops opening notes once the vault has changed", async () => {
+  // The restore used to go on opening the old vault's notes after a switch.
+  it("restore stops opening notes once the vault has changed", async () => {
     localStorage.setItem("foxnote.panes./v", JSON.stringify(saved));
     let finish!: (v: string) => void;
     const openFile = vi.fn(async (p: string) => {
@@ -349,8 +352,8 @@ describe("usePanes — remembered layout", () => {
     expect(hook.result.current.split).toBe(false);
   });
 
-  // Bug: a layout Dockview could not load was not handed back to the tab list.
-  it.fails("restore answers false and forgets the layout when the split view cannot load it", async () => {
+  // A layout Dockview cannot load goes back to the tab list.
+  it("restore answers false and forgets the layout when the split view cannot load it", async () => {
     localStorage.setItem("foxnote.panes./v", JSON.stringify(saved));
     const { result } = setup([], null);
     let done!: Promise<boolean>;
@@ -359,7 +362,7 @@ describe("usePanes — remembered layout", () => {
       await Promise.resolve();
     });
     await waitFor(() => expect(result.current.panes.split).toBe(true));
-    act(() => (result.current.panes as unknown as { onRestored: (ok: boolean) => void }).onRestored(false));
+    act(() => result.current.panes.onRestored(false));
     await expect(done).resolves.toBe(false);
     expect(result.current.panes.split).toBe(false);
     expect(localStorage.getItem("foxnote.panes./v")).toBeNull();

@@ -23,6 +23,7 @@ function setup(strict: boolean) {
     start: { paths: ["/v/A.md", "/v/B.md"], active: "/v/A.md", split: { path: "/v/A.md", dir: "right" } },
     onLayout: vi.fn(),
     onCollapse: vi.fn(),
+    onRestored: vi.fn(),
     onClosePanel: () => true,
     registerOpen: (fn) => (open = fn),
     registerFollow: () => {},
@@ -59,9 +60,9 @@ describe("SplitView — layout changes", () => {
     await waitFor(() => expect(props.onLayout).toHaveBeenCalled());
   });
 
-  // Bug: StrictMode replays effects; the replayed cleanup disposed the layout
-  // subscription and Dockview, keeping its instance, never called onReady again.
-  it.fails("reports a layout change after mount under StrictMode", async () => {
+  // StrictMode replays effects; a replayed cleanup that disposed the layout
+  // subscription lost it, since Dockview keeps its instance and never calls onReady again.
+  it("reports a layout change after mount under StrictMode", async () => {
     const { props, open } = setup(true);
     await waitFor(() => expect(open()).not.toBeNull());
     vi.mocked(props.onLayout).mockClear();
@@ -71,24 +72,24 @@ describe("SplitView — layout changes", () => {
 });
 
 describe("SplitView — remembered layout", () => {
-  // Bug: a layout Dockview could not load collapsed to its notes instead of
+  // A layout Dockview could not load used to collapse to its notes instead of
   // handing back to today's tab-list restore.
-  it.fails("says so when Dockview cannot load the layout", async () => {
+  it("says so when Dockview cannot load the layout", async () => {
     const onRestored = vi.fn();
     const props = {
-      // A group showing a panel that the layout does not list: fromJSON throws.
+      // A group id that is not a string: Dockview's fromJSON throws a TypeError.
       start: {
         paths: [],
         active: null,
         restore: {
           layout: {
             grid: {
-              root: { type: "branch", data: [{ type: "leaf", data: { id: "1", views: ["/v/A.md"], activeView: "/v/A.md" }, size: 100 }] },
+              root: { type: "branch", data: [{ type: "leaf", data: { id: 1, views: ["/v/A.md"], activeView: "/v/A.md" }, size: 100 }] },
               width: 900,
               height: 600,
               orientation: "HORIZONTAL",
             },
-            panels: {},
+            panels: { "/v/A.md": { id: "/v/A.md", contentComponent: "note" } },
           },
           drop: [],
         },

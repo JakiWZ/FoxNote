@@ -231,8 +231,8 @@ describe("useVaultTabs — layout diviso ricordato", () => {
     await waitFor(() => expect(loadVaultTabs(VAULT_A).paths).toEqual([tab.path]));
   });
 
-  // Bug: a layout Dockview could not load left the tab list unrestored.
-  it.fails("reopens the tab list when the split view cannot load the remembered layout", async () => {
+  // A layout Dockview could not load used to leave the tab list unrestored.
+  it("reopens the tab list when the split view cannot load the remembered layout", async () => {
     saveVaultTabs(VAULT_A, ["/a/x.md", "/a/y.md"], "/a/y.md");
     const layout = {
       grid: {
@@ -254,7 +254,7 @@ describe("useVaultTabs — layout diviso ricordato", () => {
       return panes;
     });
     await waitFor(() => expect(result.current.split).toBe(true));
-    act(() => (result.current as unknown as { onRestored: (ok: boolean) => void }).onRestored(false));
+    act(() => result.current.onRestored(false));
     await waitFor(() => expect(setActivePath).toHaveBeenLastCalledWith("/a/y.md"));
     expect(openFile.mock.calls.map((c) => (c as unknown[])[0])).toEqual(["/a/z.md", "/a/x.md", "/a/y.md"]);
     expect(localStorage.getItem("foxnote.panes." + VAULT_A)).toBeNull();
