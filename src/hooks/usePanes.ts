@@ -74,10 +74,16 @@ export function usePanes(deps: Deps) {
   const openToRight = useCallback(async (path: string, where: OpenWhere = "right") => {
     const { tabs, activePath, openFile } = depsRef.current;
     const paths = tabs.map((t) => t.path);
+    // An open note's copy goes before openFile makes the note active: the
+    // split view follows the active note to its other pane, and would put the
+    // copy there.
+    const shown = paths.includes(path);
+    if (shown && splitRef.current) openRef.current?.(path, where);
     // Also for an open note: openFile only activates it, and shows the editor over Grafo or Lavagna.
     if ((await openFile(path)) !== "note") return;
-    if (splitRef.current) openRef.current?.(path, where);
-    else if (roomRef.current.right) setStart({ paths, active: activePath, split: { path, dir: "right" } });
+    if (splitRef.current) {
+      if (!shown) openRef.current?.(path, where);
+    } else if (roomRef.current.right) setStart({ paths, active: activePath, split: { path, dir: "right" } });
     depsRef.current.setActivePath(path);
   }, []);
 

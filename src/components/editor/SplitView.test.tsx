@@ -242,7 +242,7 @@ async function flow() {
     act(() => panes.startSplit("/v/A.md", "right"));
     // Two groups: A, B and C on the left, a copy of A on the right.
     await waitFor(() => expect(screen.getAllByText("/v/A.md")).toHaveLength(2));
-    return { views };
+    return { panes: () => panes, views };
   };
   return withSize(1200, 800, mount);
 }
@@ -250,17 +250,19 @@ async function flow() {
 describe("SplitView — a copy of a note shown in the other group", () => {
   // Bug: openFile made the note active first, the split view followed it to its
   // other pane, and the copy was added to the focused pane, hiding its note.
-  it.fails("open beside adds it to the group next to the focused one", async () => {
-    const { views } = await flow();
+  it("open beside adds it to the group next to the focused one", async () => {
+    const { panes, views } = await flow();
     fireEvent.click(screen.getByText("beside"));
     await waitFor(() => {
       const [next, focused] = views();
       expect(next).toContain("/v/B.md#2");
       expect(focused).toEqual(["/v/A.md#2"]);
     });
+    // As any copy, it gets the focus.
+    await waitFor(() => expect(panes().focusedId).toBe("/v/B.md#2"));
   });
 
-  it.fails("open to the right adds a column next to the focused pane", async () => {
+  it("open to the right adds a column next to the focused pane", async () => {
     const { views } = await flow();
     fireEvent.click(screen.getByText("right"));
     await waitFor(() => expect(views()).toEqual([["/v/A.md", "/v/B.md", "/v/C.md"], ["/v/A.md#2"], ["/v/B.md#2"]]));
