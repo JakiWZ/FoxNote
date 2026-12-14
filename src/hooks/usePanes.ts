@@ -74,7 +74,8 @@ export function usePanes(deps: Deps) {
   const openToRight = useCallback(async (path: string, where: OpenWhere = "right") => {
     const { tabs, activePath, openFile } = depsRef.current;
     const paths = tabs.map((t) => t.path);
-    if (!paths.includes(path) && (await openFile(path)) !== "note") return;
+    // Also for an open note: openFile only activates it, and shows the editor over Grafo or Lavagna.
+    if ((await openFile(path)) !== "note") return;
     if (splitRef.current) openRef.current?.(path, where);
     else if (roomRef.current.right) setStart({ paths, active: activePath, split: { path, dir: "right" } });
     depsRef.current.setActivePath(path);

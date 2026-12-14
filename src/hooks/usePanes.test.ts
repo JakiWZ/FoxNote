@@ -164,18 +164,11 @@ describe("usePanes", () => {
   });
 
   // From Grafo or Lavagna the split happened out of sight: openFile is what shows the editor.
-  it.fails("open to the right of an open note goes through openFile, which shows the editor", async () => {
+  it("open to the right of an open note goes through openFile, which shows the editor", async () => {
     const { result, openFile } = setup(["/v/A.md", "/v/B.md"], "/v/A.md");
     await act(() => result.current.panes.openToRight("/v/B.md"));
     expect(openFile).toHaveBeenCalledWith("/v/B.md");
     expect(result.current.tabs).toHaveLength(2);
-    expect(result.current.panes.start?.paths).toEqual(["/v/A.md", "/v/B.md"]);
-  });
-
-  it("open to the right of an open note does not reopen it", async () => {
-    const { result, openFile } = setup(["/v/A.md", "/v/B.md"], "/v/A.md");
-    await act(() => result.current.panes.openToRight("/v/B.md"));
-    expect(openFile).not.toHaveBeenCalled();
     expect(result.current.panes.start?.paths).toEqual(["/v/A.md", "/v/B.md"]);
   });
 
