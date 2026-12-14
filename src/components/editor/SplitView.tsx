@@ -284,6 +284,8 @@ export default function SplitView(props: SplitViewProps) {
           prefixHeaderActionsComponent={NavActions}
           rightHeaderActionsComponent={GroupActions}
           disableFloatingGroups
+          // «Schede aperte» lists every tab of a pane, the ones that do not fit included: Dockview's own list would be a second chevron.
+          disableTabsOverflowList
           onReady={onReady}
         />
       </div>

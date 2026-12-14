@@ -1967,7 +1967,8 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
   --dv-drag-over-border: none;
   --dv-icon-hover-background-color: var(--bg-hover);
   --dv-tabs-container-scrollbar-color: var(--text-muted);
-  --dv-scrollbar-background-color: var(--text-muted);
+  /* No scroll bar under the tabs: the strip scrolls by hand, and «Schede aperte» lists what is hidden. */
+  --dv-scrollbar-background-color: transparent;
   --dv-context-menu-background-color: var(--bg-alt);
   --dv-context-menu-color: var(--text);
   --dv-overlay-z-index: 999;
@@ -1983,6 +1984,8 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
 }
 .split-view { flex: 1; min-height: 0; }
 .dv-foxnote .dv-tabs-and-actions-container { border-bottom: 1px solid var(--border); }
+/* In a narrow pane the tab list gives way first: its + and ▾ stay whole. */
+.dv-foxnote .dv-right-actions-container { flex-shrink: 0; }
 .dv-foxnote .dv-tab .tab { height: 100%; box-sizing: border-box; }
 /* Dockview wraps header actions in a block div: fill it so buttons centre like the tabs. */
 .pane-nav, .dv-foxnote .strip-actions { display: flex; height: 100%; }
