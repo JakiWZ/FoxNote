@@ -3,7 +3,7 @@
 // focused pane's note is the app's activePath, so outline, backlinks, AI and
 // the File panel follow it.
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { pathOf, stillShown } from "../lib/panes";
+import { followPanels, pathOf, stillShown } from "../lib/panes";
 import type { Tab } from "./useTabs";
 
 export type SplitDir = "right" | "below";
@@ -39,6 +39,7 @@ export function usePanes(deps: Deps) {
   const splitRef = useRef(false);
   splitRef.current = start !== null;
   const openRef = useRef<((path: string, where: OpenWhere) => void) | null>(null);
+  const followRef = useRef<((ids: Map<string, string>) => void) | null>(null);
 
   // The copy gets the focus, so its note becomes the active one; the first
   // group keeps the tab that was active.
@@ -58,6 +59,8 @@ export function usePanes(deps: Deps) {
   }, []);
 
   const onLayout = useCallback((s: PanesState) => {
+    // Read before the next render by close and rename handlers.
+    panesRef.current = s;
     setPanes(s);
     if (s.focusedId) depsRef.current.setActivePath(pathOf(s.focusedId));
   }, []);
@@ -79,6 +82,17 @@ export function usePanes(deps: Deps) {
     return false;
   }, []);
 
+  /** A note or folder was renamed or moved: its panes take the new path in place. */
+  const followPath = useCallback((from: string, to: string | null) => {
+    if (to === null || !splitRef.current) return;
+    const ids = followPanels(panesRef.current.panelIds, from, to);
+    if (ids.size) followRef.current?.(ids);
+  }, []);
+
+  const registerFollow = useCallback((fn: (ids: Map<string, string>) => void) => {
+    followRef.current = fn;
+  }, []);
+
   const registerOpen = useCallback((fn: (path: string, where: OpenWhere) => void) => {
     openRef.current = fn;
   }, []);
@@ -92,6 +106,8 @@ export function usePanes(deps: Deps) {
     collapse,
     closePanel,
     registerOpen,
+    followPath,
+    registerFollow,
     focusedId: panes.focusedId,
     focusedPath: panes.focusedId ? pathOf(panes.focusedId) : null,
   };

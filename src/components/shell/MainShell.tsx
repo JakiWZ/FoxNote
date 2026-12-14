@@ -310,6 +310,7 @@ export default function MainShell(props: MainShellProps) {
                   onCollapse={panes.collapse}
                   onClosePanel={panes.closePanel}
                   registerOpen={panes.registerOpen}
+                  registerFollow={panes.registerFollow}
                   renderNote={renderNote}
                 />
               </PaneContext.Provider>

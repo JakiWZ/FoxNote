@@ -30,6 +30,8 @@ export interface SplitViewProps {
   /** True when the panel can go now; otherwise it goes when its tab closes. */
   onClosePanel: (id: string) => boolean;
   registerOpen: (fn: (path: string, where: OpenWhere) => void) => void;
+  /** Renamed notes: old panel id → new one, replaced in place. */
+  registerFollow: (fn: (ids: Map<string, string>) => void) => void;
   renderNote: (id: string) => ReactNode;
 }
 
@@ -156,7 +158,7 @@ export default function SplitView(props: SplitViewProps) {
   const onReady = ({ api }: DockviewReadyEvent) => {
     apiRef.current = api;
     api.onDidAddGroup((g) => g.api.setConstraints({ minimumWidth: MIN_PANE_W, minimumHeight: MIN_PANE_H }));
-    const { start, registerOpen } = propsRef.current;
+    const { start, registerOpen, registerFollow } = propsRef.current;
     if ("layout" in start) api.fromJSON(start.layout as SerializedDockview);
     else {
       for (const p of start.paths) addNote(api, p, inActiveGroup(api));
@@ -168,6 +170,24 @@ export default function SplitView(props: SplitViewProps) {
       const other = api.groups.find((g) => g !== api.activeGroup);
       if (where === "beside" && other) addNote(api, path, { referenceGroup: other, direction: "within" });
       else addNote(api, path, api.activeGroup && { referenceGroup: api.activeGroup, direction: "right" });
+    });
+    registerFollow((ids) => {
+      const focusedId = api.activePanel?.id;
+      for (const [oldId, newId] of ids) {
+        const old = api.getPanel(oldId);
+        if (!old) continue;
+        const group = old.group;
+        // Added beside the old one before it goes, so its group never empties.
+        api.addPanel({
+          id: newId,
+          component: "note",
+          position: { referenceGroup: group, direction: "within", index: group.panels.indexOf(old) },
+          inactive: group.activePanel !== old,
+        });
+        api.removePanel(old);
+      }
+      // Adding a shown tab activates its group: give the focus back.
+      if (focusedId) api.getPanel(ids.get(focusedId) ?? focusedId)?.api.setActive();
     });
     // Subscribed after the first panels: the one-group moment before the
     // split must not collapse the view.

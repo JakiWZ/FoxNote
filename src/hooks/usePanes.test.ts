@@ -134,4 +134,20 @@ describe("usePanes", () => {
     await act(() => result.current.panes.openToRight("/v/B.md"));
     expect(open).toHaveBeenCalledWith("/v/B.md", "right");
   });
+
+  it("a renamed note's panes get new ids from the split view, only while split", () => {
+    const { result } = setup(["/v/f/A.md", "/v/B.md"], "/v/f/A.md");
+    const follow = vi.fn();
+    act(() => result.current.panes.registerFollow(follow));
+    act(() => result.current.panes.followPath("/v/f", "/v/g"));
+    expect(follow).not.toHaveBeenCalled();
+    act(() => result.current.panes.startSplit("/v/f/A.md", "right"));
+    act(() => result.current.panes.onLayout({ panelIds: ["/v/f/A.md", "/v/B.md", "/v/f/A.md#2"], focusedId: "/v/f/A.md#2" }));
+    act(() => result.current.panes.followPath("/v/B.md", null));
+    expect(follow).not.toHaveBeenCalled();
+    act(() => result.current.panes.followPath("/v/f", "/v/g"));
+    expect(follow).toHaveBeenCalledWith(
+      new Map([["/v/f/A.md", "/v/g/A.md"], ["/v/f/A.md#2", "/v/g/A.md#2"]])
+    );
+  });
 });

@@ -36,6 +36,28 @@ export function stillShown(closingId: string, panelIds: readonly string[]): bool
   return panelIds.some((id) => id !== closingId && pathOf(id) === path);
 }
 
+/**
+ * New panel ids after `from` (a note or a folder) moved to `to`: old id → new
+ * id, only for the panels that show a moved note.
+ */
+export function followPanels(
+  panelIds: readonly string[],
+  from: string,
+  to: string
+): Map<string, string> {
+  const moved = (p: string) => p === from || p.startsWith(`${from}/`);
+  const taken = new Set(panelIds.filter((id) => !moved(pathOf(id))));
+  const out = new Map<string, string>();
+  for (const id of panelIds) {
+    const path = pathOf(id);
+    if (!moved(path)) continue;
+    const next = panelId(to + path.slice(from.length), taken);
+    taken.add(next);
+    out.set(id, next);
+  }
+  return out;
+}
+
 export function loadPaneLayout(vault: string): unknown | null {
   try {
     const raw = localStorage.getItem(PREFIX + vault);

@@ -4,13 +4,13 @@ import {
   MIN_PANE_W,
   canSplit,
   clearPaneLayout,
+  followPanels,
   loadPaneLayout,
   panelId,
   pathOf,
   savePaneLayout,
   stillShown,
 } from "./panes";
-import * as panes from "./panes";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -135,26 +135,23 @@ describe("pane layout storage", () => {
 
 // Bug: a renamed or moved note lost its pane in the split view (and a group
 // left empty collapsed the split). The new ids keep each pane in place.
-const followPanels = (panes as unknown as {
-  followPanels: (ids: readonly string[], from: string, to: string) => Map<string, string>;
-}).followPanels;
 
 describe("followPanels", () => {
-  it.fails("gives every pane of a renamed note an id for the new path", () => {
+  it("gives every pane of a renamed note an id for the new path", () => {
     const ids = ["/v/A.md", "/v/B.md", "/v/A.md#2"];
     expect(followPanels(ids, "/v/A.md", "/v/C.md")).toEqual(
       new Map([["/v/A.md", "/v/C.md"], ["/v/A.md#2", "/v/C.md#2"]])
     );
   });
 
-  it.fails("moves the panes of every note inside a moved folder, not of look-alike names", () => {
+  it("moves the panes of every note inside a moved folder, not of look-alike names", () => {
     const ids = ["/v/f/A.md", "/v/f/sub/B.md", "/v/fx.md", "/v/f.md"];
     expect(followPanels(ids, "/v/f", "/v/g/f")).toEqual(
       new Map([["/v/f/A.md", "/v/g/f/A.md"], ["/v/f/sub/B.md", "/v/g/f/sub/B.md"]])
     );
   });
 
-  it.fails("leaves the panes alone when no pane shows the moved path", () => {
+  it("leaves the panes alone when no pane shows the moved path", () => {
     expect(followPanels(["/v/B.md"], "/v/A.md", "/v/C.md")).toEqual(new Map());
     expect(followPanels([], "/v/A.md", "/v/C.md")).toEqual(new Map());
   });

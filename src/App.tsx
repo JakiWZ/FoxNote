@@ -285,18 +285,6 @@ export default function App() {
   useEffect(() => {
     void reloadCanvas();
   }, [refreshKey, reloadCanvas]);
-  // The open board follows its file too: its autosave would write the old path back.
-  // Stars and recents follow it so they do not point at a file that is gone.
-  const followAll = useCallback(
-    (from: string, to: string | null) => {
-      followPath(from, to);
-      followCanvas(from, to);
-      followStar(from, to);
-      followRecent(from, to);
-    },
-    [followPath, followCanvas, followStar, followRecent]
-  );
-
   const { knownNotes, resolveNotePath } = useNoteIndex(mdFiles);
 
 
@@ -318,6 +306,20 @@ export default function App() {
     [openNote]
   );
   const panes = usePanes({ tabs, setTabs, activePath, setActivePath, openFile: openNote, closeTab });
+  const followPanes = panes.followPath;
+  // The open board follows its file too: its autosave would write the old path back.
+  // Stars and recents follow it so they do not point at a file that is gone.
+  // Split panes keep showing it in place.
+  const followAll = useCallback(
+    (from: string, to: string | null) => {
+      followPath(from, to);
+      followPanes(from, to);
+      followCanvas(from, to);
+      followStar(from, to);
+      followRecent(from, to);
+    },
+    [followPath, followPanes, followCanvas, followStar, followRecent]
+  );
 
   // Once locked, rescan: search hits, tags and mentions must drop the text
   // they took from encrypted notes, which the locked backend no longer reads.
