@@ -227,7 +227,7 @@ export function useTabs(
         await apiWriteFile(vaultRef.current ?? "", path, tab.content);
       } catch (e) {
         opts.notify(`Errore nel salvataggio: ${String(e)}`);
-        return;
+        return false;
       }
     }
     // Bug fix: setActivePath was previously queued from inside the setTabs
@@ -246,6 +246,7 @@ export function useTabs(
     } catch {
       /* best-effort */
     }
+    return true;
   }, [opts]);
 
   const updateContent = useCallback((path: string, content: string) => {

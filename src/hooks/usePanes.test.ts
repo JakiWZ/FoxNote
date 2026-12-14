@@ -28,7 +28,10 @@ function setup(paths: string[], active: string | null, vault: string | null = "/
     void p;
     return "note";
   });
-  const closeTab = vi.fn(async (p: string) => void p);
+  const closeTab = vi.fn(async (p: string) => {
+    void p;
+    return true;
+  });
   const hook = renderHook(() => {
     const [tabs, setTabs] = useState(paths.map(tab));
     const [activePath, setActivePath] = useState(active);
@@ -88,29 +91,34 @@ describe("usePanes", () => {
     expect(result.current.activePath).toBe("/v/A.md");
   });
 
-  it("closing one copy of a note still shown elsewhere does not close its tab", () => {
+  it("closing one copy of a note still shown elsewhere does not close its tab", async () => {
     const { result, closeTab } = setup(["/v/A.md"], "/v/A.md");
     act(() => result.current.panes.startSplit("/v/A.md", "right"));
     act(() => result.current.panes.onLayout({ panelIds: ["/v/A.md", "/v/A.md#2"], focusedId: "/v/A.md#2" }));
     let removeNow = false;
-    act(() => {
-      removeNow = result.current.panes.closePanel("/v/A.md#2");
+    await act(async () => {
+      removeNow = await result.current.panes.closePanel("/v/A.md#2");
     });
     expect(removeNow).toBe(true);
     expect(closeTab).not.toHaveBeenCalled();
   });
 
-  it("closing the last copy of a note closes its tab (with today's unsaved handling)", () => {
+  it("closing the last copy of a note closes its tab (with today's unsaved handling)", async () => {
     const { result, closeTab } = setup(["/v/A.md", "/v/B.md"], "/v/A.md");
     act(() => result.current.panes.startSplit("/v/A.md", "right"));
     act(() => result.current.panes.onLayout({ panelIds: ["/v/A.md", "/v/B.md"], focusedId: "/v/B.md" }));
-    let removeNow = true;
-    act(() => {
-      removeNow = result.current.panes.closePanel("/v/A.md");
+    let removeNow = false;
+    await act(async () => {
+      removeNow = await result.current.panes.closePanel("/v/A.md");
     });
-    // The panel goes when the tab goes: a failed save keeps both.
-    expect(removeNow).toBe(false);
+    expect(removeNow).toBe(true);
     expect(closeTab).toHaveBeenCalledWith("/v/A.md");
+    // The panel goes with the tab: a failed save keeps both.
+    closeTab.mockResolvedValueOnce(false);
+    await act(async () => {
+      removeNow = await result.current.panes.closePanel("/v/B.md");
+    });
+    expect(removeNow).toBe(false);
   });
 
   it("open to the right opens a note that is not open first, outside the first group", async () => {
@@ -376,7 +384,7 @@ describe("usePanes — remembered layout", () => {
       ({ vault }) => {
         const [tabs, setTabs] = useState<Tab[]>([]);
         const [activePath, setActivePath] = useState<string | null>(null);
-        return usePanes({ vault, tabs, setTabs, activePath, setActivePath, openFile, closeTab: async () => {} });
+        return usePanes({ vault, tabs, setTabs, activePath, setActivePath, openFile, closeTab: async () => true });
       },
       { initialProps: { vault: "/v" } }
     );

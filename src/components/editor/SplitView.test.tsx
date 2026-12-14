@@ -30,7 +30,7 @@ function setup(strict: boolean, over: Partial<SplitViewProps> = {}) {
     onLayout: vi.fn(),
     onCollapse: vi.fn(),
     onRestored: vi.fn(),
-    onClosePanel: () => true,
+    onClosePanel: async () => true,
     registerOpen: (fn) => (open = fn),
     registerSplit: (fn) => (split = fn),
     registerFollow: () => {},
@@ -181,7 +181,7 @@ describe("SplitView — minimum pane size", () => {
 describe("SplitView — closing a pane", () => {
   // The focus moved to the neighbour before the tab's save was known; when it
   // failed the note stayed open but lost the focus.
-  it.fails("keeps the focus on a pane whose note stays open (its save failed)", async () => {
+  it("keeps the focus on a pane whose note stays open (its save failed)", async () => {
     const { props, open } = setup(false, { onClosePanel: (() => false) as never });
     await waitFor(() => expect(open()).not.toBeNull());
     act(() => open()!("/v/C.md", "right"));

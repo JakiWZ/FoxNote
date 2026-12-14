@@ -32,8 +32,8 @@ export interface SplitViewProps {
   onCollapse: (paths: string[], active: string | null) => void;
   /** Whether Dockview could load `start.restore`'s layout. */
   onRestored: (ok: boolean) => void;
-  /** True when the panel can go now; otherwise it goes when its tab closes. */
-  onClosePanel: (id: string) => boolean;
+  /** Whether the panel goes: false when its note's tab stays open (failed save). */
+  onClosePanel: (id: string) => Promise<boolean>;
   registerOpen: (fn: (path: string, where: OpenWhere) => void) => void;
   /** The palette's split of the focused note: false when it would not fit. */
   registerSplit: (fn: (dir: SplitDir) => boolean) => void;
@@ -86,13 +86,16 @@ function NoteTab({ api, containerApi }: IDockviewPanelHeaderProps) {
   if (!tab) return null;
   const togglePin = () => setPinned(togglePinned(path));
   const group = api.group;
-  const close = () => {
-    // Focus the neighbour first: closing the note's tab would otherwise make
-    // useTabs' last tab the active note and pull focus to another group.
+  const close = async () => {
     const i = group.panels.findIndex((p) => p.id === api.id);
     const next = group.panels[i + 1] ?? group.panels[i - 1];
-    if (containerApi.activePanel?.id === api.id) next?.api.setActive();
-    if (onClosePanel(api.id)) api.close();
+    const focused = containerApi.activePanel?.id === api.id;
+    if (!(await onClosePanel(api.id))) return;
+    // Focus the neighbour: closing the note's tab made useTabs' last tab the
+    // active note, which would pull focus to another group.
+    if (focused) next?.api.setActive();
+    // The tab's own removal may have taken it already.
+    if (containerApi.getPanel(api.id)) api.close();
   };
   return (
     <>
@@ -102,7 +105,7 @@ function NoteTab({ api, containerApi }: IDockviewPanelHeaderProps) {
         active={false}
         pinned={pinned.has(path)}
         onSelect={() => api.setActive()}
-        onClose={close}
+        onClose={() => void close()}
         onTogglePin={togglePin}
         onMenu={(x, y) => setMenu({ x, y })}
       />
@@ -114,7 +117,7 @@ function NoteTab({ api, containerApi }: IDockviewPanelHeaderProps) {
           pinned={pinned.has(path)}
           canRight={canSplit("right", { width: group.api.width, height: group.api.height })}
           canBelow={canSplit("below", { width: group.api.width, height: group.api.height })}
-          onClose={close}
+          onClose={() => void close()}
           onTogglePin={togglePin}
           onSplit={(dir: SplitDir) => addNote(containerApi, path, { referenceGroup: group, direction: dir })}
           onDismiss={() => setMenu(null)}

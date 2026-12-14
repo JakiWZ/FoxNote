@@ -210,7 +210,7 @@ describe("useVaultTabs — layout diviso ricordato", () => {
     const setActivePath = vi.fn();
     renderHook(() => {
       const panes = usePanes({
-        vault: VAULT_A, tabs: [], setTabs: () => {}, activePath: null, setActivePath, openFile, closeTab: async () => {},
+        vault: VAULT_A, tabs: [], setTabs: () => {}, activePath: null, setActivePath, openFile, closeTab: async () => true,
       });
       useVaultTabs(VAULT_A, [], null, openFile, setActivePath, panes.restore);
       return panes;
@@ -248,7 +248,7 @@ describe("useVaultTabs — layout diviso ricordato", () => {
     const setActivePath = vi.fn();
     const { result } = renderHook(() => {
       const panes = usePanes({
-        vault: VAULT_A, tabs: [], setTabs: () => {}, activePath: null, setActivePath, openFile, closeTab: async () => {},
+        vault: VAULT_A, tabs: [], setTabs: () => {}, activePath: null, setActivePath, openFile, closeTab: async () => true,
       });
       useVaultTabs(VAULT_A, [], null, openFile, setActivePath, panes.restore);
       return panes;

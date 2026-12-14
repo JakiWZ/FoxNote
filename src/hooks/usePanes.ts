@@ -37,8 +37,8 @@ interface Deps {
   setActivePath: (path: string) => void;
   /** Opens a note; anything but "note" means it did not open. */
   openFile: (path: string) => Promise<string | undefined>;
-  /** Saves unsaved text first and keeps the tab if that fails. */
-  closeTab: (path: string) => Promise<void>;
+  /** Saves unsaved text first and keeps the tab if that fails: false then. */
+  closeTab: (path: string) => Promise<boolean>;
 }
 
 export function usePanes(deps: Deps) {
@@ -168,11 +168,10 @@ export function usePanes(deps: Deps) {
     setPanes({ panelIds: [], focusedId: null });
   }, []);
 
-  /** True when the panel can go now; otherwise it goes with its tab. */
-  const closePanel = useCallback((id: string) => {
+  /** Whether the panel goes: the last copy of a note goes with its tab, which a failed save keeps. */
+  const closePanel = useCallback(async (id: string) => {
     if (stillShown(id, panesRef.current.panelIds)) return true;
-    void depsRef.current.closeTab(pathOf(id));
-    return false;
+    return depsRef.current.closeTab(pathOf(id));
   }, []);
 
   /** A note or folder was renamed or moved: its panes take the new path in place. */

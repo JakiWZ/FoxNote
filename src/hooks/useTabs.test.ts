@@ -387,6 +387,21 @@ describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
     expect(localStorage.getItem(draftKey(NOTE))).toBe("uno due");
   });
 
+  it("says whether the tab closed", async () => {
+    const { result } = await twoNotes();
+    act(() => result.current.updateContent(NOTE, "uno due"));
+    vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
+    let closed: boolean | undefined;
+    await act(async () => {
+      closed = await result.current.closeTab(NOTE);
+    });
+    expect(closed).toBe(false);
+    await act(async () => {
+      closed = await result.current.closeTab(NOTE);
+    });
+    expect(closed).toBe(true);
+  });
+
   it("closes a saved tab without writing", async () => {
     const { result } = await twoNotes();
     await act(async () => result.current.closeTab(NOTE));
