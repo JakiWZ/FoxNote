@@ -35,6 +35,7 @@ function setup(node: MenuNode, answer: string, confirm = true) {
     closeTab: vi.fn(),
     followPath: vi.fn(),
     openFile: vi.fn(),
+    openToRight: vi.fn(),
     createFile: vi.fn(async () => {}),
     createFolder: vi.fn(async () => {}),
     renamePath: vi.fn(async (_root: string, _from: string, to: string) => ({
@@ -116,5 +117,15 @@ describe("menu del file tree", () => {
     await run("crypt");
     expect(order).toEqual(["save", "encrypt"]);
     expect(deps.closeTab).toHaveBeenCalledWith("/v/Idea.md");
+  });
+
+  it("opens a note in a new tab or to the right", async () => {
+    const { deps, run } = setup({ name: "P1.md", path: "/v/P1.md", is_dir: false }, "");
+    await run("open-tab");
+    expect(deps.openFile).toHaveBeenCalledWith("/v/P1.md");
+    const second = setup({ name: "P1.md", path: "/v/P1.md", is_dir: false }, "");
+    await second.run("open-right");
+    expect(second.deps.openToRight).toHaveBeenCalledWith("/v/P1.md");
+    expect(second.deps.openFile).not.toHaveBeenCalled();
   });
 });

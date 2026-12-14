@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MIN_PANE_H,
   MIN_PANE_W,
+  canDrop,
   canSplit,
+  cleanLayout,
   clearPaneLayout,
   followPanels,
   loadPaneLayout,
@@ -154,5 +156,92 @@ describe("followPanels", () => {
   it("leaves the panes alone when no pane shows the moved path", () => {
     expect(followPanels(["/v/B.md"], "/v/A.md", "/v/C.md")).toEqual(new Map());
     expect(followPanels([], "/v/A.md", "/v/C.md")).toEqual(new Map());
+  });
+});
+
+// What Dockview's toJSON gives for two groups side by side, with the panel
+// fields FoxNote must never store.
+const dockJson = () => ({
+  grid: {
+    root: {
+      type: "branch",
+      data: [
+        { type: "leaf", data: { id: "1", views: ["/v/A.md", "/v/B.md"], activeView: "/v/B.md" }, size: 400 },
+        { type: "leaf", data: { id: "2", views: ["/v/A.md#2"], activeView: "/v/A.md#2", hideHeader: false }, size: 500 },
+      ],
+      size: 600,
+    },
+    width: 900,
+    height: 600,
+    orientation: "HORIZONTAL",
+  },
+  panels: {
+    "/v/A.md": { id: "/v/A.md", contentComponent: "note", title: "segreto", params: { text: "testo in chiaro" } },
+    "/v/B.md": { id: "/v/B.md", contentComponent: "note", renderer: "always" },
+    "/v/A.md#2": { id: "/v/A.md#2", contentComponent: "note", pinned: true },
+  },
+  activeGroup: "2",
+  floatingGroups: [],
+});
+
+describe("cleanLayout", () => {
+  it("keeps only group ids, panel ids and sizes", () => {
+    const clean = cleanLayout(dockJson());
+    expect(clean?.ids).toEqual(["/v/A.md", "/v/B.md", "/v/A.md#2"]);
+    expect(clean?.active).toBe("/v/A.md#2");
+    expect(clean?.layout.panels["/v/A.md"]).toEqual({ id: "/v/A.md", contentComponent: "note" });
+    expect(clean?.layout.grid.root.data[1]).toEqual({
+      type: "leaf",
+      data: { id: "2", views: ["/v/A.md#2"], activeView: "/v/A.md#2" },
+      size: 500,
+    });
+    expect(JSON.stringify(clean?.layout)).not.toMatch(/segreto|chiaro|renderer|pinned|floating/);
+  });
+
+  it("reads back what it gives", () => {
+    const once = cleanLayout(dockJson())!.layout;
+    expect(cleanLayout(JSON.parse(JSON.stringify(once)))?.layout).toEqual(JSON.parse(JSON.stringify(once)));
+  });
+
+  it.each([
+    ["nothing", null],
+    ["a string", "layout"],
+    ["no grid", { panels: {} }],
+    ["a leaf as root", { ...dockJson(), grid: { ...dockJson().grid, root: { type: "leaf", data: { id: "1", views: ["/v/A.md"] } } } }],
+    ["no width", { ...dockJson(), grid: { ...dockJson().grid, width: "900" } }],
+    ["a view that is not a string", { ...dockJson(), grid: { ...dockJson().grid, root: { type: "branch", data: [{ type: "leaf", data: { id: "1", views: [7] } }] } } }],
+    ["an empty group", { ...dockJson(), grid: { ...dockJson().grid, root: { type: "branch", data: [{ type: "leaf", data: { id: "1", views: [] } }] } } }],
+    ["no panels at all", { ...dockJson(), grid: { ...dockJson().grid, root: { type: "branch", data: [] } } }],
+    ["the same panel twice", { ...dockJson(), grid: { ...dockJson().grid, root: { type: "branch", data: [{ type: "leaf", data: { id: "1", views: ["/v/A.md", "/v/A.md"] } }] } } }],
+  ])("is null for %s", (_, raw) => {
+    expect(cleanLayout(raw)).toBeNull();
+  });
+
+  it("falls back to the first panel of the group when its shown one is not in it", () => {
+    const json = dockJson();
+    json.grid.root.data[1].data.activeView = "/v/C.md";
+    expect(cleanLayout(json)?.active).toBe("/v/A.md#2");
+  });
+});
+
+describe("canDrop", () => {
+  const wide = { width: 2 * MIN_PANE_W, height: 2 * MIN_PANE_H };
+  const narrow = { width: 2 * MIN_PANE_W - 1, height: 2 * MIN_PANE_H - 1 };
+
+  it("always allows a drop on the tab strip or the middle of a pane", () => {
+    expect(canDrop("tab", "center", narrow)).toBe(true);
+    expect(canDrop("header_space", "left", narrow)).toBe(true);
+    expect(canDrop("content", "center", narrow)).toBe(true);
+  });
+
+  it("allows a side drop only where both halves keep the minimum width", () => {
+    expect(canDrop("content", "left", wide)).toBe(true);
+    expect(canDrop("content", "right", narrow)).toBe(false);
+    expect(canDrop("edge", "left", narrow)).toBe(false);
+  });
+
+  it("allows a top or bottom drop only where both halves keep the minimum height", () => {
+    expect(canDrop("content", "bottom", wide)).toBe(true);
+    expect(canDrop("content", "top", { width: 9999, height: narrow.height })).toBe(false);
   });
 });

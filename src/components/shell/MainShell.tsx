@@ -124,7 +124,7 @@ export interface MainShellProps {
   notify: (msg: string) => void;
   knownNotes: Set<string>;
   resolveNote: (name: string) => Promise<string | null>;
-  openWiki: (name: string) => Promise<void>;
+  openWiki: (name: string, beside?: boolean) => Promise<void>;
   openPanel: (id: import("../../lib/panels").PanelId) => void;
   setSearch: (s: string) => void;
   toggleTask: (path: string, index: number) => Promise<void>;
@@ -213,6 +213,7 @@ export default function MainShell(props: MainShellProps) {
     vault, dark, settings, mdFiles, updateContent, notify, knownNotes, resolveNote, openWiki,
     openPanel, setSearch, toggleTask, backlinks, unlinked, openFile,
   };
+  const editorShown = center === "editor" || (center === "kanban" && !activeTab);
   const [terminalAt, setTerminalAt] = useState<TerminalRequest | null>(null);
   const openTerminalAt = (dir: string) => {
     setTerminalAt((prev) => ({ dir, seq: (prev?.seq ?? 0) + 1 }));
@@ -297,7 +298,8 @@ export default function MainShell(props: MainShellProps) {
               notify={notify}
               dark={dark}
             />
-            {(center === "editor" || (center === "kanban" && !activeTab)) && (panes.start ? (
+            {/* While split, centre views only hide the panes: their layout and editors stay. */}
+            {panes.start ? (
               <PaneContext.Provider
                 value={{
                   tabs, pinned, setPinned, focusedId: panes.focusedId, activePath,
@@ -305,6 +307,7 @@ export default function MainShell(props: MainShellProps) {
                 }}
               >
                 <SplitView
+                  hidden={!editorShown}
                   start={panes.start}
                   onLayout={panes.onLayout}
                   onCollapse={panes.collapse}
@@ -314,7 +317,7 @@ export default function MainShell(props: MainShellProps) {
                   renderNote={renderNote}
                 />
               </PaneContext.Provider>
-            ) : (
+            ) : editorShown && (
               <>
                 <PaneTabs
                   tabs={tabs}
@@ -334,7 +337,7 @@ export default function MainShell(props: MainShellProps) {
 
                 <EditorArea activeTab={activeTab} {...area} />
               </>
-            ))}
+            )}
           </Lazy>
 
           {showTerminal && (

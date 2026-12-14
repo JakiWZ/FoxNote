@@ -37,9 +37,10 @@ interface Props {
   memorySaver?: boolean;
   /**
    * Follow a `[[wikilink]]` the user ⌘/Ctrl+clicked. If absent, wikilinks are
-   * styled but not navigable.
+   * styled but not navigable. `beside` is true with ⌘/Ctrl held: open it in
+   * the pane beside this one.
    */
-  onWikiClick?: (name: string) => void;
+  onWikiClick?: (name: string, beside: boolean) => void;
   /** Existing note names (lower-case); drives the `.missing` tint on links. */
   getKnownNotes?: () => Set<string>;
 }
@@ -258,7 +259,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
             view.state.doc.lineAt(view.state.selection.main.head).number;
           if (sameLine && !(event.metaKey || event.ctrlKey)) return false;
           event.preventDefault();
-          onWikiClickRef.current?.(name);
+          onWikiClickRef.current?.(name, event.metaKey || event.ctrlKey);
           return true;
         },
         paste(event, view) {

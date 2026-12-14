@@ -23,6 +23,7 @@ export interface PanelHostProps {
   tree: FileNode[];
   activePath: string | null;
   openFile: (path: string) => void | Promise<void>;
+  openToRight: (path: string) => void | Promise<void>;
   setMenu: (m: { node: { name: string; path: string; is_dir: boolean }; x: number; y: number } | null) => void;
   moveNode: (from: string, toDir: string) => Promise<void>;
   encrypted: Set<string>;
@@ -95,7 +96,7 @@ const ensureExt = (name: string) =>
 
 export default function PanelHost(props: PanelHostProps) {
   const {
-    id, vault, tree, activePath, openFile, setMenu, moveNode, encrypted,
+    id, vault, tree, activePath, openFile, openToRight, setMenu, moveNode, encrypted,
     askInput, createFile, createFolder, refreshTree, notify, templateFiles,
     setTemplatePicker, starred, toggleStar, search, setSearch, hits, outline,
     mode, setMode, tags, openPanel, dailyDates, openDay, gitRefresh, setGitRefresh,
@@ -185,6 +186,7 @@ export default function PanelHost(props: PanelHostProps) {
             nodes={tree}
             activePath={activePath}
             onOpen={openFile}
+            onOpenRight={openToRight}
             onContextMenu={(node, x, y) => setMenu({ node, x, y })}
             onMove={moveNode}
             encrypted={encrypted}

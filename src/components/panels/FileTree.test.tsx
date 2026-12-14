@@ -29,6 +29,7 @@ function renderTree(nodes: FileNode[], extra: Partial<Parameters<typeof FileTree
     nodes,
     activePath: null,
     onOpen: vi.fn(),
+    onOpenRight: vi.fn(),
     onContextMenu: vi.fn(),
     onMove: noop,
     ...extra,
@@ -170,5 +171,26 @@ describe("FileTree — virtual rows", () => {
   it("empty vault shows «Cartella vuota»", () => {
     renderTree([]);
     expect(screen.getByText("Cartella vuota")).toBeTruthy();
+  });
+});
+
+describe("FileTree — open to the right", () => {
+  it("Cmd+click or Ctrl+click on a note opens it to the right, a plain click as today", () => {
+    const { props } = renderTree([file("/v/P1.md")]);
+    fireEvent.click(screen.getByText("P1"), { metaKey: true });
+    fireEvent.click(screen.getByText("P1"), { ctrlKey: true });
+    expect(props.onOpenRight).toHaveBeenCalledTimes(2);
+    expect(props.onOpenRight).toHaveBeenCalledWith("/v/P1.md");
+    expect(props.onOpen).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("P1"));
+    expect(props.onOpen).toHaveBeenCalledWith("/v/P1.md");
+    expect(props.onOpenRight).toHaveBeenCalledTimes(2);
+  });
+
+  it("Cmd+click on a folder only opens the folder", () => {
+    const { props } = renderTree([dir("/v/f", [file("/v/f/a.md")])]);
+    fireEvent.click(screen.getByText("f"), { metaKey: true });
+    expect(screen.getByText("a")).toBeTruthy();
+    expect(props.onOpenRight).not.toHaveBeenCalled();
   });
 });

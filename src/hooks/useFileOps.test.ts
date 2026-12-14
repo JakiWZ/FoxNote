@@ -7,7 +7,7 @@ import { useFileOps, type FileOpsDeps } from "./useFileOps";
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => {}) }));
 
-function setup() {
+function setup(found?: string) {
   const created = new Set<string>();
   const createFile = vi.fn(async (p: string) => {
     await Promise.resolve();
@@ -17,13 +17,14 @@ function setup() {
   const deps = {
     vault: "/v",
     settings: { dailyFolder: "", templateFolder: "" },
-    resolveNotePath: () => undefined,
+    resolveNotePath: () => found,
     activePath: null,
     createFile,
     writeFile: vi.fn(async () => {}),
     refreshTree: vi.fn(async () => {}),
     notify: vi.fn(),
     openFile: vi.fn(),
+    openBeside: vi.fn(),
     askInput: vi.fn(async () => "Nota"),
     readFile: vi.fn(async () => "{{date}} {{title}}"),
     setMode: vi.fn(),
@@ -183,3 +184,23 @@ describe("exportNote", () => {
     );
   });
 });
+
+describe("openWiki", () => {
+  it("opens the linked note in place, or beside the focused pane when asked", async () => {
+    const { ops, deps } = setup("/v/P1.md");
+    await ops.openWiki("P1");
+    expect(deps.openFile).toHaveBeenCalledWith("/v/P1.md");
+    await ops.openWiki("P1", true);
+    expect(deps.openBeside).toHaveBeenCalledWith("/v/P1.md");
+    expect(deps.openFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates a missing linked note, then opens it beside when asked", async () => {
+    const { ops, deps, createFile } = setup();
+    await ops.openWiki("Nuova", true);
+    expect(createFile).toHaveBeenCalledWith("/v/Nuova.md");
+    expect(deps.openBeside).toHaveBeenCalledWith("/v/Nuova.md");
+    expect(deps.openFile).not.toHaveBeenCalled();
+  });
+});
+

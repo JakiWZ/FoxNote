@@ -30,6 +30,19 @@ export function canSplit(
     : size.height >= 2 * MIN_PANE_H;
 }
 
+/**
+ * Dropping a tab on a pane's side splits that pane (or, at the outer edge, the
+ * whole area of `size`): only where both halves keep the minimum size.
+ */
+export function canDrop(
+  kind: "tab" | "header_space" | "content" | "edge",
+  position: "top" | "bottom" | "left" | "right" | "center",
+  size: { width: number; height: number }
+): boolean {
+  if (kind === "tab" || kind === "header_space" || position === "center") return true;
+  return canSplit(position === "left" || position === "right" ? "right" : "below", size);
+}
+
 /** Un pannello che sta chiudendo lascia la nota visibile se ne resta un'altra copia. */
 export function stillShown(closingId: string, panelIds: readonly string[]): boolean {
   const path = pathOf(closingId);
@@ -56,6 +69,67 @@ export function followPanels(
     out.set(id, next);
   }
   return out;
+}
+
+interface PaneGroup {
+  id: string;
+  views: string[];
+  activeView: string;
+}
+interface GridNode {
+  type: "leaf" | "branch";
+  data: PaneGroup | GridNode[];
+  size?: number;
+}
+/** A Dockview layout reduced to group ids, panel ids (note paths) and sizes. */
+export interface PaneLayout {
+  grid: { root: GridNode & { data: GridNode[] }; width: number; height: number; orientation: string };
+  panels: Record<string, { id: string; contentComponent: "note" }>;
+  activeGroup?: string;
+}
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null;
+
+/**
+ * `raw` (Dockview's toJSON or a stored layout) rebuilt from its ids and sizes
+ * only, so titles, params or anything else Dockview adds never reach
+ * localStorage; with its panel ids and the focused one. Null if it is not a
+ * layout FoxNote could have made.
+ */
+export function cleanLayout(
+  raw: unknown
+): { layout: PaneLayout; ids: string[]; active: string | null } | null {
+  if (!isObj(raw) || !isObj(raw.grid)) return null;
+  const { root, width, height, orientation } = raw.grid;
+  if (typeof width !== "number" || typeof height !== "number" || typeof orientation !== "string") return null;
+  const ids: string[] = [];
+  let active: string | null = null;
+  const node = (n: unknown): GridNode | null => {
+    if (!isObj(n)) return null;
+    const size = typeof n.size === "number" ? n.size : undefined;
+    if (n.type === "branch" && Array.isArray(n.data)) {
+      const data = n.data.map(node);
+      return data.every((d) => d !== null) ? { type: "branch", data: data as GridNode[], size } : null;
+    }
+    const g = n.data;
+    if (n.type !== "leaf" || !isObj(g) || typeof g.id !== "string" || !Array.isArray(g.views)) return null;
+    const views = g.views.filter((v): v is string => typeof v === "string");
+    if (views.length === 0 || views.length !== g.views.length) return null;
+    const activeView = views.includes(g.activeView as string) ? (g.activeView as string) : views[0];
+    ids.push(...views);
+    if (g.id === raw.activeGroup) active = activeView;
+    return { type: "leaf", data: { id: g.id, views, activeView }, size };
+  };
+  // Dockview's fromJSON wants a branch at the root.
+  const top = isObj(root) && root.type === "branch" ? node(root) : null;
+  if (!top || ids.length === 0 || new Set(ids).size !== ids.length) return null;
+  const panels = Object.fromEntries(ids.map((id) => [id, { id, contentComponent: "note" as const }]));
+  const activeGroup = typeof raw.activeGroup === "string" ? raw.activeGroup : undefined;
+  return {
+    layout: { grid: { root: top as PaneLayout["grid"]["root"], width, height, orientation }, panels, activeGroup },
+    ids,
+    active,
+  };
 }
 
 export function loadPaneLayout(vault: string): unknown | null {

@@ -71,8 +71,12 @@ export function useVaultTabs(
   activePath: string | null,
   /** May report "error" or "needs-unlock" when the note could not be opened. */
   openFile: (path: string) => unknown,
-  setActivePath: (path: string) => void
+  setActivePath: (path: string) => void,
+  /** Brings back the vault's split layout instead; false when there is none. */
+  restoreLayout?: (vault: string) => Promise<boolean>
 ) {
+  const restoreRef = useRef(restoreLayout);
+  restoreRef.current = restoreLayout;
   // Traccia l'ultimo vault per cui abbiamo fatto restore, così non reidratiamo
   // i tab a ogni render.
   const lastRestoredRef = useRef<string | null>(null);
@@ -98,14 +102,19 @@ export function useVaultTabs(
     lastRestoredRef.current = vault;
     liveRef.current = null;
     const { paths, active } = loadVaultTabs(vault);
+    const restoreLayout = restoreRef.current;
     // Se non c'è nulla di salvato, non facciamo nulla: l'utente parte da
     // una sessione pulita. Se c'è, riapriamo gli stessi path.
-    if (paths.length === 0) {
+    if (paths.length === 0 && !restoreLayout) {
       liveRef.current = vault;
       return;
     }
     let cancelled = false;
     (async () => {
+      if (await restoreLayout?.(vault)) {
+        if (!cancelled) liveRef.current = vault;
+        return;
+      }
       // Apertura sequenziale, non "fire and forget": altrimenti il tab che
       // risulta attivo è quello la cui lettura da disco finisce per ultima,
       // non necessariamente quello che l'utente aveva a fuoco quando ha

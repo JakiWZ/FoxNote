@@ -31,13 +31,15 @@ export interface FileOpsDeps {
   writeFile: (path: string, content: string) => Promise<void>;
   createFile: (path: string) => Promise<void>;
   openFile: (path: string) => Promise<void> | void;
+  /** In the group beside the focused one (see usePanes.openToRight). */
+  openBeside: (path: string) => Promise<void> | void;
 }
 
 export function useFileOps(deps: FileOpsDeps) {
   const {
     vault, settings, resolveNotePath, activePath, setTabs, followPath,
     setMode, refreshTree, notify,
-    askInput, readFile, writeFile, createFile, openFile,
+    askInput, readFile, writeFile, createFile, openFile, openBeside,
   } = deps;
 
   const ensureExt = (name: string) =>
@@ -184,21 +186,22 @@ export function useFileOps(deps: FileOpsDeps) {
   }, [setMode, notify]);
 
   // Resolve a [[wikilink]]: open existing note or create it in the vault root.
-  const openWiki = useCallback(async (name: string) => {
+  const openWiki = useCallback(async (name: string, beside = false) => {
+    const open = beside ? openBeside : openFile;
     const found = resolveNotePath(name, activePath);
     if (found) {
-      openFile(found);
+      open(found);
     } else if (vault) {
       const path = `${vault}/${name}.md`;
       try {
         await createFile(path);
         await refreshTree(vault);
-        openFile(path);
+        open(path);
       } catch (e) {
         notify(`Errore nella creazione della nota: ${String(e)}`);
       }
     }
-  }, [resolveNotePath, activePath, vault, createFile, refreshTree, notify, openFile]);
+  }, [resolveNotePath, activePath, vault, createFile, refreshTree, notify, openFile, openBeside]);
 
   // Flip the Nth `- [ ]` / `- [x]` checkbox in the active note and save.
   const toggleTask = useCallback(async (path: string, index: number) => {

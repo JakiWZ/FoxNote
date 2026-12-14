@@ -6,6 +6,7 @@ import {
   saveVaultTabs,
   clearVaultTabs,
 } from "./useVaultTabs";
+import { usePanes } from "./usePanes";
 
 const VAULT_A = "/Users/me/Work";
 const VAULT_B = "/Users/me/Personal";
@@ -186,5 +187,47 @@ describe("useVaultTabs — nota sparita al ripristino", () => {
     await waitFor(() => expect(openFile).toHaveBeenCalledTimes(1));
     await new Promise((r) => setTimeout(r, 0));
     expect(setActivePath).not.toHaveBeenCalledWith("/a/stale.md");
+  });
+});
+
+// With a remembered split layout the panes bring the notes back; the tab list
+// is the fallback when there is none or it cannot be read.
+describe("useVaultTabs — layout diviso ricordato", () => {
+  it("does not reopen the tab list when the split layout came back", async () => {
+    saveVaultTabs(VAULT_A, ["/a/x.md"], "/a/x.md");
+    const openFile = vi.fn(async () => "note");
+    const restoreLayout = vi.fn(async () => true);
+    renderHook(() => useVaultTabs(VAULT_A, [], null, openFile, () => {}, restoreLayout));
+    await waitFor(() => expect(restoreLayout).toHaveBeenCalledWith(VAULT_A));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(openFile).not.toHaveBeenCalled();
+  });
+
+  it("reopens the tab list when a corrupt split layout cannot come back", async () => {
+    saveVaultTabs(VAULT_A, ["/a/x.md", "/a/y.md"], "/a/x.md");
+    localStorage.setItem("foxnote.panes." + VAULT_A, "{\"grid\":");
+    const openFile = vi.fn(async () => "note");
+    const setActivePath = vi.fn();
+    renderHook(() => {
+      const panes = usePanes({
+        vault: VAULT_A, tabs: [], setTabs: () => {}, activePath: null, setActivePath, openFile, closeTab: async () => {},
+      });
+      useVaultTabs(VAULT_A, [], null, openFile, setActivePath, panes.restore);
+      return panes;
+    });
+    await waitFor(() => expect(setActivePath).toHaveBeenCalledWith("/a/x.md"));
+    expect(openFile.mock.calls.map((c) => (c as unknown[])[0])).toEqual(["/a/x.md", "/a/y.md"]);
+    expect(localStorage.getItem("foxnote.panes." + VAULT_A)).toBeNull();
+  });
+
+  it("stores the tab list once the split layout is back", async () => {
+    const tab = { path: `${VAULT_A}/n1.md`, name: "n1", content: "", dirty: false };
+    const h = renderHook(
+      ({ tabs }) => useVaultTabs(VAULT_A, tabs, null, vi.fn(), () => {}, async () => true),
+      { initialProps: { tabs: [] as (typeof tab)[] } }
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    h.rerender({ tabs: [tab] });
+    await waitFor(() => expect(loadVaultTabs(VAULT_A).paths).toEqual([tab.path]));
   });
 });

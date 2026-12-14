@@ -20,12 +20,15 @@ import {
 } from "dockview-react";
 import { usePaneContext } from "./PaneNote";
 import { NavButtons, StripActions, TabChip, TabMenu, togglePinned } from "../shell/PaneTabs";
-import { MIN_PANE_H, MIN_PANE_W, canSplit, panelId, pathOf } from "../../lib/panes";
+import { MIN_PANE_H, MIN_PANE_W, canDrop, canSplit, panelId, pathOf } from "../../lib/panes";
 import type { OpenWhere, PanesState, SplitDir, SplitStart } from "../../hooks/usePanes";
 
 export interface SplitViewProps {
-  start: SplitStart | { layout: unknown };
-  onLayout: (s: PanesState) => void;
+  start: SplitStart;
+  /** A centre view (Grafo, Lavagna…) is shown: the panes stay, out of sight. */
+  hidden?: boolean;
+  /** `layout` is Dockview's toJSON, to be remembered. */
+  onLayout: (s: PanesState, layout: unknown) => void;
   onCollapse: (paths: string[], active: string | null) => void;
   /** True when the panel can go now; otherwise it goes when its tab closes. */
   onClosePanel: (id: string) => boolean;
@@ -153,14 +156,31 @@ export default function SplitView(props: SplitViewProps) {
   const propsRef = useRef(props);
   propsRef.current = props;
   const apiRef = useRef<DockviewApi | null>(null);
+  const layoutSub = useRef<{ dispose: () => void } | null>(null);
   const { tabs, activePath } = usePaneContext();
+  // Dockview's teardown must not read as the user closing every pane.
+  useEffect(() => () => layoutSub.current?.dispose(), []);
 
   const onReady = ({ api }: DockviewReadyEvent) => {
     apiRef.current = api;
     api.onDidAddGroup((g) => g.api.setConstraints({ minimumWidth: MIN_PANE_W, minimumHeight: MIN_PANE_H }));
+    // No drop preview where the split would leave a pane under the minimum size.
+    api.onWillShowOverlay((e) => {
+      const box = e.kind === "edge" || !e.group ? api : e.group.api;
+      if (!canDrop(e.kind, e.position, { width: box.width, height: box.height })) e.preventDefault();
+    });
     const { start, registerOpen, registerFollow } = propsRef.current;
-    if ("layout" in start) api.fromJSON(start.layout as SerializedDockview);
-    else {
+    if (start.restore) {
+      try {
+        api.fromJSON(start.restore.layout as unknown as SerializedDockview);
+        for (const id of start.restore.drop) {
+          const p = api.getPanel(id);
+          if (p) api.removePanel(p);
+        }
+      } catch {
+        // Dockview clears itself; the check below then collapses to the open tabs.
+      }
+    } else {
       for (const p of start.paths) addNote(api, p, inActiveGroup(api));
       if (start.active) api.getPanel(start.active)?.api.setActive();
       const ref = api.activeGroup;
@@ -189,15 +209,18 @@ export default function SplitView(props: SplitViewProps) {
       // Adding a shown tab activates its group: give the focus back.
       if (focusedId) api.getPanel(ids.get(focusedId) ?? focusedId)?.api.setActive();
     });
-    // Subscribed after the first panels: the one-group moment before the
-    // split must not collapse the view.
-    api.onDidLayoutChange(() => {
+    const sync = () => {
       const { onLayout, onCollapse } = propsRef.current;
       const active = api.activePanel;
-      onLayout({ panelIds: api.panels.map((p) => p.id), focusedId: active?.id ?? null });
+      onLayout({ panelIds: api.panels.map((p) => p.id), focusedId: active?.id ?? null }, api.toJSON());
       if (api.groups.length > 1) return;
       onCollapse((api.groups[0]?.panels ?? []).map((p) => pathOf(p.id)), active ? pathOf(active.id) : null);
-    });
+    };
+    // Subscribed after the first panels: the one-group moment before the
+    // split must not collapse the view. Changes made before it are not
+    // reported, so a restored layout is checked once by hand.
+    layoutSub.current = api.onDidLayoutChange(sync);
+    if (start.restore) sync();
   };
 
   // A note closed, deleted or locked elsewhere leaves every pane showing it.
@@ -220,7 +243,7 @@ export default function SplitView(props: SplitViewProps) {
 
   return (
     <ViewContext.Provider value={propsRef}>
-      <div className="split-view">
+      <div className="split-view" style={props.hidden ? { display: "none" } : undefined}>
         <DockviewReact
           theme={theme}
           components={components}

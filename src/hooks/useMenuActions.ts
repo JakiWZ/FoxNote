@@ -38,6 +38,7 @@ export interface MenuOpsDeps {
   /** Move or close the open tabs of a renamed or deleted note or folder (see useTabs). */
   followPath: (from: string, to: string | null) => void;
   openFile: (path: string) => void | Promise<void>;
+  openToRight: (path: string) => void | Promise<void>;
   createFile: (path: string) => Promise<void>;
   createFolder: (path: string) => Promise<void>;
   toggleStar: (path: string) => void;
@@ -48,7 +49,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const {
     vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, followPath, openFile,
-    createFile, createFolder, toggleStar, renamePath,
+    openToRight, createFile, createFolder, toggleStar, renamePath,
   } = deps;
 
   const ensureExt = (name: string) =>
@@ -80,6 +81,10 @@ export function useMenuActions(deps: MenuOpsDeps) {
     if (node.path === vault && !action.startsWith("new-")) return;
     if (action === "star") {
       toggleStar(node.path);
+      return;
+    }
+    if (action === "open-tab" || action === "open-right") {
+      void (action === "open-tab" ? openFile : openToRight)(node.path);
       return;
     }
     try {
@@ -182,7 +187,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
     } catch (e) {
       notify(String(e));
     }
-  }, [menu, vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, followPath, openFile, createFile, createFolder, toggleStar, renamePath]);
+  }, [menu, vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, followPath, openFile, openToRight, createFile, createFolder, toggleStar, renamePath]);
 
   return { menu, setMenu, runMenuAction };
 }

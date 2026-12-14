@@ -77,7 +77,10 @@ export default function App() {
     // These come from hooks below that need `vault`; the session calls them later, through a ref.
     saveAll: () => flushAll(),
     askConfirm,
-    onLeave: () => saveBeforeLeave(),
+    onLeave: () => {
+      saveBeforeLeave();
+      panes.leave();
+    },
     onNeedsUnlock: (needed) => setNeedsUnlock(needed),
   });
 
@@ -305,7 +308,7 @@ export default function App() {
     async (path: string, fromHistory = false) => void (await openNote(path, fromHistory)),
     [openNote]
   );
-  const panes = usePanes({ tabs, setTabs, activePath, setActivePath, openFile: openNote, closeTab });
+  const panes = usePanes({ vault, tabs, setTabs, activePath, setActivePath, openFile: openNote, closeTab });
   const followPanes = panes.followPath;
   // The open board follows its file too: its autosave would write the old path back.
   // Stars and recents follow it so they do not point at a file that is gone.
@@ -343,10 +346,12 @@ export default function App() {
 
   const canvasFlush = useRef<(() => void | Promise<void>) | null>(null);
   /** Writes the open board and every edited note now, before leaving the vault or quitting. */
+  const { flushLayout } = panes;
   const flushAll = useCallback(async () => {
+    flushLayout();
     await canvasFlush.current?.();
     return saveAll();
-  }, [saveAll]);
+  }, [saveAll, flushLayout]);
   // Quitting (Cmd+Q, closing the window) waits for this: the autosave may not
   // have written the last typing yet, and encrypted notes keep no draft.
   useEffect(() => {
@@ -363,7 +368,7 @@ export default function App() {
   }, [flushAll]);
 
   // ---- Per-vault tab persistence (save on leave, restore on enter) ----
-  const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openNote, setActivePath);
+  const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openNote, setActivePath, panes.restore);
 
 
   // ---- File operations (daily note, canvas, templates, export, ...) ----
@@ -383,6 +388,7 @@ export default function App() {
     writeFile,
     createFile,
     openFile,
+    openBeside: (path) => panes.openToRight(path, "beside"),
   });
   const {
     openDay, openDailyNote, saveCanvas, createCanvas, createNoteRoot,
@@ -400,6 +406,7 @@ export default function App() {
     saveTab,
     followPath: followAll,
     openFile,
+    openToRight: panes.openToRight,
     createFile,
     createFolder,
     toggleStar,
@@ -631,7 +638,7 @@ export default function App() {
   /** Common props for both sidebars' panel host. */
   /** Common props for both sidebars' panel host (id is added per-sidebar). */
   const panelHostProps: Omit<import("./components/panels/PanelHost").PanelHostProps, "id"> = {
-    vault, tree, activePath, openFile, setMenu, moveNode, encrypted,
+    vault, tree, activePath, openFile, openToRight: panes.openToRight, setMenu, moveNode, encrypted,
     askInput, createFile, createFolder, refreshTree, notify,
     templateFiles, setTemplatePicker, starred, toggleStar, search,
     setSearch, hits, outline, mode, setMode, tags, openPanel,

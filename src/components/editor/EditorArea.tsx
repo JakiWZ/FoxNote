@@ -36,7 +36,7 @@ interface Props {
   notify: (msg: string) => void;
   knownNotes: Set<string>;
   resolveNote: (name: string) => Promise<string | null>;
-  openWiki: (name: string) => Promise<void>;
+  openWiki: (name: string, beside?: boolean) => Promise<void>;
   openPanel: (id: PanelId) => void;
   setSearch: (s: string) => void;
   toggleTask: (path: string, index: number) => Promise<void>;
@@ -94,7 +94,7 @@ export default function EditorArea(props: Props) {
               wrap={settings.wrap}
               lineNumbers={settings.lineNumbers}
               memorySaver={settings.memorySaver}
-              onWikiClick={(name) => void openWiki(name)}
+              onWikiClick={(name, beside) => void openWiki(name, beside)}
               getKnownNotes={() => knownNotes}
             />
           </div>

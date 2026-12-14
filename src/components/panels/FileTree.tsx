@@ -7,6 +7,8 @@ interface Props {
   nodes: FileNode[];
   activePath: string | null;
   onOpen: (path: string) => void;
+  /** Cmd/Ctrl+click on a note. */
+  onOpenRight: (path: string) => void;
   onContextMenu: (node: FileNode, x: number, y: number) => void;
   onMove: (from: string, toDir: string) => void;
   /** Percorsi delle note cifrate, per il lucchetto. */
@@ -17,6 +19,7 @@ interface Props {
 interface Ctx {
   activePath: string | null;
   onOpen: (p: string) => void;
+  onOpenRight: (p: string) => void;
   onContextMenu: (n: FileNode, x: number, y: number) => void;
   openPaths: Set<string>;
   toggleOpen: (p: string) => void;
@@ -91,9 +94,9 @@ function TreeRow({ node, depth, ctx }: Row & { ctx: Ctx }) {
       }
       style={style}
       onMouseDown={(e) => ctx.startDrag(node.path, e)}
-      onClick={() => {
+      onClick={(e) => {
         if (ctx.wasDragging()) return;
-        ctx.onOpen(node.path);
+        (e.metaKey || e.ctrlKey ? ctx.onOpenRight : ctx.onOpen)(node.path);
       }}
       onContextMenu={onContextMenu}
     >
@@ -115,6 +118,7 @@ export default function FileTree({
   nodes,
   activePath,
   onOpen,
+  onOpenRight,
   onContextMenu,
   onMove,
   encrypted,
@@ -191,6 +195,7 @@ export default function FileTree({
   const ctx: Ctx = {
     activePath,
     onOpen,
+    onOpenRight,
     onContextMenu,
     openPaths,
     toggleOpen,

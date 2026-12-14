@@ -3,7 +3,16 @@
 // focused pane's note is the app's activePath, so outline, backlinks, AI and
 // the File panel follow it.
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { followPanels, pathOf, stillShown } from "../lib/panes";
+import {
+  clearPaneLayout,
+  cleanLayout,
+  followPanels,
+  loadPaneLayout,
+  pathOf,
+  savePaneLayout,
+  stillShown,
+  type PaneLayout,
+} from "../lib/panes";
 import type { Tab } from "./useTabs";
 
 export type SplitDir = "right" | "below";
@@ -16,9 +25,12 @@ export interface SplitStart {
   paths: string[];
   active: string | null;
   split?: { path: string; dir: SplitDir };
+  /** A remembered layout, without the panels whose note did not open. */
+  restore?: { layout: PaneLayout; drop: string[] };
 }
 
 interface Deps {
+  vault: string | null;
   tabs: Tab[];
   setTabs: Dispatch<SetStateAction<Tab[]>>;
   activePath: string | null;
@@ -40,6 +52,10 @@ export function usePanes(deps: Deps) {
   splitRef.current = start !== null;
   const openRef = useRef<((path: string, where: OpenWhere) => void) | null>(null);
   const followRef = useRef<((ids: Map<string, string>) => void) | null>(null);
+  // The vault is taken when the change happens: by the time the timer fires
+  // the user may have moved to another one.
+  const pendingRef = useRef<{ vault: string; layout: unknown } | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // The copy gets the focus, so its note becomes the active one; the first
   // group keeps the tab that was active.
@@ -49,23 +65,77 @@ export function usePanes(deps: Deps) {
     setActivePath(path);
   }, []);
 
-  const openToRight = useCallback(async (path: string) => {
+  /** "beside": in the group next to the focused one, or to its right if there is none. */
+  const openToRight = useCallback(async (path: string, where: OpenWhere = "right") => {
     const { tabs, activePath, openFile } = depsRef.current;
     const paths = tabs.map((t) => t.path);
     if (!paths.includes(path) && (await openFile(path)) !== "note") return;
-    if (splitRef.current) openRef.current?.(path, "right");
+    if (splitRef.current) openRef.current?.(path, where);
     else setStart({ paths, active: activePath, split: { path, dir: "right" } });
     depsRef.current.setActivePath(path);
   }, []);
 
-  const onLayout = useCallback((s: PanesState) => {
+  /** Stores the layout waiting for the timer now: leaving the vault or quitting. */
+  const flushLayout = useCallback(() => {
+    clearTimeout(timerRef.current);
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    const clean = pending && cleanLayout(pending.layout);
+    if (pending && clean) savePaneLayout(pending.vault, clean.layout);
+  }, []);
+
+  /** `layout` is Dockview's toJSON: stored 500 ms after the last change. */
+  const onLayout = useCallback((s: PanesState, layout?: unknown) => {
     // Read before the next render by close and rename handlers.
     panesRef.current = s;
     setPanes(s);
     if (s.focusedId) depsRef.current.setActivePath(pathOf(s.focusedId));
+    const { vault } = depsRef.current;
+    if (layout === undefined || !vault) return;
+    pendingRef.current = { vault, layout };
+    clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(flushLayout, 500);
+  }, [flushLayout]);
+
+  /** Before another vault (or none) shows: its layout is stored, the split ends. */
+  const leave = useCallback(() => {
+    flushLayout();
+    setStart(null);
+    setPanes({ panelIds: [], focusedId: null });
+  }, [flushLayout]);
+
+  /**
+   * Reopens the vault's remembered split; false when there is none or it
+   * cannot be read, so the tab list comes back instead.
+   */
+  const restore = useCallback(async (vault: string) => {
+    const saved = cleanLayout(loadPaneLayout(vault));
+    const failed = new Set<string>();
+    if (saved) {
+      for (const path of new Set(saved.ids.map(pathOf))) {
+        const res = await depsRef.current.openFile(path);
+        if (res === "error" || res === "needs-unlock") failed.add(path);
+      }
+    }
+    const kept = saved?.ids.filter((id) => !failed.has(pathOf(id))) ?? [];
+    if (!saved || kept.length === 0) {
+      clearPaneLayout(vault);
+      return false;
+    }
+    if (depsRef.current.vault !== vault) return true;
+    // Every open made its note the active one: focus the remembered pane instead.
+    const active = saved.active && kept.includes(saved.active) ? saved.active : kept[0];
+    depsRef.current.setActivePath(pathOf(active));
+    const drop = saved.ids.filter((id) => failed.has(pathOf(id)));
+    setStart({ paths: [], active: null, restore: { layout: saved.layout, drop } });
+    return true;
   }, []);
 
   const collapse = useCallback((paths: string[], active: string | null) => {
+    clearTimeout(timerRef.current);
+    pendingRef.current = null;
+    const { vault } = depsRef.current;
+    if (vault) clearPaneLayout(vault);
     const order = [...new Set(paths)];
     // Tabs in no pane keep their text and go last (sort is stable).
     const rank = (p: string) => (order.includes(p) ? order.indexOf(p) : order.length);
@@ -103,6 +173,9 @@ export function usePanes(deps: Deps) {
     startSplit,
     openToRight,
     onLayout,
+    flushLayout,
+    leave,
+    restore,
     collapse,
     closePanel,
     registerOpen,
