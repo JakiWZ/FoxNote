@@ -1,7 +1,7 @@
 // The editor area: toolbar + the main editor pane (or empty state), the
 // preview/backlinks/unlinked pane, and the optional right-side split editor.
 // Estratto da App.tsx perché era ~230 righe di JSX con molte dipendenze
-// strette (editorRef, mode, rightTab, settings) che nascondevano il resto.
+// strette (editorRef, mode, settings) che nascondevano il resto.
 import { lazy } from "react";
 import Editor, { type EditorHandle } from "./Editor";
 import EditorToolbar from "./EditorToolbar";
@@ -26,7 +26,6 @@ interface Props {
   toolbarMenu: boolean;
   setToolbarMenu: (updater: (v: boolean) => boolean) => void;
   setCenter: (v: CenterView) => void;
-  openInRightPane: (tab: Tab) => void;
   exportNote: (fmt: "html" | "pdf", activeTab: Tab) => Promise<void>;
   saveTab: (path?: string) => Promise<void>;
   vault: string;
@@ -44,19 +43,14 @@ interface Props {
   backlinks: Backlink[];
   unlinked: SearchHit[];
   openFile: (path: string) => void | Promise<void>;
-  rightTab: Tab | null;
-  closeRight: () => void | Promise<void>;
-  saveRight: () => Promise<void>;
-  updateRight: (content: string) => void;
 }
 
 export default function EditorArea(props: Props) {
   const {
     activeTab, mode, setMode, editorRef, toolbarMenu, setToolbarMenu,
-    setCenter, openInRightPane, exportNote, saveTab, vault, dark, settings,
+    setCenter, exportNote, saveTab, vault, dark, settings,
     mdFiles, updateContent, notify, knownNotes, resolveNote, openWiki,
     openPanel, setSearch, toggleTask, backlinks, unlinked, openFile,
-    rightTab, closeRight, saveRight, updateRight,
   } = props;
 
   if (!activeTab) {
@@ -78,7 +72,6 @@ export default function EditorArea(props: Props) {
         toolbarMenu={toolbarMenu}
         setToolbarMenu={setToolbarMenu}
         setCenter={setCenter}
-        openInRightPane={openInRightPane}
         exportNote={exportNote}
         saveTab={() => void saveTab()}
         kanban={featureOn(settings.modules ?? null, "kanban", settings.featuresOff)}
@@ -159,41 +152,6 @@ export default function EditorArea(props: Props) {
                 ))}
               </div>
             )}
-          </div>
-        )}
-        {rightTab && (
-          <div
-            className="editor-pane"
-            style={{ borderLeft: "1px solid var(--border)" }}
-          >
-            <div className="editor-toolbar">
-              <span style={{ fontSize: 12, color: "var(--text-muted)", padding: "4px 8px" }}>
-                {rightTab.dirty && <span className="dirty">● </span>}
-                {rightTab.name}
-              </span>
-              <span className="spacer" />
-              <button onClick={() => void saveRight()} title="Salva (⌘S)">
-                <Icon name="save" size={14} /> Salva
-              </button>
-              <button onClick={() => void closeRight()} title="Chiudi riquadro">
-                <Icon name="x" size={14} />
-              </button>
-            </div>
-            <Editor
-              key={"right-" + rightTab.path}
-              path={rightTab.path}
-              content={rightTab.content}
-              dark={dark}
-              live
-              memorySaver={settings.memorySaver}
-              vault={vault}
-              onNotify={notify}
-              getNoteNames={() => mdFiles.map(([n]) => n)}
-              onChange={updateRight}
-              onSave={() => void saveRight()}
-              onWikiClick={(name) => void openWiki(name)}
-              getKnownNotes={() => knownNotes}
-            />
           </div>
         )}
       </div>

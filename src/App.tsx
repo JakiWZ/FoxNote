@@ -165,17 +165,12 @@ export default function App() {
     activeTab,
     pinned,
     setPinned,
-    rightTab,
-    closeRight,
     openFile: openTab,
     closeTab,
     saveAll,
     followPath,
     updateContent,
     saveTab,
-    saveRight,
-    updateRight,
-    openInRightPane,
     canGoBack,
     canGoForward,
     navBack,
@@ -713,7 +708,6 @@ export default function App() {
         toolbarMenu={toolbarMenu}
         setToolbarMenu={setToolbarMenu}
         setCenter={setCenter}
-        openInRightPane={openInRightPane}
         exportNote={exportNote}
         saveTab={saveTab}
         settings={settings}
@@ -727,10 +721,6 @@ export default function App() {
         toggleTask={toggleTask}
         backlinks={backlinks}
         unlinked={unlinked}
-        rightTab={rightTab}
-        closeRight={closeRight}
-        saveRight={saveRight}
-        updateRight={updateRight}
         showTerminal={showTerminal}
         termH={termH}
         setTermH={setTermH}

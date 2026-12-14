@@ -57,7 +57,6 @@ export function useTabs(
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [pinned, setPinned] = useState<Set<string>>(new Set());
-  const [rightTab, setRightTab] = useState<Tab | null>(null);
   const vaultRef = useRef<string | null>(vault);
   vaultRef.current = vault;
 
@@ -215,10 +214,6 @@ export function useTabs(
     tabsRef.current = next;
     setTabs(next);
     setActivePath((cur) => (cur === null ? null : moved(cur) ?? next.at(-1)?.path ?? null));
-    setRightTab((r) => {
-      const path = r && moved(r.path);
-      return r && path ? (path === r.path ? r : { ...r, path, name: noteName(path) }) : null;
-    });
     setPinned((ps) => new Set([...ps].flatMap((p) => moved(p) ?? [])));
     historyRef.current = historyRef.current.map((p) => moved(p) ?? p);
   }, []);
@@ -287,21 +282,16 @@ export function useTabs(
     [activePath, tabs, opts]
   );
 
-  // Read by sealTabs, which runs from a timer: it must see the pane as it is now.
-  const rightRef = useRef(rightTab);
-  rightRef.current = rightTab;
-
   /**
-   * Writes every edited tab and the right pane now, before leaving the vault or
+   * Writes every edited tab now, before leaving the vault or
    * quitting. Returns how many notes are still unsaved (failed or recovered).
    */
   const saveAll = useCallback(async () => {
     const root = vaultRef.current ?? "";
-    const r = rightRef.current;
     const tabs = tabsRef.current;
-    const edited = [...tabs, ...(r ? [r] : [])].filter((t) => t.dirty && !t.recovered);
+    const edited = tabs.filter((t) => t.dirty && !t.recovered);
     const written: Tab[] = [];
-    // One at a time, left pane first: the right one holds the later typing of a shared note.
+    // One at a time.
     for (const t of edited) {
       try {
         await apiWriteFile(root, t.path, t.content);
@@ -316,7 +306,6 @@ export function useTabs(
         ? { ...t, saved: t.content, dirty: false }
         : t;
     setTabs((ts) => ts.map(clean));
-    setRightTab((p) => p && clean(p));
     return tabs.filter((t) => t.dirty && !written.includes(t)).length;
   }, []);
 
@@ -335,15 +324,6 @@ export function useTabs(
       try {
         if (t.dirty) await writeFile(t.path, t.content);
         closed.push(t.path);
-      } catch (e) {
-        opts.notify(`Errore nel salvataggio: ${String(e)}`);
-      }
-    }
-    const right = rightRef.current;
-    if (right && encrypted.has(right.path)) {
-      try {
-        if (right.dirty) await writeFile(right.path, right.content);
-        setRightTab(null);
       } catch (e) {
         opts.notify(`Errore nel salvataggio: ${String(e)}`);
       }
@@ -379,82 +359,6 @@ export function useTabs(
     return () => clearTimeout(autosaveTimer.current);
   }, [unsaved, activeTab?.content]);
 
-  // Right pane (split view) — independent autosave.
-  const rightAutosaveTimer = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (!rightTab?.dirty) return;
-    clearTimeout(rightAutosaveTimer.current);
-    rightAutosaveTimer.current = window.setTimeout(() => {
-      void saveRight();
-    }, 1800);
-    return () => clearTimeout(rightAutosaveTimer.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rightTab?.content, rightTab?.dirty, rightTab?.path]);
-
-  /** True when the pane's text is on disk (or there is no pane). */
-  const writeRight = useCallback(async () => {
-    if (!rightTab) return true;
-    try {
-      await writeFile(rightTab.path, rightTab.content);
-      setRightTab((r) =>
-        r && r.path === rightTab.path && r.content === rightTab.content
-          ? { ...r, dirty: false }
-          : r
-      );
-      if (localStorage.getItem(draftKey(rightTab.path)) === rightTab.content) {
-        localStorage.removeItem(draftKey(rightTab.path));
-      }
-      // Reflect the change in the left pane if the same note is open there,
-      // unless it has unsaved edits of its own: those stay, still unsaved.
-      setTabs((ts) =>
-        ts.map((t) =>
-          t.path !== rightTab.path
-            ? t
-            : t.dirty
-              ? { ...t, saved: rightTab.content }
-              : { ...t, content: rightTab.content, saved: rightTab.content, dirty: false }
-        )
-      );
-      return true;
-    } catch (e) {
-      opts.notify(`Errore nel salvataggio: ${String(e)}`);
-      return false;
-    }
-  }, [rightTab, opts]);
-
-  const saveRight = useCallback(async () => {
-    await writeRight();
-  }, [writeRight]);
-
-  // Closing or replacing the pane first writes what the autosave has not;
-  // if that fails, the pane stays as it is.
-  const writeRightRef = useRef(writeRight);
-  writeRightRef.current = writeRight;
-  // Synchronous when there is nothing to write.
-  const leaveRight = useCallback((then: () => void) => {
-    const r = rightRef.current;
-    if (!r?.dirty || r.recovered) return then();
-    return writeRightRef.current().then((ok) => {
-      if (ok) then();
-    });
-  }, []);
-  const openInRightPane = useCallback(
-    (source: Tab) => leaveRight(() => setRightTab({ ...source })),
-    [leaveRight]
-  );
-  const closeRight = useCallback(() => leaveRight(() => setRightTab(null)), [leaveRight]);
-
-  const updateRight = useCallback((content: string) => {
-    setRightTab((r) => (r ? { ...r, content, dirty: true } : r));
-    if (rightTab && !opts.encrypted?.has(rightTab.path)) {
-      try {
-        localStorage.setItem(draftKey(rightTab.path), content);
-      } catch {
-        /* best-effort */
-      }
-    }
-  }, [rightTab, opts.encrypted]);
-
   const navBack = useCallback(() => {
     if (histIdxRef.current > 0) {
       histIdxRef.current -= 1;
@@ -478,7 +382,6 @@ export function useTabs(
     tabsRef.current = [];
     setTabs([]);
     setActivePath(null);
-    setRightTab(null);
     historyRef.current = [];
     histIdxRef.current = -1;
     setHistVer((v) => v + 1);
@@ -549,18 +452,12 @@ export function useTabs(
     activeTab,
     pinned,
     setPinned,
-    rightTab,
-    setRightTab,
     openFile,
     closeTab,
     saveAll,
     followPath,
     updateContent,
     saveTab,
-    saveRight,
-    closeRight,
-    updateRight,
-    openInRightPane,
     canGoBack,
     canGoForward,
     navBack,

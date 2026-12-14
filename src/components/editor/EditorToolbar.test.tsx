@@ -13,7 +13,6 @@ const menu = (kanban?: boolean) => {
       toolbarMenu
       setToolbarMenu={vi.fn()}
       setCenter={setCenter}
-      openInRightPane={vi.fn()}
       exportNote={async () => {}}
       saveTab={vi.fn()}
       kanban={kanban}
@@ -32,7 +31,6 @@ describe("EditorToolbar — Kanban", () => {
   it("hides it when the Lavoro module is off", () => {
     menu(false);
     expect(screen.queryByText("Vista Kanban")).toBeNull();
-    expect(screen.getByText("Apri a lato")).toBeTruthy();
   });
 });
 
@@ -47,7 +45,6 @@ const toolbar = (mode: "live" | "split", toolbarMenu = false) => {
       toolbarMenu={toolbarMenu}
       setToolbarMenu={vi.fn()}
       setCenter={vi.fn()}
-      openInRightPane={vi.fn()}
       exportNote={async () => {}}
       saveTab={vi.fn()}
     />

@@ -15,7 +15,6 @@ const props: Omit<ComponentProps<typeof EditorArea>, "activeTab"> = {
   toolbarMenu: false,
   setToolbarMenu: noop,
   setCenter: noop,
-  openInRightPane: noop,
   exportNote: async () => {},
   saveTab: async () => {},
   vault: "/v",
@@ -33,10 +32,6 @@ const props: Omit<ComponentProps<typeof EditorArea>, "activeTab"> = {
   backlinks: [],
   unlinked: [],
   openFile: noop,
-  rightTab: null,
-  closeRight: async () => {},
-  saveRight: async () => {},
-  updateRight: noop,
 };
 const tab = (path: string) => ({ path, name: path, content: YT, dirty: false });
 const area = (path: string) => (

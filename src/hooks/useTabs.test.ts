@@ -57,22 +57,6 @@ describe("testo scritto mentre un salvataggio è in corso", () => {
     expect(localStorage.getItem(draftKey(NOTE))).toBe("uno due");
   });
 
-  it("pannello destro: il testo nuovo non viene sostituito da quello salvato", async () => {
-    const { result } = await openNote();
-    act(() => result.current.openInRightPane(result.current.tabs[0]));
-    act(() => result.current.updateRight("uno"));
-    const finish = pendingWrite();
-    let saving!: Promise<void>;
-    act(() => {
-      saving = result.current.saveRight();
-    });
-    act(() => result.current.updateRight("uno due"));
-    await finish();
-    await act(() => saving);
-    expect(result.current.rightTab?.content).toBe("uno due");
-    expect(result.current.rightTab?.dirty).toBe(true);
-  });
-
   it("senza modifiche durante il salvataggio la nota risulta salvata", async () => {
     const { result } = await openNote();
     act(() => result.current.updateContent(NOTE, "uno"));
@@ -81,28 +65,6 @@ describe("testo scritto mentre un salvataggio è in corso", () => {
     expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno");
     expect(result.current.tabs[0].dirty).toBe(false);
     expect(localStorage.getItem(draftKey(NOTE))).toBeNull();
-  });
-
-  it("salvare a destra non cancella le modifiche non salvate della stessa nota a sinistra", async () => {
-    const { result } = await openNote();
-    act(() => result.current.openInRightPane(result.current.tabs[0]));
-    act(() => result.current.updateContent(NOTE, "scritto a sinistra"));
-    act(() => result.current.updateRight("scritto a destra"));
-    vi.mocked(writeFile).mockResolvedValueOnce(undefined);
-    await act(() => result.current.saveRight());
-    const left = result.current.tabs[0];
-    expect(left.content).toBe("scritto a sinistra");
-    expect(left.dirty).toBe(true);
-  });
-
-  it("salvare a destra aggiorna la stessa nota a sinistra se lì non è cambiata", async () => {
-    const { result } = await openNote();
-    act(() => result.current.openInRightPane(result.current.tabs[0]));
-    act(() => result.current.updateRight("scritto a destra"));
-    vi.mocked(writeFile).mockResolvedValueOnce(undefined);
-    await act(() => result.current.saveRight());
-    expect(result.current.tabs[0].content).toBe("scritto a destra");
-    expect(result.current.tabs[0].dirty).toBe(false);
   });
 
   it("un openFile tenuto da prima (es. dal grafo) non riapre dal disco una nota già aperta", async () => {
@@ -204,12 +166,6 @@ describe("followPath", () => {
     expect(result.current.activePath).toBeNull();
   });
 
-  it("the right pane follows too", async () => {
-    const result = await open("/v/x/A.md");
-    act(() => result.current.openInRightPane(result.current.tabs[0]));
-    act(() => result.current.followPath("/v/x", "/v/y"));
-    expect(result.current.rightTab?.path).toBe("/v/y/A.md");
-  });
 });
 
 describe("reloadFromDisk: cosa conta come modifica esterna", () => {
@@ -447,25 +403,6 @@ describe("saveAll, prima di uscire dall'app", () => {
     vi.mocked(readFile).mockResolvedValue("uno");
   });
 
-  it("writes every edited tab and the right pane, even if one write fails", async () => {
-    const { result } = renderHook(() => useTabs("/v", opts));
-    await act(async () => {
-      await result.current.openFile(NOTE);
-      await result.current.openFile("/v/Altra.md");
-      await result.current.openFile("/v/Pulita.md");
-    });
-    act(() => result.current.updateContent(NOTE, "uno A"));
-    act(() => result.current.updateContent("/v/Altra.md", "uno B"));
-    act(() => result.current.openInRightPane(result.current.tabs[2]));
-    act(() => result.current.updateRight("uno C"));
-    vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
-    await act(async () => result.current.saveAll());
-    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno A");
-    expect(writeFile).toHaveBeenCalledWith("/v", "/v/Altra.md", "uno B");
-    expect(writeFile).toHaveBeenCalledWith("/v", "/v/Pulita.md", "uno C");
-    expect(writeFile).toHaveBeenCalledTimes(3);
-  });
-
   // Leaving a vault counts what is still unsaved after this: a written tab must
   // not be counted, the one whose write failed must.
   it("marks the written tabs saved and returns how many are still unsaved", async () => {
@@ -486,46 +423,5 @@ describe("saveAll, prima di uscire dall'app", () => {
       [NOTE, true],
       ["/v/Altra.md", false],
     ]);
-  });
-});
-
-describe("riquadro destro chiuso o sostituito prima dell'autosalvataggio", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    vi.mocked(writeFile).mockReset();
-    vi.mocked(readFile).mockReset();
-    vi.mocked(readFile).mockResolvedValue("uno");
-  });
-
-  async function split() {
-    const hook = renderHook(() => useTabs("/v", opts));
-    await act(async () => {
-      await hook.result.current.openFile(NOTE);
-      await hook.result.current.openFile("/v/Altra.md");
-    });
-    act(() => hook.result.current.openInRightPane(hook.result.current.tabs[0]));
-    act(() => hook.result.current.updateRight("uno destra"));
-    return hook;
-  }
-
-  it("writes the edit when the pane is closed", async () => {
-    const { result } = await split();
-    await act(async () => result.current.closeRight());
-    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno destra");
-    expect(result.current.rightTab).toBeNull();
-  });
-
-  it("writes the edit when another note replaces it", async () => {
-    const { result } = await split();
-    await act(async () => result.current.openInRightPane(result.current.tabs[1]));
-    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno destra");
-    expect(result.current.rightTab?.path).toBe("/v/Altra.md");
-  });
-
-  it("keeps the pane open when that write fails", async () => {
-    const { result } = await split();
-    vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
-    await act(async () => result.current.closeRight());
-    expect(result.current.rightTab?.content).toBe("uno destra");
   });
 });

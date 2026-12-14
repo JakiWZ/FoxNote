@@ -112,7 +112,6 @@ export interface MainShellProps {
   toolbarMenu: boolean;
   setToolbarMenu: (updater: (v: boolean) => boolean) => void;
   setCenter: (v: CenterViewKind) => void;
-  openInRightPane: (tab: Tab) => void;
   exportNote: (fmt: "html" | "pdf", activeTab: Tab) => Promise<void>;
   saveTab: (path?: string) => Promise<void>;
   settings: Settings;
@@ -126,10 +125,6 @@ export interface MainShellProps {
   toggleTask: (path: string, index: number) => Promise<void>;
   backlinks: Backlink[];
   unlinked: SearchHit[];
-  rightTab: Tab | null;
-  closeRight: () => void | Promise<void>;
-  saveRight: () => Promise<void>;
-  updateRight: (content: string) => void;
   // Terminal
   showTerminal: boolean;
   termH: number;
@@ -184,9 +179,9 @@ export default function MainShell(props: MainShellProps) {
     setActivePath, setPinned, closeTab, onNewTab, onSplit, onNavBack, onNavForward, openFile,
     recent, openDailyNote,
     mode, setMode, editorRef, toolbarMenu, setToolbarMenu, setCenter,
-    openInRightPane, exportNote, saveTab, settings, updateContent, notify,
+    exportNote, saveTab, settings, updateContent, notify,
     knownNotes, resolveNote, openWiki, openPanel, setSearch, toggleTask,
-    backlinks, unlinked, rightTab, closeRight, saveRight, updateRight,
+    backlinks, unlinked,
     showTerminal: terminalOpen, termH, setTermH,
     barLabels, barViews, flashKey, onCustomizeBar,
   } = props;
@@ -319,7 +314,6 @@ export default function MainShell(props: MainShellProps) {
                     toolbarMenu={toolbarMenu}
                     setToolbarMenu={setToolbarMenu}
                     setCenter={setCenter}
-                    openInRightPane={openInRightPane}
                     exportNote={exportNote}
                     saveTab={saveTab}
                     vault={vault}
@@ -337,10 +331,6 @@ export default function MainShell(props: MainShellProps) {
                     backlinks={backlinks}
                     unlinked={unlinked}
                     openFile={openFile}
-                    rightTab={rightTab}
-                    closeRight={closeRight}
-                    saveRight={saveRight}
-                    updateRight={updateRight}
                   />
                 ) : (
                   <div className="empty-state">

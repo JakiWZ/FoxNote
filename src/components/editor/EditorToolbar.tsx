@@ -16,7 +16,6 @@ interface Props {
   toolbarMenu: boolean;
   setToolbarMenu: (updater: (v: boolean) => boolean) => void;
   setCenter: (v: CenterView) => void;
-  openInRightPane: (tab: Tab) => void;
   exportNote: (fmt: "html" | "pdf", activeTab: Tab) => Promise<void>;
   saveTab: () => void;
   /** Off when the Lavoro module is switched off. */
@@ -33,7 +32,7 @@ const isMain = (m: EditorMode) => m === "live" || m === "preview";
 
 export default function EditorToolbar({
   mode, setMode, editorRef, activeTab, toolbarMenu, setToolbarMenu,
-  setCenter, openInRightPane, exportNote, saveTab, kanban = true,
+  setCenter, exportNote, saveTab, kanban = true,
 }: Props) {
   return (
     <div className="editor-toolbar">
@@ -124,14 +123,6 @@ export default function EditorToolbar({
                 <Icon name="list" size={14} /> Vista Kanban
               </button>
             )}
-            <button
-              onClick={() => {
-                setToolbarMenu(() => false);
-                openInRightPane(activeTab);
-              }}
-            >
-              <Icon name="split" size={14} /> Apri a lato
-            </button>
             <span className="menu-divider" />
             <button
               onClick={() => {
