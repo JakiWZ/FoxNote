@@ -702,6 +702,8 @@ export default function App() {
         closeTab={closeTab}
         onNavBack={navBackClick}
         onNavForward={navForwardClick}
+        onNewTab={() => { setPaletteCmd(false); setPalette(true); }}
+        onSplit={() => {}}
         openFile={openFile}
         recent={recent}
         openDailyNote={openDailyNote}

@@ -1,0 +1,241 @@
+// A group's tab strip: back/forward buttons, one chip per open note and the
+// «+» / «▾» actions. The pieces are props-only so the split view can reuse
+// them. Double click pins a tab (its close button turns into a pin); pinned
+// tabs sort to the left. The recovered flag gets its own badge so a
+// partially-recovered note is visually distinct.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import Icon from "./Icon";
+import type { Tab } from "../../hooks/useTabs";
+
+export function TabChip({
+  tab, active, pinned, onSelect, onClose, onTogglePin, onMenu, draggable,
+}: {
+  tab: Tab;
+  active: boolean;
+  pinned: boolean;
+  onSelect: () => void;
+  onClose: () => void;
+  onTogglePin: () => void;
+  onMenu: (x: number, y: number) => void;
+  draggable?: boolean;
+}) {
+  return (
+    <div
+      className={"tab" + (active ? " active" : "")}
+      draggable={draggable}
+      onClick={onSelect}
+      onDoubleClick={onTogglePin}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onMenu(e.clientX, e.clientY);
+      }}
+      title={
+        tab.recovered
+          ? "Testo recuperato da una nota danneggiata: ha dei vuoti e non viene salvato da solo"
+          : "Doppio click per fissare/sfissare"
+      }
+    >
+      {tab.dirty && <span className="dirty">●</span>}
+      <span>{tab.name}</span>
+      {tab.recovered && <span className="tab-recovered">recuperata</span>}
+      <button
+        className={pinned ? "pin" : "close"}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (pinned) onTogglePin();
+          else onClose();
+        }}
+      >
+        <Icon name={pinned ? "pin" : "x"} size={pinned ? 12 : 13} />
+      </button>
+    </div>
+  );
+}
+
+// Esc and the backdrop dismiss; the menu is nudged back inside the window.
+function useFloating(x: number, y: number, onDismiss: () => void) {
+  const dismissRef = useRef(onDismiss);
+  dismissRef.current = onDismiss;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && dismissRef.current();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+  useLayoutEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    setPos({
+      left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)),
+      top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)),
+    });
+  }, [x, y]);
+  return { ref, pos };
+}
+
+export function TabMenu({
+  x, y, pinned, canRight, onClose, onTogglePin, onSplit, onDismiss,
+}: {
+  x: number;
+  y: number;
+  pinned: boolean;
+  canRight: boolean;
+  onClose: () => void;
+  onTogglePin: () => void;
+  onSplit: (dir: "right" | "below") => void;
+  onDismiss: () => void;
+}) {
+  const { ref, pos } = useFloating(x, y, onDismiss);
+  const run = (fn: () => void) => () => {
+    fn();
+    onDismiss();
+  };
+  return (
+    <>
+      <div className="menu-backdrop" onClick={onDismiss} onContextMenu={(e) => { e.preventDefault(); onDismiss(); }} />
+      <div ref={ref} className="ctx-menu" style={pos} role="menu">
+        <button onClick={run(onClose)}>Chiudi</button>
+        <button onClick={run(onTogglePin)}>{pinned ? "Sfissa" : "Fissa"}</button>
+        <button
+          aria-disabled={!canRight}
+          title={canRight ? undefined : "Non c'è spazio per dividere a destra"}
+          className={canRight ? undefined : "disabled"}
+          onClick={canRight ? run(() => onSplit("right")) : undefined}
+        >
+          Dividi a destra
+        </button>
+        <button onClick={run(() => onSplit("below"))}>Dividi sotto</button>
+      </div>
+    </>
+  );
+}
+
+export function StripActions({
+  tabs, onNew, onPick,
+}: {
+  tabs: Tab[];
+  onNew: () => void;
+  onPick: (path: string) => void;
+}) {
+  const [list, setList] = useState<{ x: number; y: number } | null>(null);
+  return (
+    <div className="strip-actions">
+      <button className="navbtn" aria-label="Nuova scheda" title="Nuova scheda" onClick={onNew}>
+        <Icon name="plus" size={15} />
+      </button>
+      <button
+        className="navbtn"
+        aria-label="Schede aperte"
+        title="Schede aperte"
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setList({ x: r.left, y: r.bottom });
+        }}
+      >
+        <Icon name="chevronDown" size={15} />
+      </button>
+      {list && (
+        <TabList x={list.x} y={list.y} tabs={tabs} onPick={onPick} onDismiss={() => setList(null)} />
+      )}
+    </div>
+  );
+}
+
+function TabList({
+  x, y, tabs, onPick, onDismiss,
+}: {
+  x: number;
+  y: number;
+  tabs: Tab[];
+  onPick: (path: string) => void;
+  onDismiss: () => void;
+}) {
+  const { ref, pos } = useFloating(x, y, onDismiss);
+  return (
+    <>
+      <div className="menu-backdrop" onClick={onDismiss} />
+      <div ref={ref} className="ctx-menu" style={pos} role="menu">
+        {tabs.map((t) => (
+          <button
+            key={t.path}
+            onClick={() => {
+              onPick(t.path);
+              onDismiss();
+            }}
+          >
+            {t.name}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+interface Props {
+  tabs: Tab[];
+  activePath: string | null;
+  pinned: Set<string>;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onNavBack: () => void;
+  onNavForward: () => void;
+  setActivePath: (p: string) => void;
+  setPinned: (updater: (p: Set<string>) => Set<string>) => void;
+  closeTab: (path: string) => void;
+  onNew: () => void;
+  onSplit: (path: string, dir: "right" | "below") => void;
+  canRight: boolean;
+}
+
+export default function PaneTabs({
+  tabs, activePath, pinned, canGoBack, canGoForward, onNavBack, onNavForward,
+  setActivePath, setPinned, closeTab, onNew, onSplit, canRight,
+}: Props) {
+  const [menu, setMenu] = useState<{ path: string; x: number; y: number } | null>(null);
+  const sorted = [...tabs].sort(
+    (a, b) => (pinned.has(b.path) ? 1 : 0) - (pinned.has(a.path) ? 1 : 0)
+  );
+  const togglePin = (path: string) =>
+    setPinned((p) => {
+      const n = new Set(p);
+      if (n.has(path)) n.delete(path);
+      else n.add(path);
+      return n;
+    });
+  return (
+    <div className="tabbar">
+      <button className="navbtn" disabled={!canGoBack} title="Indietro" onClick={onNavBack}>
+        <Icon name="arrowLeft" size={15} />
+      </button>
+      <button className="navbtn" disabled={!canGoForward} title="Avanti" onClick={onNavForward}>
+        <Icon name="arrowRight" size={15} />
+      </button>
+      {sorted.map((t) => (
+        <TabChip
+          key={t.path}
+          tab={t}
+          active={t.path === activePath}
+          pinned={pinned.has(t.path)}
+          onSelect={() => setActivePath(t.path)}
+          onClose={() => closeTab(t.path)}
+          onTogglePin={() => togglePin(t.path)}
+          onMenu={(x, y) => setMenu({ path: t.path, x, y })}
+        />
+      ))}
+      <StripActions tabs={sorted} onNew={onNew} onPick={setActivePath} />
+      {menu && (
+        <TabMenu
+          x={menu.x}
+          y={menu.y}
+          pinned={pinned.has(menu.path)}
+          canRight={canRight}
+          onClose={() => closeTab(menu.path)}
+          onTogglePin={() => togglePin(menu.path)}
+          onSplit={(dir) => onSplit(menu.path, dir)}
+          onDismiss={() => setMenu(null)}
+        />
+      )}
+    </div>
+  );
+}

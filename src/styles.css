@@ -1932,3 +1932,11 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
 }
 .bar-customize label:hover { background: var(--bg-hover); }
 .bar-customize-title { padding: 6px 9px 4px; font-size: 11px; color: var(--text-muted); }
+
+/* Tab strip actions and menu */
+.strip-actions {
+  display: flex; margin-left: auto; position: sticky; right: 0;
+  background: var(--bg-sidebar);
+}
+.ctx-menu button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.ctx-menu button[aria-disabled="true"]:hover { background: none; }

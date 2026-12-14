@@ -3,12 +3,12 @@
 // area centrale (CenterView o editor + tabbar), terminale opzionale,
 // sidepanel destro, ActivityBar di deistra. App.tsx passa le props già
 // preparate; MainShell non possiede stato.
-import { Suspense, lazy, useDeferredValue, useMemo, useState, type CSSProperties, type MutableRefObject } from "react";
+import { Suspense, lazy, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 import type { TerminalRequest } from "../terminal/TerminalPanel";
 import ActivityBar from "../panels/ActivityBar";
 import PanelHost, { type PanelHostProps } from "../panels/PanelHost";
 import VaultSwitcher from "../panels/VaultSwitcher";
-import TabBar from "./TabBar";
+import PaneTabs from "./PaneTabs";
 import CenterView from "../views/CenterView";
 import EditorArea from "../editor/EditorArea";
 import Icon from "./Icon";
@@ -19,6 +19,7 @@ import BarButton from "./BarButton";
 import type { FoxChatState } from "../ai/FoxChat";
 import type { PanelLayout } from "../../lib/panels";
 import { movePanel, togglePanel, visibleLayout } from "../../lib/panels";
+import { canSplit } from "../../lib/panes";
 import { featureOn } from "../../lib/modules";
 import type { Tab } from "../../hooks/useTabs";
 import type { EditorHandle } from "../editor/Editor";
@@ -98,6 +99,8 @@ export interface MainShellProps {
   setActivePath: (p: string) => void;
   setPinned: (updater: (p: Set<string>) => Set<string>) => void;
   closeTab: (path: string) => void;
+  onNewTab: () => void;
+  onSplit: (path: string, dir: "right" | "below") => void;
   onNavBack: () => void;
   onNavForward: () => void;
   openFile: (path: string) => void | Promise<void>;
@@ -178,7 +181,7 @@ export default function MainShell(props: MainShellProps) {
     onFitReady, onFit, canvasPath, canvasKey, canvasData, saveCanvas, canvasFlush,
     mdFiles, vault,
     tabs, activePath, activeTab, pinned, canGoBack, canGoForward,
-    setActivePath, setPinned, closeTab, onNavBack, onNavForward, openFile,
+    setActivePath, setPinned, closeTab, onNewTab, onSplit, onNavBack, onNavForward, openFile,
     recent, openDailyNote,
     mode, setMode, editorRef, toolbarMenu, setToolbarMenu, setCenter,
     openInRightPane, exportNote, saveTab, settings, updateContent, notify,
@@ -192,6 +195,19 @@ export default function MainShell(props: MainShellProps) {
   const shown = visibleLayout(layout, on);
   const terminalOn = on("terminal");
   const showTerminal = terminalOpen && terminalOn;
+  // The editor area's size decides whether a right split still leaves two
+  // panes wide enough.
+  const mainRef = useRef<HTMLDivElement>(null);
+  const [canRight, setCanRight] = useState(true);
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) =>
+      setCanRight(canSplit("right", { width: e.contentRect.width, height: e.contentRect.height }))
+    );
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const [terminalAt, setTerminalAt] = useState<TerminalRequest | null>(null);
   const openTerminalAt = (dir: string) => {
     setTerminalAt((prev) => ({ dir, seq: (prev?.seq ?? 0) + 1 }));
@@ -237,7 +253,7 @@ export default function MainShell(props: MainShellProps) {
         )}
 
         {/* Main area */}
-        <div className="main">
+        <div className="main" ref={mainRef}>
           <Lazy>
             <CenterView
               center={center}
@@ -278,7 +294,7 @@ export default function MainShell(props: MainShellProps) {
             />
             {(center === "editor" || (center === "kanban" && !activeTab)) && (
               <>
-                <TabBar
+                <PaneTabs
                   tabs={tabs}
                   activePath={activePath}
                   pinned={pinned}
@@ -289,6 +305,9 @@ export default function MainShell(props: MainShellProps) {
                   closeTab={closeTab}
                   onNavBack={onNavBack}
                   onNavForward={onNavForward}
+                  onNew={onNewTab}
+                  onSplit={onSplit}
+                  canRight={canRight}
                 />
 
                 {activeTab ? (
