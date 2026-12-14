@@ -30,6 +30,9 @@ describe("FoxNote — vista divisa", () => {
     await $(".cm-content").waitForExist({ timeout: 10_000 });
   });
 
+  // The saved layout and vault must not leak into the next spec file.
+  after(() => browser.execute(() => localStorage.clear()));
+
   it("«Dividi a destra» apre due pannelli con lo stesso titolo", async () => {
     await $(".tab").click({ button: "right" });
     await $("//button[text()='Dividi a destra']").click();
@@ -46,10 +49,13 @@ describe("FoxNote — vista divisa", () => {
   });
 
   it("il testo scritto nel primo pannello compare nel secondo", async () => {
-    const [first, second] = await $$("[data-pane-note] .cm-content");
-    await first.click();
+    await $$("[data-pane-note] .cm-content")[0].click();
     await browser.keys("testo condiviso");
-    await browser.waitUntil(async () => (await second.getText()).includes("testo condiviso"), {
+    // Queried each time: the pane may re-render while the text arrives.
+    await browser.waitUntil(async () => {
+      const second = (await $$("[data-pane-note] .cm-content"))[1];
+      return !!second && (await second.getText()).includes("testo condiviso");
+    }, {
       timeout: 10_000,
       timeoutMsg: "il secondo pannello non mostra il testo",
     });
