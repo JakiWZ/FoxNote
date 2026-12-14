@@ -3,6 +3,7 @@ import { act, render } from "@testing-library/react";
 import { useState } from "react";
 import { Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { undo } from "@codemirror/commands";
 import Editor from "./Editor";
 
 const base = {
@@ -66,5 +67,21 @@ describe("Editor — testo esterno e digitazione", () => {
     act(() => view.dispatch({ changes: { from: 4, insert: "!" } }));
     expect(toString).toHaveBeenCalledTimes(1);
     toString.mockRestore();
+  });
+  // Same note in two panes: Cmd+Z in one pane reverted the words typed in the other.
+  it.fails("undo leaves text that came from outside and undoes the local edit", () => {
+    const onChange = vi.fn();
+    const { container, rerender } = render(<Editor {...base} content="uno due" onChange={onChange} />);
+    const view = viewOf(container);
+    act(() => view.dispatch({ changes: { from: 0, insert: "X" } }));
+    rerender(<Editor {...base} content="Xuno due tre" onChange={onChange} />);
+    act(() => {
+      undo(view);
+    });
+    expect(view.state.doc.toString()).toBe("uno due tre");
+    act(() => {
+      undo(view);
+    });
+    expect(view.state.doc.toString()).toBe("uno due tre");
   });
 });
