@@ -30,6 +30,12 @@ describe("loadSettings", () => {
     expect(s.barHidden).toEqual([]);
   });
 
+  it("shows the note toolbar by default and resets a garbage stored value", () => {
+    expect(loadSettings().paneToolbar).toBe(true);
+    localStorage.setItem("foxnote.settings", JSON.stringify({ paneToolbar: "no" }));
+    expect(loadSettings().paneToolbar).toBe(true);
+  });
+
   it.each(["agent", "", 7, null])("falls back to fast for the stored chat model %j", (v) => {
     localStorage.setItem("foxnote.settings", JSON.stringify({ aiChatModel: v }));
     expect(loadSettings().aiChatModel).toBe("fast");

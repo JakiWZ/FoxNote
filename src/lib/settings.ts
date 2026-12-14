@@ -87,6 +87,8 @@ export interface Settings {
   featuresOff: string[];
   barHidden: string[];
   barLabels: boolean;
+  /** Mode switch and formatting buttons above each note. */
+  paneToolbar: boolean;
   // --- Local AI through the bundled engine. Off by default: it needs a model download.
   aiEnabled: boolean;
   /** Show the floating fox that opens the AI chat. */
@@ -131,6 +133,7 @@ export const DEFAULT_SETTINGS: Settings = {
   featuresOff: [],
   barHidden: [],
   barLabels: true,
+  paneToolbar: true,
   aiEnabled: false,
   aiShowFox: true,
   aiChatModel: "fast",
@@ -180,6 +183,7 @@ export function loadSettings(): Settings {
     merged.featuresOff = parseFeaturesOff(merged.featuresOff);
     merged.barHidden = parseBarHidden(merged.barHidden);
     if (typeof merged.barLabels !== "boolean") merged.barLabels = true;
+    if (typeof merged.paneToolbar !== "boolean") merged.paneToolbar = true;
     // Replaced by aiChatModel: do not carry it along or save it back.
     delete (merged as { aiModel?: unknown }).aiModel;
     return merged;

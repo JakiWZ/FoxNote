@@ -232,6 +232,19 @@ export const SETTING_DEFS: SettingDef[] = [
   },
   {
     cat: "aspetto",
+    title: "Barra strumenti nelle note",
+    hint: "Spegnila per vedere solo il testo.",
+    render: (d, set) => (
+      <input
+        type="checkbox"
+        aria-label="Barra strumenti nelle note"
+        checked={d.paneToolbar}
+        onChange={(e) => set("paneToolbar", e.target.checked)}
+      />
+    ),
+  },
+  {
+    cat: "aspetto",
     group: "Carattere",
     title: "Font interfaccia",
     hint: "Menu, barra laterale e pannelli.",

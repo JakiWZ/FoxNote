@@ -3,7 +3,7 @@
 // portals that do not re-render with their parent, so the data comes by
 // context. Only the focused pane drives App's editorRef (AI, fox, palette),
 // its toolbar menu and its backlinks.
-import { createContext, useContext, useRef, type ComponentProps } from "react";
+import { createContext, useContext, useRef, useState, type ComponentProps } from "react";
 import EditorArea from "./EditorArea";
 import type { EditorHandle } from "./Editor";
 import { pathOf } from "../../lib/panes";
@@ -34,12 +34,16 @@ export function usePaneContext(): PaneCtx {
 export default function PaneNote({ id }: { id: string }) {
   const { tabs, focusedId, area } = usePaneContext();
   const own = useRef<EditorHandle>(null);
+  // Seeded from the shared mode once; each pane then switches on its own.
+  const [mode, setMode] = useState(area.mode);
   const path = pathOf(id);
   const focused = id === focusedId;
   return (
     <div className="pane-note" data-pane-note>
       <EditorArea
         {...area}
+        mode={mode}
+        setMode={setMode}
         activeTab={tabs.find((t) => t.path === path) ?? null}
         editorRef={focused ? area.editorRef : own}
         toolbarMenu={focused && area.toolbarMenu}

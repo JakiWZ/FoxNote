@@ -104,4 +104,16 @@ describe("SettingsModal — Aspetto", () => {
     fireEvent.click(screen.getByRole("button", { name: "Salva" }));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ barLabels: true }));
   });
+
+  it("switches the note toolbar off and saves it", () => {
+    const onSave = vi.fn();
+    render(<SettingsModal settings={DEFAULT_SETTINGS} onSave={onSave} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /Aspetto/ }));
+    expect(screen.getByText("Spegnila per vedere solo il testo.")).toBeTruthy();
+    const box = screen.getByRole("checkbox", { name: "Barra strumenti nelle note" }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "Salva" }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ paneToolbar: false }));
+  });
 });
