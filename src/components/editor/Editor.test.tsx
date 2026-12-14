@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, render } from "@testing-library/react";
 import { useState } from "react";
 import { Text } from "@codemirror/state";
@@ -86,19 +86,72 @@ describe("Editor — testo esterno e digitazione", () => {
   });
 });
 
+// jsdom has no layout: stand in for what CodeMirror measures, so that its
+// measure cycle (which restores a scroll) runs; without this it throws.
+function standInLayout() {
+  const defs: [object, string, PropertyDescriptor][] = [
+    [Range.prototype, "getClientRects", { configurable: true, value: () => [] }],
+    [Range.prototype, "getBoundingClientRect", { configurable: true, value: () => new DOMRect() }],
+    [HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 300 }],
+  ];
+  for (const [target, name, desc] of defs) Object.defineProperty(target, name, desc);
+  return () => {
+    for (const [target, name] of defs) delete (target as Record<string, unknown>)[name];
+  };
+}
+
 // Going from one pane to two (and back) mounts a new editor for the same note.
 describe("Editor — cursor kept across a remount", () => {
-  it("a note shown again keeps its selection and scroll", () => {
+  let standDown: () => void;
+  beforeAll(() => (standDown = standInLayout()));
+  afterAll(() => standDown());
+  // The browser scrolls, then tells the editor.
+  const scroll = (view: EditorView, top: number) => {
+    view.scrollDOM.scrollTop = top;
+    view.scrollDOM.dispatchEvent(new Event("scroll"));
+  };
+  // CodeMirror restores a scroll in its measure cycle, on a later frame.
+  const frames = () =>
+    act(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
+  it("a note shown again keeps its selection and scroll", async () => {
     const props = { ...base, path: "/v/place.md", content: "uno due tre", onChange: () => {} };
     const first = render(<Editor {...props} />);
     const view = viewOf(first.container);
     act(() => view.dispatch({ selection: { anchor: 4, head: 7 } }));
-    view.scrollDOM.scrollTop = 40;
+    scroll(view, 40);
     first.unmount();
     const again = viewOf(render(<Editor {...props} />).container);
+    await frames();
     expect(again.state.selection.main.anchor).toBe(4);
     expect(again.state.selection.main.head).toBe(7);
     expect(again.scrollDOM.scrollTop).toBe(40);
+  });
+
+  // Bug: the scroll was read in the effect's cleanup, which React runs once
+  // the editor is off the page, where a browser reports scrollTop 0.
+  it.fails("keeps the scroll seen while the editor was shown", async () => {
+    const props = { ...base, path: "/v/away.md", content: "uno due tre", onChange: () => {} };
+    const first = render(<Editor {...props} />);
+    const view = viewOf(first.container);
+    scroll(view, 40);
+    // What a browser reports once React has taken the editor off the page.
+    view.scrollDOM.scrollTop = 0;
+    first.unmount();
+    const again = viewOf(render(<Editor {...props} />).container);
+    await frames();
+    expect(again.scrollDOM.scrollTop).toBe(40);
+  });
+
+  it("a note shown again that never scrolled starts at the top", async () => {
+    const props = { ...base, path: "/v/top.md", content: "uno due tre", onChange: () => {} };
+    const first = render(<Editor {...props} />);
+    act(() => viewOf(first.container).dispatch({ selection: { anchor: 5 } }));
+    first.unmount();
+    const again = viewOf(render(<Editor {...props} />).container);
+    await frames();
+    expect(again.state.selection.main.head).toBe(5);
+    expect(again.scrollDOM.scrollTop).toBe(0);
   });
 
   it("a note that got shorter meanwhile puts the cursor at its end", () => {
