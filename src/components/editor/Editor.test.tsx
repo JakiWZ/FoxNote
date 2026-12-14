@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, render } from "@testing-library/react";
 import { useState } from "react";
 import { Text } from "@codemirror/state";
@@ -122,6 +122,7 @@ describe("Editor — cursor kept across a remount", () => {
   let closePage: () => void;
   beforeAll(() => (closePage = pageOfLines()));
   afterAll(() => closePage());
+  afterEach(() => vi.unstubAllGlobals());
   // The browser scrolls, then tells the editor.
   const scroll = (view: EditorView, top: number) => {
     view.scrollDOM.scrollTop = top;
@@ -190,7 +191,6 @@ describe("Editor — cursor kept across a remount", () => {
     view.scrollDOM.scrollTop = 0;
     onScreen.get(view.contentDOM)!([{ intersectionRatio: 0 }]);
     first.unmount();
-    vi.unstubAllGlobals();
     const again = viewOf(render(<Editor {...props} />).container);
     await frames();
     expect(again.scrollDOM.scrollTop).toBe(50);
