@@ -69,7 +69,7 @@ describe("Editor — testo esterno e digitazione", () => {
     toString.mockRestore();
   });
   // Same note in two panes: Cmd+Z in one pane reverted the words typed in the other.
-  it.fails("undo leaves text that came from outside and undoes the local edit", () => {
+  it("undo leaves text that came from outside and undoes the local edit", () => {
     const onChange = vi.fn();
     const { container, rerender } = render(<Editor {...base} content="uno due" onChange={onChange} />);
     const view = viewOf(container);

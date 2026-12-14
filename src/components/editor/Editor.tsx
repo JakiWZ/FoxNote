@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, forwardRef } from "react";
-import { Annotation, EditorState, EditorSelection, type SelectionRange } from "@codemirror/state";
+import { Annotation, EditorState, EditorSelection, Transaction, type SelectionRange } from "@codemirror/state";
 import { EditorView, keymap, highlightActiveLine, lineNumbers } from "@codemirror/view";
 import { autocompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from "@codemirror/commands";
@@ -323,7 +323,8 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       // A minimal edit, not a full replace, so the cursor survives (the same note can be open in two panes).
       view.dispatch({
         changes: change,
-        annotations: fromOutside.of(true),
+        // Kept out of the undo history: Cmd+Z here must not revert words typed in another pane.
+        annotations: [fromOutside.of(true), Transaction.addToHistory.of(false)],
       });
     }
   }, [content]);
