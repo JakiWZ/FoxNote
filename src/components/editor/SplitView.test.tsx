@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useState } from "react";
 import SplitView, { type SplitViewProps } from "./SplitView";
 import { PaneContext, type PaneCtx } from "./PaneNote";
-import type { OpenWhere, SplitDir } from "../../hooks/usePanes";
+import { usePanes, type OpenWhere, type SplitDir } from "../../hooks/usePanes";
+import type { Tab } from "../../hooks/useTabs";
 
 // jsdom has no layout: Dockview only needs the observer to exist. With
 // `area` set it reports that size, so Dockview lays its groups out.
@@ -120,19 +121,28 @@ describe("SplitView — remembered layout", () => {
   });
 });
 
-// The start splits A to the right: two columns, the copy on the right focused.
-async function sized(width: number, height: number) {
+// jsdom has no layout: the observer reports `area` while `run` mounts.
+async function withSize<T>(width: number, height: number, run: () => Promise<T>): Promise<T> {
   area = { width, height };
   // Dockview skips a resize while the element looks hidden (no offsetParent).
   const shown = vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(document.body);
-  const s = setup(false);
-  await waitFor(() => expect(s.open()).not.toBeNull());
-  // The observer answers on a timer and Dockview lays out on the next frame.
-  await act(() => new Promise((r) => setTimeout(r, 50)));
-  area = null;
-  shown.mockRestore();
-  return s;
+  try {
+    return await run();
+  } finally {
+    // The observer answers on a timer and Dockview lays out on the next frame.
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    area = null;
+    shown.mockRestore();
+  }
 }
+
+// The start splits A to the right: two columns, the copy on the right focused.
+const sized = (width: number, height: number) =>
+  withSize(width, height, async () => {
+    const s = setup(false);
+    await waitFor(() => expect(s.open()).not.toBeNull());
+    return s;
+  });
 
 type Leaf = { data: { views: string[] } };
 const lastLayout = (props: SplitViewProps) =>
@@ -175,6 +185,85 @@ describe("SplitView — minimum pane size", () => {
     await sized(1200, 300);
     fireEvent.contextMenu(screen.getAllByText("/v/A.md")[0]);
     expect(screen.getByText("Dividi sotto").closest("button")!.getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
+// The real hook and the real Dockview together: where a copy goes depends on
+// which comes first, the note becoming active or the copy being added.
+async function flow() {
+  let panes!: ReturnType<typeof usePanes>;
+  let last: unknown;
+  function Harness() {
+    const [tabs, setTabs] = useState<Tab[]>(["/v/A.md", "/v/B.md", "/v/C.md"].map(tab));
+    const [activePath, setActivePath] = useState<string | null>("/v/A.md");
+    panes = usePanes({
+      vault: "/v",
+      tabs,
+      setTabs,
+      activePath,
+      setActivePath,
+      // As useTabs on an open note: it only makes the note the active one.
+      openFile: async (path) => {
+        setActivePath(path);
+        return "note";
+      },
+      closeTab: async () => true,
+    });
+    const { start } = panes;
+    return (
+      <>
+        {/* From a click, as in the app: React makes the note active before openToRight goes on. */}
+        <button onClick={() => void panes.openToRight("/v/B.md", "beside")}>beside</button>
+        <button onClick={() => void panes.openToRight("/v/B.md", "right")}>right</button>
+        {start && (
+          <PaneContext.Provider value={{ tabs, pinned: new Set<string>(), activePath, area: {} } as unknown as PaneCtx}>
+            <SplitView
+              start={start}
+              onLayout={(s, layout) => {
+                last = layout;
+                panes.onLayout(s, layout);
+              }}
+              onCollapse={panes.collapse}
+              onRestored={panes.onRestored}
+              onClosePanel={panes.closePanel}
+              registerOpen={panes.registerOpen}
+              registerSplit={panes.registerSplit}
+              registerFollow={panes.registerFollow}
+              renderNote={() => null}
+            />
+          </PaneContext.Provider>
+        )}
+      </>
+    );
+  }
+  const views = () => (last as { grid: { root: { data: Leaf[] } } }).grid.root.data.map((l) => l.data.views);
+  const mount = async () => {
+    render(<Harness />);
+    act(() => panes.startSplit("/v/A.md", "right"));
+    // Two groups: A, B and C on the left, a copy of A on the right.
+    await waitFor(() => expect(screen.getAllByText("/v/A.md")).toHaveLength(2));
+    return { views };
+  };
+  return withSize(1200, 800, mount);
+}
+
+describe("SplitView — a copy of a note shown in the other group", () => {
+  // Bug: openFile made the note active first, the split view followed it to its
+  // other pane, and the copy was added to the focused pane, hiding its note.
+  it.fails("open beside adds it to the group next to the focused one", async () => {
+    const { views } = await flow();
+    fireEvent.click(screen.getByText("beside"));
+    await waitFor(() => {
+      const [next, focused] = views();
+      expect(next).toContain("/v/B.md#2");
+      expect(focused).toEqual(["/v/A.md#2"]);
+    });
+  });
+
+  it.fails("open to the right adds a column next to the focused pane", async () => {
+    const { views } = await flow();
+    fireEvent.click(screen.getByText("right"));
+    await waitFor(() => expect(views()).toEqual([["/v/A.md", "/v/B.md", "/v/C.md"], ["/v/A.md#2"], ["/v/B.md#2"]]));
   });
 });
 
