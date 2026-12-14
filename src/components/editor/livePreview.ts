@@ -59,11 +59,16 @@ const hrLine = Decoration.line({ class: "cm-hr" });
 const hideMarksPlugin = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
+    tree: ReturnType<typeof syntaxTree>;
     constructor(view: EditorView) {
+      this.tree = syntaxTree(view.state);
       this.decorations = this.build(view);
     }
     update(u: ViewUpdate) {
-      if (u.docChanged || u.selectionSet || u.viewportChanged) {
+      const tree = syntaxTree(u.state);
+      // The tree also arrives on its own, after a far jump: as CodeMirror's own highlighter, look again.
+      if (u.docChanged || u.selectionSet || u.viewportChanged || tree !== this.tree) {
+        this.tree = tree;
         this.decorations = this.build(u.view);
       }
     }

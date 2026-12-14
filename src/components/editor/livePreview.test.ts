@@ -629,7 +629,7 @@ describe("livePreview con i titoli", () => {
   // marks of the headings showed. The plugin had built its decorations before
   // the parser reached that part of the note, and did not look again when the
   // tree arrived, on a transaction of its own.
-  it.fails("hides the marks of a heading the parser reaches after the editor is shown", async () => {
+  it("hides the marks of a heading the parser reaches after the editor is shown", async () => {
     // jsdom has no layout: CodeMirror's measure cycle throws without the first,
     // and sees no line without the second.
     Object.defineProperty(Range.prototype, "getClientRects", { configurable: true, value: () => [] });
