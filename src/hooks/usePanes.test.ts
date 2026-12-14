@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { usePanes } from "./usePanes";
 import { loadPaneLayout, savePaneLayout } from "../lib/panes";
@@ -318,4 +318,51 @@ describe("usePanes — remembered layout", () => {
     expect(result.current.panes.split).toBe(false);
     expect(localStorage.getItem("foxnote.panes./v")).toBeNull();
   });
+
+  // Bug: the restore went on opening the old vault's notes after a switch.
+  it.fails("restore stops opening notes once the vault has changed", async () => {
+    localStorage.setItem("foxnote.panes./v", JSON.stringify(saved));
+    let finish!: (v: string) => void;
+    const openFile = vi.fn(async (p: string) => {
+      void p;
+      return "note";
+    });
+    openFile.mockImplementationOnce(() => new Promise<string>((r) => (finish = r)));
+    const hook = renderHook(
+      ({ vault }) => {
+        const [tabs, setTabs] = useState<Tab[]>([]);
+        const [activePath, setActivePath] = useState<string | null>(null);
+        return usePanes({ vault, tabs, setTabs, activePath, setActivePath, openFile, closeTab: async () => {} });
+      },
+      { initialProps: { vault: "/v" } }
+    );
+    let done!: Promise<boolean>;
+    act(() => {
+      done = hook.result.current.restore("/v");
+    });
+    hook.rerender({ vault: "/w" });
+    await act(async () => {
+      finish("note");
+      await done;
+    });
+    expect(openFile).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.split).toBe(false);
+  });
+
+  // Bug: a layout Dockview could not load was not handed back to the tab list.
+  it.fails("restore answers false and forgets the layout when the split view cannot load it", async () => {
+    localStorage.setItem("foxnote.panes./v", JSON.stringify(saved));
+    const { result } = setup([], null);
+    let done!: Promise<boolean>;
+    await act(async () => {
+      done = result.current.panes.restore("/v");
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.panes.split).toBe(true));
+    act(() => (result.current.panes as unknown as { onRestored: (ok: boolean) => void }).onRestored(false));
+    await expect(done).resolves.toBe(false);
+    expect(result.current.panes.split).toBe(false);
+    expect(localStorage.getItem("foxnote.panes./v")).toBeNull();
+  });
 });
+

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import {
   useVaultTabs,
   loadVaultTabs,
@@ -230,4 +230,34 @@ describe("useVaultTabs — layout diviso ricordato", () => {
     h.rerender({ tabs: [tab] });
     await waitFor(() => expect(loadVaultTabs(VAULT_A).paths).toEqual([tab.path]));
   });
+
+  // Bug: a layout Dockview could not load left the tab list unrestored.
+  it.fails("reopens the tab list when the split view cannot load the remembered layout", async () => {
+    saveVaultTabs(VAULT_A, ["/a/x.md", "/a/y.md"], "/a/y.md");
+    const layout = {
+      grid: {
+        root: { type: "branch", data: [{ type: "leaf", data: { id: "1", views: ["/a/z.md"], activeView: "/a/z.md" }, size: 900 }] },
+        width: 900,
+        height: 600,
+        orientation: "HORIZONTAL",
+      },
+      panels: {},
+    };
+    localStorage.setItem("foxnote.panes." + VAULT_A, JSON.stringify(layout));
+    const openFile = vi.fn(async () => "note");
+    const setActivePath = vi.fn();
+    const { result } = renderHook(() => {
+      const panes = usePanes({
+        vault: VAULT_A, tabs: [], setTabs: () => {}, activePath: null, setActivePath, openFile, closeTab: async () => {},
+      });
+      useVaultTabs(VAULT_A, [], null, openFile, setActivePath, panes.restore);
+      return panes;
+    });
+    await waitFor(() => expect(result.current.split).toBe(true));
+    act(() => (result.current as unknown as { onRestored: (ok: boolean) => void }).onRestored(false));
+    await waitFor(() => expect(setActivePath).toHaveBeenLastCalledWith("/a/y.md"));
+    expect(openFile.mock.calls.map((c) => (c as unknown[])[0])).toEqual(["/a/z.md", "/a/x.md", "/a/y.md"]);
+    expect(localStorage.getItem("foxnote.panes." + VAULT_A)).toBeNull();
+  });
 });
+
