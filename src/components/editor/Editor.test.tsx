@@ -86,25 +86,42 @@ describe("Editor — testo esterno e digitazione", () => {
   });
 });
 
-// jsdom has no layout: stand in for what CodeMirror measures, so that its
-// measure cycle (which restores a scroll) runs; without this it throws.
-function standInLayout() {
-  const defs: [object, string, PropertyDescriptor][] = [
-    [Range.prototype, "getClientRects", { configurable: true, value: () => [] }],
-    [Range.prototype, "getBoundingClientRect", { configurable: true, value: () => new DOMRect() }],
-    [HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 300 }],
-  ];
-  for (const [target, name, desc] of defs) Object.defineProperty(target, name, desc);
+// jsdom has no layout. These stand in for the shapes CodeMirror measures, as
+// a page of 20-pixel lines, so that its measure cycle runs: that is where it
+// restores a scroll.
+function pageOfLines() {
+  const top = (node: Node | Range) => {
+    const origin = node instanceof Range ? node.startContainer : node;
+    const line = (origin instanceof Element ? origin : origin.parentElement)?.closest(".cm-line");
+    return line?.parentElement ? 20 * [...line.parentElement.children].indexOf(line) : 0;
+  };
+  const rect = (node: Node | Range) => new DOMRect(0, top(node), 500, 20);
+  Object.defineProperty(Range.prototype, "getClientRects", {
+    configurable: true,
+    value(this: Range) {
+      return [rect(this)];
+    },
+  });
+  const shapes = vi
+    .spyOn(Element.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: Element) {
+      return rect(this);
+    });
+  const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
   return () => {
-    for (const [target, name] of defs) delete (target as Record<string, unknown>)[name];
+    delete (Range.prototype as unknown as Record<string, unknown>).getClientRects;
+    shapes.mockRestore();
+    height.mockRestore();
   };
 }
 
 // Going from one pane to two (and back) mounts a new editor for the same note.
 describe("Editor — cursor kept across a remount", () => {
-  let standDown: () => void;
-  beforeAll(() => (standDown = standInLayout()));
-  afterAll(() => standDown());
+  // Long enough to scroll.
+  const longNote = "uno\ndue\ntre\nquattro\ncinque\nsei\nsette\notto";
+  let closePage: () => void;
+  beforeAll(() => (closePage = pageOfLines()));
+  afterAll(() => closePage());
   // The browser scrolls, then tells the editor.
   const scroll = (view: EditorView, top: number) => {
     view.scrollDOM.scrollTop = top;
@@ -115,32 +132,35 @@ describe("Editor — cursor kept across a remount", () => {
     act(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
   it("a note shown again keeps its selection and scroll", async () => {
-    const props = { ...base, path: "/v/place.md", content: "uno due tre", onChange: () => {} };
+    const props = { ...base, path: "/v/place.md", content: longNote, onChange: () => {} };
     const first = render(<Editor {...props} />);
     const view = viewOf(first.container);
     act(() => view.dispatch({ selection: { anchor: 4, head: 7 } }));
-    scroll(view, 40);
+    // CodeMirror keeps the place in the text, from measured lines.
+    await frames();
+    scroll(view, 50);
     first.unmount();
     const again = viewOf(render(<Editor {...props} />).container);
     await frames();
     expect(again.state.selection.main.anchor).toBe(4);
     expect(again.state.selection.main.head).toBe(7);
-    expect(again.scrollDOM.scrollTop).toBe(40);
+    expect(again.scrollDOM.scrollTop).toBe(50);
   });
 
   // Bug: the scroll was read in the effect's cleanup, which React runs once
   // the editor is off the page, where a browser reports scrollTop 0.
-  it.fails("keeps the scroll seen while the editor was shown", async () => {
-    const props = { ...base, path: "/v/away.md", content: "uno due tre", onChange: () => {} };
+  it("keeps the scroll seen while the editor was shown", async () => {
+    const props = { ...base, path: "/v/away.md", content: longNote, onChange: () => {} };
     const first = render(<Editor {...props} />);
     const view = viewOf(first.container);
-    scroll(view, 40);
+    await frames();
+    scroll(view, 50);
     // What a browser reports once React has taken the editor off the page.
     view.scrollDOM.scrollTop = 0;
     first.unmount();
     const again = viewOf(render(<Editor {...props} />).container);
     await frames();
-    expect(again.scrollDOM.scrollTop).toBe(40);
+    expect(again.scrollDOM.scrollTop).toBe(50);
   });
 
   it("a note shown again that never scrolled starts at the top", async () => {

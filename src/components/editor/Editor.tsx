@@ -20,7 +20,8 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 /** Marks the doc changes that come from the `content` prop, not from typing. */
 const fromOutside = Annotation.define<boolean>();
 /** Cursor and scroll of each note's last editor: one pane ↔ two remounts it. */
-const lastPlace = new Map<string, { anchor: number; head: number; scrollTop: number }>();
+type Place = { anchor: number; head: number; scroll: ReturnType<EditorView["scrollSnapshot"]> | null };
+const lastPlace = new Map<string, Place>();
 interface Props {
   path: string;
   content: string;
@@ -214,6 +215,11 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       },
     ]);
 
+    const place = lastPlace.get(path);
+    // Kept as the editor scrolls: React runs the cleanup below once the editor
+    // is off the page, and a browser then reports its scroll as 0.
+    let scroll = place?.scroll ?? null;
+
     const extensions = [
       history(),
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
@@ -239,6 +245,10 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       wikilinkField(() => getKnownNotesRef.current?.() ?? new Set<string>()),
       pasteAs(),
       EditorView.domEventHandlers({
+        scroll(_event, view) {
+          scroll = view.scrollSnapshot();
+          return false;
+        },
         // Obsidian live-preview behaviour:
         //  - Click on a wikilink that is on the SAME line as the editor cursor:
         //    the line is in "raw" editing mode, so a plain click must place the
@@ -302,20 +312,20 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
     const view = new EditorView({
       state: EditorState.create({ doc: content, extensions }),
       parent: hostRef.current,
+      // CodeMirror applies it once it has measured the lines.
+      scrollTo: scroll ?? undefined,
     });
     viewRef.current = view;
-    const place = lastPlace.get(path);
     if (place) {
       // The note may have got shorter while no editor showed it.
       const end = view.state.doc.length;
       view.dispatch({ selection: { anchor: Math.min(place.anchor, end), head: Math.min(place.head, end) } });
-      view.scrollDOM.scrollTop = place.scrollTop;
     }
 
     return () => {
       destroyed = true;
       const { anchor, head } = view.state.selection.main;
-      lastPlace.set(path, { anchor, head, scrollTop: view.scrollDOM.scrollTop });
+      lastPlace.set(path, { anchor, head, scroll });
       view.destroy();
       viewRef.current = null;
     };
