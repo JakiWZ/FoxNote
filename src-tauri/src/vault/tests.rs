@@ -3357,3 +3357,31 @@ fn delete_path_leaves_a_trashed_user_folder_called_dup1_whole() {
         "the user folder was opened up: {names:?}"
     );
 }
+
+// Failing on purpose until the fix. Same rule as `resolveNote` in the app: the
+// note in the linking note's folder, then the shallowest, then alphabetical.
+#[test]
+#[should_panic(expected = "a link to the other note was rewritten")]
+fn renaming_a_note_leaves_links_to_its_namesake_alone() {
+    let dir = tempdir("rename_namesake");
+    for folder in ["A", "B"] {
+        fs::create_dir(dir.join(folder)).unwrap();
+        fs::write(dir.join(folder).join("Nota.md"), "x").unwrap();
+    }
+    fs::write(dir.join("radice.md"), "[[Nota]]").unwrap(); // resolves to A/Nota
+    fs::write(dir.join("B/vicina.md"), "[[nota|qui]]").unwrap(); // resolves to B/Nota
+    rename_note_keyed(
+        &dir.to_string_lossy(),
+        &dir.join("A/Nota.md").to_string_lossy(),
+        "Nuova",
+        &no_keys(),
+    )
+    .unwrap();
+    let read = |p: &str| fs::read_to_string(dir.join(p)).unwrap();
+    assert_eq!(read("radice.md"), "[[Nuova]]");
+    assert_eq!(
+        read("B/vicina.md"),
+        "[[nota|qui]]",
+        "a link to the other note was rewritten"
+    );
+}
