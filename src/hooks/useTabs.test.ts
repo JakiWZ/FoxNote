@@ -668,3 +668,47 @@ describe("nota in attesa di risposta, quando si esce o si chiude", () => {
     expect(result.current.tabs).toHaveLength(1);
   });
 });
+
+describe("modifica esterna non ancora segnalata", () => {
+  async function editedOutside() {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+    const hook = await openNote();
+    act(() => hook.result.current.updateContent(NOTE, "uno mio"));
+    vi.mocked(readFile).mockResolvedValue("da fuori");
+    return hook;
+  }
+
+  it.fails("saveTab does not write over it", async () => {
+    const { result } = await editedOutside();
+    let ok: unknown;
+    await act(async () => void (ok = await result.current.saveTab(NOTE)));
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(ok).toBe(false);
+  });
+
+  it.fails("saveAll does not write over it and counts it", async () => {
+    const { result } = await editedOutside();
+    let left = 0;
+    await act(async () => void (left = await result.current.saveAll()));
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(left).toBe(1);
+  });
+
+  it.fails("closing the tab does not write over it", async () => {
+    const { result } = await editedOutside();
+    await act(async () => void (await result.current.closeTab(NOTE)));
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(result.current.tabs).toHaveLength(1);
+  });
+
+  it("keeping my text lets the next save through", async () => {
+    const { result } = await editedOutside();
+    await act(async () => void (await result.current.reloadFromDisk(NOTE)));
+    act(() => result.current.releaseDisk(NOTE));
+    await act(async () => void (await result.current.saveTab(NOTE)));
+    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno mio");
+  });
+});
