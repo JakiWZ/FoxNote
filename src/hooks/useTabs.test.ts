@@ -593,3 +593,21 @@ describe("testo scritto mentre saveAll salva", () => {
     expect(await left).toBe(1);
   });
 });
+
+describe("saveAll di una sola cartella", () => {
+  it.fails("writes only the notes at or under the path", async () => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+    const paths = ["/v/D/a.md", "/v/Da.md"];
+    const { result } = renderHook(() => useTabs("/v", opts));
+    for (const p of paths) await act(async () => void (await result.current.openFile(p)));
+    for (const p of paths) act(() => result.current.updateContent(p, "due"));
+    const saveAll = result.current.saveAll as (under?: string) => Promise<number>;
+    let left: unknown;
+    await act(async () => void (left = await saveAll("/v/D")));
+    expect(left).toBe(0);
+    expect(vi.mocked(writeFile).mock.calls.map((c) => c[1])).toEqual(["/v/D/a.md"]);
+  });
+});

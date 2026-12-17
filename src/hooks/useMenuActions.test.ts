@@ -5,7 +5,9 @@ import { useMenuActions, type MenuNode, type MenuOpsDeps } from "./useMenuAction
 const order: string[] = [];
 
 vi.mock("../lib/api", () => ({
-  deletePath: vi.fn(async () => {}),
+  deletePath: vi.fn(async () => {
+    order.push("delete");
+  }),
   cryptoNoteEncrypted: vi.fn(async () => false),
   cryptoCountNotes: vi.fn(async () => [2, 0]),
   cryptoEncryptFolder: vi.fn(async () => {
@@ -37,6 +39,7 @@ function setup(node: MenuNode, answer: string, confirm = true) {
       order.push("save");
     }),
     closeTab: vi.fn(),
+    saveUnder: vi.fn(async (_path: string) => (order.push("save"), 0)),
     isRecovered: vi.fn(() => false),
     followPath: vi.fn(),
     openFile: vi.fn(),
@@ -162,5 +165,26 @@ describe("cifra / togli cifratura", () => {
     await run("crypt");
     expect(order).toEqual([]);
     expect(deps.closeTab).not.toHaveBeenCalled();
+  });
+});
+
+describe("sposta nel cestino", () => {
+  const folder = { name: "D", path: "/v/D", is_dir: true };
+  beforeEach(() => void (order.length = 0));
+
+  it.fails("writes the unsaved text first, so the trashed copy has it", async () => {
+    const { deps, run } = setup(folder, "");
+    await run("delete");
+    expect(deps.saveUnder).toHaveBeenCalledWith("/v/D");
+    expect(order).toEqual(["save", "delete"]);
+  });
+
+  it.fails("asks again when that text cannot be saved, and stays on no", async () => {
+    const { deps, run } = setup(folder, "");
+    deps.saveUnder.mockResolvedValue(1);
+    deps.askConfirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await run("delete");
+    expect(order).toEqual([]);
+    expect(deps.followPath).not.toHaveBeenCalled();
   });
 });

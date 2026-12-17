@@ -33,7 +33,8 @@ beforeEach(() => {
     openFile: vi.fn(),
     refreshTree: vi.fn(),
     followPath: vi.fn(),
-  };
+    saveUnder: vi.fn(async () => 0),
+  } as ToolDeps;
 });
 
 const call = (name: string, args: unknown) =>
@@ -389,6 +390,14 @@ describe("prepareCall", () => {
     const out = await p.run();
     await out.undo!();
     expect(deps.settings.uiFontSize).toBe(15);
+  });
+
+  it.fails("does not trash a note whose typed text cannot be saved", async () => {
+    Object.assign(deps, { saveUnder: vi.fn(async () => 1) });
+    const p = call("delete_note", { path: "a" });
+    if (!p.ok) throw new Error(p.error);
+    await expect(p.run()).rejects.toThrow("non salvat");
+    expect(api.deletePath).not.toHaveBeenCalled();
   });
 
   it("closes the tab of a note it moves to the trash", async () => {
