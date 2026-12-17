@@ -3300,3 +3300,19 @@ fn write_atomic_refuses_a_read_only_file() {
     assert!(res.is_err(), "a read-only file was overwritten");
     assert_eq!(text, "originale");
 }
+
+#[test]
+#[cfg(unix)]
+#[should_panic(expected = "raw system error")]
+fn write_atomic_explains_a_denied_write() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir("atomic_denied_message");
+    let file = dir.join("nota.md");
+    fs::write(&file, "originale").unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let err = write_atomic(&file, b"x").unwrap_err();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(err.contains("permesso negato"), "raw system error: {err}");
+}
