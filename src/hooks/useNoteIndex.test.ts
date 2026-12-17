@@ -39,7 +39,7 @@ describe("risoluzione dei [[link]]", () => {
 });
 
 // The backend's `link_target` orders the same way: a rename rewrites the links that open the note.
-it.fails("a pari profondità ordina come il backend, non secondo la lingua", () => {
+it("a pari profondità ordina come il backend, non secondo la lingua", () => {
   const i = index("/v/Èta/Nota.md", "/v/zeta/Nota.md");
   expect(resolveNote(i, "Nota", null)).toBe("/v/zeta/Nota.md");
 });

@@ -35,9 +35,11 @@ export function resolveNote(
     const sameDir = candidates.find((c) => dirOf(c) === dirOf(fromPath));
     if (sameDir) return sameDir;
   }
+  // By character code, like `link_target` in the backend: not by locale.
+  const key = (p: string) => p.toLowerCase();
   return [...candidates].sort((a, b) => {
     const depthDiff = a.split("/").length - b.split("/").length;
-    return depthDiff !== 0 ? depthDiff : a.localeCompare(b);
+    return depthDiff !== 0 ? depthDiff : key(a) < key(b) ? -1 : 1;
   })[0];
 }
 
