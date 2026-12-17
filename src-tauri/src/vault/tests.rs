@@ -3303,7 +3303,6 @@ fn write_atomic_refuses_a_read_only_file() {
 
 #[test]
 #[cfg(unix)]
-#[should_panic(expected = "raw system error")]
 fn write_atomic_explains_a_denied_write() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempdir("atomic_denied_message");

@@ -190,14 +190,28 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     };
     if let Err(e) = write() {
         let _ = fs::remove_file(&tmp);
-        return Err(e.to_string());
+        return Err(save_error(e));
     }
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        e.to_string()
+        save_error(e)
     })?;
     index::mark(path);
     Ok(())
+}
+
+/// What the user reads; the system's own words only go to the log.
+fn save_error(e: std::io::Error) -> String {
+    use std::io::ErrorKind;
+    eprintln!("write_atomic: {e}");
+    match e.kind() {
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => {
+            "permesso negato: controlla che la cartella non sia in sola lettura"
+        }
+        ErrorKind::StorageFull => "il disco è pieno",
+        _ => "scrittura non riuscita",
+    }
+    .into()
 }
 
 // ---- Controlli sui percorsi ----
