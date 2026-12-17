@@ -1,26 +1,21 @@
 // The split view: Dockview groups, each with FoxNote's own tab strip. Loaded
 // with React.lazy on the first split, so this is the only file that imports
-// dockview-react. Each panel (id `path` or `path#n`) shows one note; note
+// dockview-react at run time (paneParts only takes its types). Each panel (id `path` or `path#n`) shows one note; note
 // text and the rules live outside (useTabs, usePanes), reached through
 // PaneContext because Dockview renders panels as portals that do not
 // re-render with this component.
 import "dockview-react/dist/styles/dockview.css";
-import { createContext, useContext, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, type ReactNode } from "react";
 import {
   DockviewReact,
-  type AddPanelOptions,
   type DockviewApi,
   type DockviewReadyEvent,
   type DockviewTheme,
-  type IDockviewHeaderActionsProps,
-  type IDockviewPanelHeaderProps,
-  type IDockviewPanelProps,
   type SerializedDockview,
 } from "dockview-react";
 import { usePaneContext } from "./PaneNote";
-import { NavButtons, StripActions, TabChip, TabMenu, togglePinned } from "../shell/PaneTabs";
-import { MIN_PANE_H, MIN_PANE_W, canDrop, canSplit, panelId, pathOf } from "../../lib/panes";
+import { GroupActions, NavActions, NotePanel, NoteTab, ViewContext, addNote, inActiveGroup } from "./paneParts";
+import { MIN_PANE_H, MIN_PANE_W, canDrop, canSplit, pathOf } from "../../lib/panes";
 import type { OpenWhere, PanesState, SplitDir, SplitStart } from "../../hooks/usePanes";
 
 export interface SplitViewProps {
@@ -45,119 +40,6 @@ export interface SplitViewProps {
 // Our own class instead of a Dockview theme: styles.css maps its --dv-*
 // variables to FoxNote's, so dark and light follow the app.
 const theme: DockviewTheme = { name: "foxnote", className: "dv-foxnote" };
-
-const ViewContext = createContext<MutableRefObject<SplitViewProps> | null>(null);
-function useView(): SplitViewProps {
-  const ref = useContext(ViewContext);
-  if (!ref) throw new Error("ViewContext missing");
-  return ref.current;
-}
-
-function addNote(api: DockviewApi, path: string, position?: AddPanelOptions["position"]) {
-  const id = panelId(path, new Set(api.panels.map((p) => p.id)));
-  return api.addPanel({ id, component: "note", position });
-}
-
-const inActiveGroup = (api: DockviewApi): AddPanelOptions["position"] =>
-  api.activeGroup && { referenceGroup: api.activeGroup, direction: "within" };
-
-function NotePanel({ api }: IDockviewPanelProps) {
-  const { renderNote } = useView();
-  // Hidden tabs mount no editor, as in the single view.
-  const [visible, setVisible] = useState(api.isVisible);
-  useEffect(() => {
-    const d = api.onDidVisibilityChange((e) => setVisible(e.isVisible));
-    return () => d.dispose();
-  }, [api]);
-  // Toolbar buttons take no focus in WebKit, so a click must focus the pane.
-  return (
-    <div className="pane-host" onPointerDownCapture={() => api.setActive()}>
-      {visible && renderNote(api.id)}
-    </div>
-  );
-}
-
-function NoteTab({ api, containerApi }: IDockviewPanelHeaderProps) {
-  const { tabs, pinned, setPinned } = usePaneContext();
-  const { onClosePanel } = useView();
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const path = pathOf(api.id);
-  const tab = tabs.find((t) => t.path === path);
-  if (!tab) return null;
-  const togglePin = () => setPinned(togglePinned(path));
-  const group = api.group;
-  const close = async () => {
-    const i = group.panels.findIndex((p) => p.id === api.id);
-    const next = group.panels[i + 1] ?? group.panels[i - 1];
-    const focused = containerApi.activePanel?.id === api.id;
-    if (!(await onClosePanel(api.id))) return;
-    // Focus the neighbour: closing the note's tab made useTabs' last tab the
-    // active note, which would pull focus to another group.
-    if (focused) next?.api.setActive();
-    // The tab's own removal may have taken it already.
-    if (containerApi.getPanel(api.id)) api.close();
-  };
-  return (
-    <>
-      {/* Dockview owns the drag and marks the shown tab with .dv-active-tab. */}
-      <TabChip
-        tab={tab}
-        active={false}
-        pinned={pinned.has(path)}
-        onSelect={() => api.setActive()}
-        onClose={() => void close()}
-        onTogglePin={togglePin}
-        onMenu={(x, y) => setMenu({ x, y })}
-      />
-      {/* Portal: the tab strip is transformed, which would anchor a fixed menu to it. */}
-      {menu && createPortal(
-        <TabMenu
-          x={menu.x}
-          y={menu.y}
-          pinned={pinned.has(path)}
-          canRight={canSplit("right", { width: group.api.width, height: group.api.height })}
-          canBelow={canSplit("below", { width: group.api.width, height: group.api.height })}
-          onClose={() => void close()}
-          onTogglePin={togglePin}
-          onSplit={(dir: SplitDir) => addNote(containerApi, path, { referenceGroup: group, direction: dir })}
-          onDismiss={() => setMenu(null)}
-        />,
-        document.body
-      )}
-    </>
-  );
-}
-
-// Back/forward (global history) only in the focused group, before its tabs.
-function NavActions({ isGroupActive }: IDockviewHeaderActionsProps) {
-  const { canGoBack, canGoForward, onNavBack, onNavForward } = usePaneContext();
-  if (!isGroupActive) return null;
-  return (
-    <div className="pane-nav">
-      <NavButtons canGoBack={canGoBack} canGoForward={canGoForward} onNavBack={onNavBack} onNavForward={onNavForward} />
-    </div>
-  );
-}
-
-function GroupActions({ panels, group, containerApi }: IDockviewHeaderActionsProps) {
-  const { tabs, onNew } = usePaneContext();
-  // Keyed by panel id: a group can hold two copies of one note.
-  const list = panels.flatMap((p) => {
-    const t = tabs.find((x) => x.path === pathOf(p.id));
-    return t ? [{ ...t, path: p.id }] : [];
-  });
-  return (
-    <StripActions
-      tabs={list}
-      showCount
-      onNew={() => {
-        group.api.setActive();
-        onNew();
-      }}
-      onPick={(id) => containerApi.getPanel(id)?.api.setActive()}
-    />
-  );
-}
 
 const components = { note: NotePanel };
 
