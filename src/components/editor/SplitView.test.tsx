@@ -253,16 +253,15 @@ async function flow() {
 describe("SplitView — a copy of a note shown in the other group", () => {
   // Bug: openFile made the note active first, the split view followed it to its
   // other pane, and the copy was added to the focused pane, hiding its note.
-  it("open beside adds it to the group next to the focused one", async () => {
+  it("open beside shows the tab the group next to the focused one already has", async () => {
     const { panes, views } = await flow();
     fireEvent.click(screen.getByText("beside"));
     await waitFor(() => {
       const [next, focused] = views();
-      expect(next).toContain("/v/B.md#2");
+      expect(next).toEqual(["/v/A.md", "/v/B.md", "/v/C.md"]);
       expect(focused).toEqual(["/v/A.md#2"]);
     });
-    // As any copy, it gets the focus.
-    await waitFor(() => expect(panes().focusedId).toBe("/v/B.md#2"));
+    await waitFor(() => expect(panes().focusedId).toBe("/v/B.md"));
   });
 
   it("open to the right adds a column next to the focused pane", async () => {
@@ -315,7 +314,19 @@ describe("SplitView — hidden tabs", () => {
 });
 
 describe("SplitView — open beside a pane that has the note", () => {
-  it.fails("shows that tab instead of adding a second one", async () => {
+  it("adds the note to the other pane when it is not there", async () => {
+    const { props, open } = setup(false);
+    await waitFor(() => expect(open()).not.toBeNull());
+    act(() => open()!("/v/C.md", "beside"));
+    await waitFor(() =>
+      expect(vi.mocked(props.onLayout).mock.lastCall?.[0]).toEqual({
+        panelIds: ["/v/A.md", "/v/B.md", "/v/C.md", "/v/A.md#2"],
+        focusedId: "/v/C.md",
+      })
+    );
+  });
+
+  it("shows that tab instead of adding a second one", async () => {
     const { props, open } = setup(false);
     await waitFor(() => expect(open()).not.toBeNull());
     // Focus is on the right pane, holding a copy of A; the left one already has B.

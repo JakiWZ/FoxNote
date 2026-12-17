@@ -90,7 +90,9 @@ export default function SplitView(props: SplitViewProps) {
     registerOpen((path, where) => {
       const group = api.activeGroup;
       const other = api.groups.find((g) => g !== group);
-      if (where === "beside" && other) addNote(api, path, { referenceGroup: other, direction: "within" });
+      const there = other?.panels.find((p) => pathOf(p.id) === path);
+      if (where === "beside" && there) there.api.setActive();
+      else if (where === "beside" && other) addNote(api, path, { referenceGroup: other, direction: "within" });
       // Too narrow for a new column: a tab in the focused pane, not a clipped sliver.
       else if (group && canSplit("right", { width: group.api.width, height: group.api.height }))
         addNote(api, path, { referenceGroup: group, direction: "right" });
