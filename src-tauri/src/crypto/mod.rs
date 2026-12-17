@@ -204,6 +204,7 @@ pub fn crypto_encrypt_folder(
     crate::vault::assert_within(Path::new(&root), Path::new(&dir))?;
 
     let mut fatte = 0;
+    let mut fallite = 0;
     for p in crate::vault::notes_under(&dir) {
         let bytes = match fs::read(&p) {
             Ok(b) => b,
@@ -217,11 +218,22 @@ pub fn crypto_encrypt_folder(
         };
         // Si procede nota per nota: se una fallisce, le altre restano fatte e
         // nessuna resta a metà, perché la scrittura è atomica.
-        if crate::vault::write_atomic(&p, &encrypt_text(sk, &text)?).is_ok() {
-            fatte += 1;
+        match crate::vault::write_atomic(&p, &encrypt_text(sk, &text)?) {
+            Ok(()) => fatte += 1,
+            Err(_) => fallite += 1,
         }
     }
-    Ok(fatte)
+    folder_outcome(fatte, fallite, "restano in chiaro")
+}
+
+/// A note left behind must be said: a count alone reads as "the whole folder is done".
+pub(crate) fn folder_outcome(done: usize, failed: usize, left: &str) -> Result<usize, String> {
+    if failed == 0 {
+        return Ok(done);
+    }
+    Err(format!(
+        "{done} note convertite, {failed} {left}: controlla che non siano in sola lettura"
+    ))
 }
 
 /// L'inverso: riporta in chiaro tutte le note cifrate sotto `dir`.
@@ -238,6 +250,7 @@ pub fn crypto_decrypt_folder(
     crate::vault::assert_within(Path::new(&root), Path::new(&dir))?;
 
     let mut fatte = 0;
+    let mut fallite = 0;
     for p in crate::vault::notes_under(&dir) {
         let bytes = match fs::read(&p) {
             Ok(b) => b,
@@ -250,11 +263,12 @@ pub fn crypto_decrypt_folder(
         let Ok(text) = decrypt_any(&keys, &bytes) else {
             continue;
         };
-        if crate::vault::write_atomic(&p, text.as_bytes()).is_ok() {
-            fatte += 1;
+        match crate::vault::write_atomic(&p, text.as_bytes()) {
+            Ok(()) => fatte += 1,
+            Err(_) => fallite += 1,
         }
     }
-    Ok(fatte)
+    folder_outcome(fatte, fallite, "restano cifrate")
 }
 
 /// Recupera quanto è possibile da una nota danneggiata, marcando i buchi.

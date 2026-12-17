@@ -3283,7 +3283,6 @@ fn trashing_next_to_a_trashed_broken_symlink_keeps_both() {
 }
 
 #[test]
-#[should_panic(expected = "a read-only file was overwritten")]
 fn write_atomic_refuses_a_read_only_file() {
     let dir = tempdir("atomic_readonly_file");
     let file = dir.join("nota.md");

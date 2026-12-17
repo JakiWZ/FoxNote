@@ -176,6 +176,10 @@ pub(crate) fn tmp_path(path: &Path) -> Result<PathBuf, String> {
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
 
+    // The rename below only needs a writable folder, so it would replace a protected file.
+    if fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
+        return Err("il file è in sola lettura".into());
+    }
     let tmp = tmp_path(path)?;
 
     let write = || -> std::io::Result<()> {
