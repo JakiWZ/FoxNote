@@ -315,13 +315,13 @@ export function useTabs(
   );
 
   /**
-   * Writes every edited tab now, before leaving the vault or
-   * quitting. Returns how many notes are still unsaved (failed or recovered).
+   * Writes every edited tab now, before leaving the vault or quitting; with
+   * `under`, only that note or that folder's notes. Returns how many notes are still unsaved (failed or recovered).
    */
-  const saveAll = useCallback(async () => {
+  const saveAll = useCallback(async (under?: string) => {
     const root = vaultRef.current ?? "";
-    const tabs = tabsRef.current;
-    const edited = tabs.filter((t) => t.dirty && !t.recovered);
+    const inScope = (t: Tab) => !under || t.path === under || t.path.startsWith(`${under}/`);
+    const edited = tabsRef.current.filter((t) => inScope(t) && t.dirty && !t.recovered);
     const written: Tab[] = [];
     // One at a time.
     for (const t of edited) {
@@ -340,7 +340,7 @@ export function useTabs(
     setTabs((ts) => ts.map(clean));
     // Looked up again: a tab typed into meanwhile is not saved yet.
     return tabsRef.current.filter(
-      (t) => t.dirty && !written.some((w) => w.path === t.path && w.content === t.content)
+      (t) => inScope(t) && t.dirty && !written.some((w) => w.path === t.path && w.content === t.content)
     ).length;
   }, []);
 

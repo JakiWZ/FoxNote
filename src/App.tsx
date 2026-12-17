@@ -391,6 +391,7 @@ export default function App() {
     askConfirm,
     closeTab,
     saveTab,
+    saveUnder: saveAll,
     isRecovered: (path) => tabs.some((t) => t.path === path && !!t.recovered),
     followPath: followAll,
     openFile,
@@ -584,6 +585,7 @@ export default function App() {
             openFile,
             refreshTree: () => refreshTree(vault),
             followPath: followAll,
+            saveUnder: saveAll,
           }
         : null;
   });

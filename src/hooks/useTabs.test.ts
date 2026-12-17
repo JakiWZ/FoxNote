@@ -595,7 +595,7 @@ describe("testo scritto mentre saveAll salva", () => {
 });
 
 describe("saveAll di una sola cartella", () => {
-  it.fails("writes only the notes at or under the path", async () => {
+  it("writes only the notes at or under the path", async () => {
     localStorage.clear();
     vi.mocked(writeFile).mockReset();
     vi.mocked(readFile).mockReset();

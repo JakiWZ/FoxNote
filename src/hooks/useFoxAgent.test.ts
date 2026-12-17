@@ -56,6 +56,7 @@ function setup() {
     openFile: vi.fn(),
     refreshTree: vi.fn(),
     followPath: vi.fn(),
+  saveUnder: vi.fn(async () => 0),
   };
   const hook = renderHook(() =>
     useFoxChat({

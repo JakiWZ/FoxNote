@@ -24,6 +24,8 @@ export interface ToolDeps {
   refreshTree: () => void | Promise<void>;
   /** Moves open tabs from one path to another; `null` closes them. */
   followPath: (from: string, to: string | null) => void;
+  /** Writes the edited notes at or under `path`; how many stay unsaved. */
+  saveUnder: (path: string) => Promise<number>;
 }
 
 export interface ToolOutcome {
@@ -385,6 +387,9 @@ export const TOOLS: Tool[] = [
         risk: "confirm",
         summary: `Sposta ${path} nel cestino`,
         run: async () => {
+          if ((await deps.saveUnder(abs(deps, path))) > 0) {
+            throw new Error(`${path} ha modifiche non salvate: non l'ho spostata.`);
+          }
           await deletePath(deps.vault, abs(deps, path));
           deps.followPath(abs(deps, path), null);
           await deps.refreshTree();

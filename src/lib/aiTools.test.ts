@@ -392,7 +392,7 @@ describe("prepareCall", () => {
     expect(deps.settings.uiFontSize).toBe(15);
   });
 
-  it.fails("does not trash a note whose typed text cannot be saved", async () => {
+  it("does not trash a note whose typed text cannot be saved", async () => {
     Object.assign(deps, { saveUnder: vi.fn(async () => 1) });
     const p = call("delete_note", { path: "a" });
     if (!p.ok) throw new Error(p.error);

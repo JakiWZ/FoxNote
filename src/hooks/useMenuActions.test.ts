@@ -172,14 +172,14 @@ describe("sposta nel cestino", () => {
   const folder = { name: "D", path: "/v/D", is_dir: true };
   beforeEach(() => void (order.length = 0));
 
-  it.fails("writes the unsaved text first, so the trashed copy has it", async () => {
+  it("writes the unsaved text first, so the trashed copy has it", async () => {
     const { deps, run } = setup(folder, "");
     await run("delete");
     expect(deps.saveUnder).toHaveBeenCalledWith("/v/D");
     expect(order).toEqual(["save", "delete"]);
   });
 
-  it.fails("asks again when that text cannot be saved, and stays on no", async () => {
+  it("asks again when that text cannot be saved, and stays on no", async () => {
     const { deps, run } = setup(folder, "");
     deps.saveUnder.mockResolvedValue(1);
     deps.askConfirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);

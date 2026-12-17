@@ -32,7 +32,9 @@ export interface MenuOpsDeps {
   refreshTree: (root: string) => Promise<void>;
   notify: (msg: string) => void;
   askInput: (title: string, initial?: string) => Promise<string | null>;
-  askConfirm: (title: string) => Promise<boolean>;
+  askConfirm: (title: string, message?: string, options?: { destructive?: boolean }) => Promise<boolean>;
+  /** Writes the edited notes at or under `path`; how many stay unsaved. */
+  saveUnder: (path: string) => Promise<number>;
   closeTab: (path: string) => void;
   /** False if the text could not be written. */
   saveTab: (path: string) => Promise<unknown>;
@@ -51,7 +53,7 @@ export interface MenuOpsDeps {
 export function useMenuActions(deps: MenuOpsDeps) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const {
-    vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, isRecovered, followPath, openFile,
+    vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, isRecovered, saveUnder, followPath, openFile,
     openToRight, createFile, createFolder, toggleStar, renamePath,
   } = deps;
 
@@ -190,6 +192,12 @@ export function useMenuActions(deps: MenuOpsDeps) {
         }
       } else if (action === "delete") {
         if (await askConfirm(`Spostare "${node.name}" nel cestino (.trash)?`)) {
+          // The trashed copy must hold what was typed, not the last autosave.
+          if ((await saveUnder(node.path)) > 0 && !(await askConfirm(
+            "Spostare comunque?",
+            "Alcune modifiche non si salvano: nel cestino andrebbe la versione precedente.",
+            { destructive: true }
+          ))) return;
           await deletePath(vault, node.path);
           followPath(node.path, null);
           await refreshTree(vault);
@@ -198,7 +206,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
     } catch (e) {
       notify(String(e));
     }
-  }, [menu, vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, isRecovered, followPath, openFile, openToRight, createFile, createFolder, toggleStar, renamePath]);
+  }, [menu, vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, isRecovered, saveUnder, followPath, openFile, openToRight, createFile, createFolder, toggleStar, renamePath]);
 
   return { menu, setMenu, runMenuAction };
 }
