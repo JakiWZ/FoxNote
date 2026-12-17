@@ -233,13 +233,13 @@ describe("toggleTask", () => {
     expect(tab()).toMatchObject({ content: "- [x] uno\ntesto", dirty: false, saved: "- [x] uno\ntesto" });
   });
 
-  it.fails("stays unsaved when the write fails", async () => {
+  it("stays unsaved when the write fails", async () => {
     const { run, tab } = withTab({}, async () => Promise.reject(new Error("read only")));
     await run();
     expect(tab()).toMatchObject({ content: "- [x] uno\ntesto", dirty: true, saved: "- [ ] uno" });
   });
 
-  it.fails("never writes a recovered note on its own", async () => {
+  it("never writes a recovered note on its own", async () => {
     const { run, tab, deps } = withTab({ recovered: true });
     await run();
     expect(deps.writeFile).not.toHaveBeenCalled();

@@ -211,9 +211,10 @@ export function useFileOps(deps: FileOpsDeps) {
     // on the latest state, not a `tabs` closure that can go stale when two
     // toggles (or a toggle and an autosave) race each other. (Bug fix.)
     let next: string | null = null;
+    let recovered = false;
     // flushSync: React may defer an updater to the next render (it does when
     // other updates are pending, e.g. a keystroke in the same batch). Then
-    // `next` was still null here and the tab showed "saved" with nothing on disk.
+    // `next` was still null here and nothing reached the disk.
     flushSync(() =>
       setTabs((ts) =>
         ts.map((t) => {
@@ -221,20 +222,26 @@ export function useFileOps(deps: FileOpsDeps) {
           const content = toggleTaskAt(t.content, index);
           if (content === null) return t;
           next = content;
-          // We persist immediately, so clear dirty. The CodeMirror editor is
-          // reconciled by its external-content effect (Editor.tsx) on the new
-          // `content` prop.
-          return { ...t, content, saved: content, dirty: false };
+          recovered = !!t.recovered;
+          // Unsaved until the write succeeds. The CodeMirror editor is
+          // reconciled by its external-content effect (Editor.tsx).
+          return { ...t, content, dirty: true };
         })
       )
     );
-    if (next === null) return;
+    // A recovered note is never saved on its own.
+    if (next === null || recovered) return;
     try {
       await writeFile(path, next);
-      localStorage.removeItem(draftKey(path));
     } catch (e) {
       notify(`Errore nel salvataggio: ${String(e)}`);
+      return;
     }
+    const written: string = next;
+    setTabs((ts) =>
+      ts.map((t) => (t.path === path ? { ...t, saved: written, dirty: t.content !== written } : t))
+    );
+    localStorage.removeItem(draftKey(path));
   }, [setTabs, writeFile, notify]);
 
   // Move a file/folder into another directory (drag & drop).
