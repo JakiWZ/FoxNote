@@ -516,6 +516,20 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "AddrInUse")]
+    fn the_fake_server_waits_for_a_port_taken_for_a_moment() {
+        let _serial = serial();
+        let held = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = held.local_addr().unwrap().port();
+        let release = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            drop(held);
+        });
+        serve_health(port);
+        release.join().unwrap();
+    }
+
+    #[test]
     fn keys_are_random_hex() {
         let (a, b) = (new_key(), new_key());
         assert_eq!(a.len(), 32);
