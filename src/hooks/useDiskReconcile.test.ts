@@ -68,7 +68,7 @@ describe("useDiskReconcile", () => {
 });
 
 describe("la domanda sulla modifica esterna", () => {
-  it.fails("is asked once however many events arrive, and its answer counts", async () => {
+  it("is asked once however many events arrive, and its answer counts", async () => {
     let answer!: (ok: boolean) => void;
     const { deps, rerender } = setup("dirty");
     deps.askConfirm.mockImplementation(() => new Promise<boolean>((r) => (answer = r)));
@@ -81,7 +81,7 @@ describe("la domanda sulla modifica esterna", () => {
     await waitFor(() => expect(deps.forceReload).toHaveBeenCalledWith("/v/A.md"));
   });
 
-  it.fails("does not put Return on the choice that loses the typed text", async () => {
+  it("does not put Return on the choice that loses the typed text", async () => {
     const { deps, rerender } = setup("dirty", false);
     rerender({ refreshKey: 1 });
     await waitFor(() => expect(deps.askConfirm).toHaveBeenCalled());

@@ -10,7 +10,7 @@ export interface DiskReconcileDeps {
   view: string;
   reloadFromDisk: (path: string) => Promise<ReloadStatus>;
   forceReload: (path: string) => Promise<void>;
-  askConfirm: (message: string) => Promise<boolean>;
+  askConfirm: (title: string, message?: string, options?: { destructive?: boolean }) => Promise<boolean>;
 }
 
 // Reconcile the active note with disk whenever the watcher reports a vault
@@ -22,6 +22,8 @@ export interface DiskReconcileDeps {
 export function useDiskReconcile(deps: DiskReconcileDeps) {
   const ref = useRef(deps);
   ref.current = deps;
+  // Notes with the question open: more events must not stack more of them.
+  const asking = useRef(new Set<string>());
   const { vault, activePath, refreshKey, view } = deps;
   useEffect(() => {
     if (!vault || !activePath) return;
@@ -30,12 +32,17 @@ export function useDiskReconcile(deps: DiskReconcileDeps) {
       const { reloadFromDisk, askConfirm, forceReload } = ref.current;
       const status = await reloadFromDisk(activePath);
       if (cancelled) return;
-      if (status === "dirty") {
+      if (status === "dirty" && !asking.current.has(activePath)) {
+        asking.current.add(activePath);
         const ok = await askConfirm(
           "La nota attiva è stata modificata esternamente (git pull, un altro editor, " +
-            "sincronizzazione…). Ricaricarla? Le modifiche locali non salvate andranno perse."
+            "sincronizzazione…). Ricaricarla? Le modifiche locali non salvate andranno perse.",
+          undefined,
+          { destructive: true }
         );
-        if (!cancelled && ok) await forceReload(activePath);
+        asking.current.delete(activePath);
+        // Not `cancelled`: the answer is about this note even if the effect ran again.
+        if (ok) await forceReload(activePath);
       }
     })();
     return () => {
