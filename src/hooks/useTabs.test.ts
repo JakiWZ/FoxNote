@@ -556,3 +556,23 @@ describe("testo che rischia di sparire", () => {
     expect(result.current.tabs.map((t) => t.content)).toEqual(["uno due tre"]);
   });
 });
+
+describe("chiusura confermata di una nota recuperata", () => {
+  it("closes it without writing", async () => {
+    const api = await import("../lib/api");
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockRejectedValue("danneggiata");
+    vi.mocked(api.cryptoNoteEncrypted).mockResolvedValueOnce(true);
+    vi.mocked(api.cryptoStatus).mockResolvedValueOnce({ unlocked: true } as never);
+    vi.mocked(api.cryptoRecoverNote).mockResolvedValueOnce("pezzi");
+    const options = { ...opts, askConfirm: async () => true, onCorrupted: async () => true };
+    const { result } = renderHook(() => useTabs("/v", options));
+    await act(async () => void (await result.current.openFile(NOTE)));
+    act(() => result.current.updateContent(NOTE, "pezzi corretti"));
+    await act(async () => void (await result.current.closeTab(NOTE)));
+    expect(result.current.tabs).toEqual([]);
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+});
