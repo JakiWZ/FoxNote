@@ -742,7 +742,7 @@ it("a restored draft can still be saved", async () => {
   expect(writeFile).toHaveBeenCalled();
 });
 
-it.fails("counts a blocked save, so the question can be asked", async () => {
+it("counts a blocked save, so the question can be asked", async () => {
   localStorage.clear();
   vi.mocked(readFile).mockReset();
   vi.mocked(readFile).mockResolvedValue("uno");

@@ -184,6 +184,7 @@ export default function App() {
     forceReload,
     releaseDisk,
     noteChangedOutside,
+    blockedSaves,
     sealTabs,
   } = useTabs(vault, {
     notify,
@@ -246,7 +247,7 @@ export default function App() {
 
   // The view actually drawn: the reconcile must see the switch back to the editor.
   const view = shownView(settings.modules, center, settings.featuresOff);
-  useDiskReconcile({ vault, activePath, refreshKey, view, reloadFromDisk, forceReload, releaseDisk, askConfirm });
+  useDiskReconcile({ vault, activePath, refreshKey, view, reloadFromDisk, forceReload, releaseDisk, askConfirm, blockedSaves });
 
   // ---- Git automation (auto-commit, idle commit, pull on startup) ----
   // With the Git module off nothing runs: no timers, no pull on opening.

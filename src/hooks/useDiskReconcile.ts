@@ -6,6 +6,8 @@ export interface DiskReconcileDeps {
   vault: string | null;
   activePath: string | null;
   refreshKey: number;
+  /** Saves skipped because the file changed (see useTabs). */
+  blockedSaves: number;
   /** The center view: a Base or Kanban writes notes the watcher does not report. */
   view: string;
   reloadFromDisk: (path: string) => Promise<ReloadStatus>;
@@ -26,7 +28,7 @@ export function useDiskReconcile(deps: DiskReconcileDeps) {
   ref.current = deps;
   // Notes with the question open: more events must not stack more of them.
   const asking = useRef(new Set<string>());
-  const { vault, activePath, refreshKey, view } = deps;
+  const { vault, activePath, refreshKey, view, blockedSaves } = deps;
   useEffect(() => {
     if (!vault || !activePath) return;
     (async () => {
@@ -50,5 +52,5 @@ export function useDiskReconcile(deps: DiskReconcileDeps) {
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshKey, activePath, view]);
+  }, [refreshKey, activePath, view, blockedSaves]);
 }

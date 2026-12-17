@@ -7,6 +7,7 @@ function setup(status: Awaited<ReturnType<DiskReconcileDeps["reloadFromDisk"]>>,
     vault: "/v",
     activePath: "/v/A.md" as string | null,
     refreshKey: 0,
+    blockedSaves: 0,
     view: "editor",
     reloadFromDisk: vi.fn(async () => status),
     forceReload: vi.fn(async () => {}),
@@ -109,7 +110,7 @@ it("still asks about a note left while it was being read", async () => {
 });
 
 // The watcher event can go missing: a blocked save already knows the file changed.
-it.fails("asks when a save was blocked, without waiting for the watcher", async () => {
+it("asks when a save was blocked, without waiting for the watcher", async () => {
   const { deps, rerender } = setup("dirty", false);
   await waitFor(() => expect(deps.askConfirm).toHaveBeenCalledTimes(1));
   rerender({ blockedSaves: 1 } as Partial<DiskReconcileDeps>);
