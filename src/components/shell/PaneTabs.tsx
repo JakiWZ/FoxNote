@@ -37,7 +37,7 @@ export function TabChip({
       }
     >
       {tab.dirty && <span className="dirty">●</span>}
-      <span>{tab.name}</span>
+      <span className="tab-name">{tab.name}</span>
       {tab.recovered && <span className="tab-recovered">recuperata</span>}
       <button
         className={pinned ? "pin" : "close"}

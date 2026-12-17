@@ -285,6 +285,7 @@ body {
   white-space: nowrap; max-width: 220px;
 }
 .tab.active, .dv-active-tab .tab { background: var(--bg); color: var(--text); }
+.tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tab .dirty { color: var(--accent); }
 .tab .close { opacity: 0; border: none; background: none; color: inherit; cursor: pointer; font-size: 14px; }
 .tab:hover .close { opacity: .7; }
