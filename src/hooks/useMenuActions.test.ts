@@ -7,6 +7,10 @@ const order: string[] = [];
 vi.mock("../lib/api", () => ({
   deletePath: vi.fn(async () => {}),
   cryptoNoteEncrypted: vi.fn(async () => false),
+  cryptoCountNotes: vi.fn(async () => [2, 0]),
+  cryptoEncryptFolder: vi.fn(async () => {
+    throw "1 note convertite, 1 restano in chiaro";
+  }),
   cryptoEncryptNote: vi.fn(async () => {
     order.push("encrypt");
   }),
@@ -73,6 +77,14 @@ describe("menu del file tree", () => {
   });
 
   // Only ".md" is an extension here: "3.5" or "Dr. Rossi" are part of the name.
+  // The converted notes must show as encrypted, or their tabs keep writing plain drafts.
+  it.fails("a folder encrypted only in part still refreshes the tree", async () => {
+    const { deps, run } = setup({ name: "a", path: "/v/a", is_dir: true }, "");
+    await run("crypt");
+    expect(deps.notify).toHaveBeenCalledWith("1 note convertite, 1 restano in chiaro");
+    expect(deps.refreshTree).toHaveBeenCalled();
+  });
+
   it("a new note keeps a dot in its name", async () => {
     const { deps, run } = setup({ name: "v", path: "/v", is_dir: true }, "Verbale 3.5");
     await run("new-note");

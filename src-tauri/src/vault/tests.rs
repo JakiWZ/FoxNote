@@ -3315,3 +3315,19 @@ fn write_atomic_explains_a_denied_write() {
 
     assert!(err.contains("permesso negato"), "raw system error: {err}");
 }
+
+#[test]
+#[cfg(unix)]
+#[should_panic(expected = "the save widened the permissions")]
+fn write_atomic_keeps_the_permissions_of_the_file_it_replaces() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir("atomic_mode");
+    let file = dir.join("nota.md");
+    fs::write(&file, "originale").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+
+    write_atomic(&file, b"nuovo").unwrap();
+
+    let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "the save widened the permissions");
+}
