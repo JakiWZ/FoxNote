@@ -298,3 +298,12 @@ describe("SplitView — closing the only copy of a pane, right after the split",
     expect(panes().split).toBe(false);
   });
 });
+
+describe("SplitView — hidden tabs", () => {
+  it.fails("says how many tabs a pane holds, since a narrow one hides some", async () => {
+    setup(false);
+    await waitFor(() =>
+      expect(screen.getAllByLabelText("Schede aperte").map((b) => b.textContent)).toEqual(["2", ""])
+    );
+  });
+});
