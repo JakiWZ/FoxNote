@@ -35,6 +35,8 @@ export interface FileOpsDeps {
   openBeside: (path: string) => Promise<void> | void;
   /** Writes the edited notes at or under `path`. */
   saveUnder: (path: string) => Promise<number>;
+  /** True when another program changed the open note's file. */
+  changedOutside: (path: string) => Promise<boolean>;
 }
 
 export function useFileOps(deps: FileOpsDeps) {
@@ -42,6 +44,7 @@ export function useFileOps(deps: FileOpsDeps) {
     vault, settings, resolveNotePath, activePath, setTabs, followPath,
     setMode, refreshTree, notify,
     askInput, readFile, writeFile, createFile, openFile, openBeside, saveUnder,
+    changedOutside,
   } = deps;
 
   const ensureExt = (name: string) =>
@@ -240,6 +243,8 @@ export function useFileOps(deps: FileOpsDeps) {
     // A recovered note is never saved on its own.
     if (next === null || recovered) return;
     try {
+      // Left unsaved: the watcher follows, and the user is asked which text wins.
+      if (await changedOutside(path)) return;
       await writeFile(path, next);
     } catch (e) {
       notify(`Errore nel salvataggio: ${String(e)}`);
@@ -250,7 +255,7 @@ export function useFileOps(deps: FileOpsDeps) {
       ts.map((t) => (t.path === path ? { ...t, saved: written, dirty: t.content !== written } : t))
     );
     localStorage.removeItem(draftKey(path));
-  }, [setTabs, writeFile, notify]);
+  }, [setTabs, writeFile, notify, changedOutside]);
 
   // Move a file/folder into another directory (drag & drop).
   const moveNode = useCallback(async (from: string, toDir: string) => {

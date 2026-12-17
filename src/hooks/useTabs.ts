@@ -232,6 +232,11 @@ export function useTabs(
     return disk != null && disk !== tab.saved && disk !== tab.content && disk !== wrote.current.get(tab.path);
   }, []);
 
+  const noteChangedOutside = useCallback(async (path: string) => {
+    const tab = tabsRef.current.find((t) => t.path === path);
+    return !!tab && changedOutside(tab);
+  }, [changedOutside]);
+
   const confirmLoss = useCallback(async (why: string, question: string) => {
     // One question at a time: a double click must not stack two.
     if (!opts.askConfirm || askingClose.current) {
@@ -310,7 +315,10 @@ export function useTabs(
       if (!tab) return true;
       try {
         // Not written: the watcher follows, and the user is asked which text wins.
-        if (await changedOutside(tab)) return false;
+        if (await changedOutside(tab)) {
+          opts.notify(`«${tab.name}» non salvata: è stata modificata da un altro programma.`);
+          return false;
+        }
         wrote.current.set(p, tab.content);
         await writeFile(p, tab.content);
         // Text typed while the write was in flight is still unsaved.
@@ -541,6 +549,7 @@ export function useTabs(
     reloadFromDisk,
     forceReload,
     releaseDisk,
+    noteChangedOutside,
     sealTabs,
   };
 }

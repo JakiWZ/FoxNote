@@ -183,6 +183,7 @@ export default function App() {
     reloadFromDisk,
     forceReload,
     releaseDisk,
+    noteChangedOutside,
     sealTabs,
   } = useTabs(vault, {
     notify,
@@ -365,6 +366,7 @@ export default function App() {
 
   // ---- File operations (daily note, canvas, templates, export, ...) ----
   const fileOps = useFileOps({
+    changedOutside: noteChangedOutside,
     vault,
     settings: { dailyFolder: settings.dailyFolder, templateFolder: settings.templateFolder },
     resolveNotePath,

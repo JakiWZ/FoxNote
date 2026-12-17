@@ -255,7 +255,7 @@ describe("casella spuntata subito dopo aver scritto", () => {
     const save = vi.fn(async () => {});
     const { result } = renderHook(() => {
       const t = useTabs("/v", opts);
-      const ops = useFileOps({ ...t, vault: "/v", settings: { dailyFolder: "", templateFolder: "" }, writeFile: save, notify: () => {} } as unknown as FileOpsDeps);
+      const ops = useFileOps({ ...t, vault: "/v", settings: { dailyFolder: "", templateFolder: "" }, writeFile: save, changedOutside: t.noteChangedOutside, notify: () => {} } as unknown as FileOpsDeps);
       return { t, ops };
     });
     await act(async () => {
@@ -717,7 +717,7 @@ describe("modifica esterna non ancora segnalata", () => {
   });
 });
 
-it.fails("says why a note changed by another program was not saved", async () => {
+it("says why a note changed by another program was not saved", async () => {
   localStorage.clear();
   vi.mocked(readFile).mockReset();
   vi.mocked(readFile).mockResolvedValue("uno");

@@ -426,6 +426,12 @@ pub(crate) fn rename_note_keyed(
                 .is_some_and(|s| s.to_lowercase() == old_stem.to_lowercase())
         })
         .collect();
+    // By file identity: the caller may spell `from` in another case.
+    let meta = fs::symlink_metadata(from_path).map_err(|e| e.to_string())?;
+    let renamed = namesakes
+        .iter()
+        .find(|p| fs::symlink_metadata(p).is_ok_and(|m| same_entry(p, &m, from_path, &meta)))
+        .cloned();
     fs::rename(from_path, &to_path).map_err(|e| e.to_string())?;
     super::index::mark(from_path);
     super::index::mark(&to_path);
@@ -442,10 +448,12 @@ pub(crate) fn rename_note_keyed(
     let mut skipped_locked_notes = 0usize;
     for path in super::notes_under(root) {
         let path = path.as_path();
-        // Its links to itself resolve as they did at the old path.
-        let linking = if path == to_path { from_path } else { path };
-        if link_target(&namesakes, linking).is_some_and(|t| t != from_path) {
-            continue;
+        if let Some(renamed) = &renamed {
+            // Its links to itself resolve as they did at the old path.
+            let linking = if path == to_path { renamed } else { path };
+            if link_target(&namesakes, linking).is_some_and(|t| t != renamed) {
+                continue;
+            }
         }
         match read_note(path, keys) {
             Some((content, state)) => {

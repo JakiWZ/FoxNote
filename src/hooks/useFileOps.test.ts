@@ -25,6 +25,7 @@ function setup(found?: string) {
     notify: vi.fn(),
     openFile: vi.fn(),
     openBeside: vi.fn(),
+    changedOutside: vi.fn(async () => false),
     askInput: vi.fn(async () => "Nota"),
     readFile: vi.fn(async () => "{{date}} {{title}}"),
     setMode: vi.fn(),
@@ -127,6 +128,7 @@ describe("toggleTask", () => {
       writeFile: vi.fn(async () => {}),
       notify: vi.fn(),
       setTabs: (f: (t: typeof tabs) => typeof tabs) => (tabs = f(tabs)),
+      changedOutside: async () => false,
     } as unknown as FileOpsDeps;
     const { result } = renderHook(() => useFileOps(deps));
     await result.current.toggleTask("/v/n.md", index);
@@ -277,7 +279,7 @@ it("writes the unsaved text before moving a dragged note", async () => {
   expect(order).toEqual(["save /v/a.md", "move"]);
 });
 
-it.fails("does not write a ticked box over a note another program changed", async () => {
+it("does not write a ticked box over a note another program changed", async () => {
   const { deps } = setup();
   let tabs = [{ path: "/v/a.md", name: "a", content: "- [ ] uno", dirty: false, saved: "- [ ] uno" }];
   Object.assign(deps, {
