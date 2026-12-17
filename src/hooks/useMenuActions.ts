@@ -34,7 +34,10 @@ export interface MenuOpsDeps {
   askInput: (title: string, initial?: string) => Promise<string | null>;
   askConfirm: (title: string) => Promise<boolean>;
   closeTab: (path: string) => void;
-  saveTab: (path: string) => Promise<void>;
+  /** False if the text could not be written. */
+  saveTab: (path: string) => Promise<unknown>;
+  /** An open tab holds text recovered from a damaged note, with holes. */
+  isRecovered: (path: string) => boolean;
   /** Move or close the open tabs of a renamed or deleted note or folder (see useTabs). */
   followPath: (from: string, to: string | null) => void;
   openFile: (path: string) => void | Promise<void>;
@@ -48,7 +51,7 @@ export interface MenuOpsDeps {
 export function useMenuActions(deps: MenuOpsDeps) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const {
-    vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, followPath, openFile,
+    vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, isRecovered, followPath, openFile,
     openToRight, createFile, createFolder, toggleStar, renamePath,
   } = deps;
 
@@ -168,6 +171,10 @@ export function useMenuActions(deps: MenuOpsDeps) {
           await refreshTree(vault);
         }
       } else if (action === "crypt") {
+        if (isRecovered(node.path)) {
+          notify("La nota recuperata ha dei vuoti: salvala o chiudila prima di cifrarla o decifrarla.");
+          return;
+        }
         const already = await cryptoNoteEncrypted(node.path);
         const ok = await askConfirm(
           already
@@ -176,7 +183,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
         );
         if (ok) {
           // The backend converts the text on disk: unsaved edits must get there first.
-          await saveTab(node.path);
+          if ((await saveTab(node.path)) === false) return;
           await (already ? cryptoDecryptNote : cryptoEncryptNote)(vault, node.path);
           closeTab(node.path);
           await refreshTree(vault);
@@ -191,7 +198,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
     } catch (e) {
       notify(String(e));
     }
-  }, [menu, vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, followPath, openFile, openToRight, createFile, createFolder, toggleStar, renamePath]);
+  }, [menu, vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, isRecovered, followPath, openFile, openToRight, createFile, createFolder, toggleStar, renamePath]);
 
   return { menu, setMenu, runMenuAction };
 }

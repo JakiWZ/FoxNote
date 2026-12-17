@@ -44,7 +44,7 @@ describe("testo scritto mentre un salvataggio è in corso", () => {
     const { result } = await openNote();
     act(() => result.current.updateContent(NOTE, "uno"));
     const finish = pendingWrite();
-    let saving!: Promise<void>;
+    let saving!: Promise<unknown>;
     act(() => {
       saving = result.current.saveTab(NOTE);
     });

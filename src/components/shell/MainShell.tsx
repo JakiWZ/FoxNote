@@ -118,7 +118,7 @@ export interface MainShellProps {
   setToolbarMenu: (updater: (v: boolean) => boolean) => void;
   setCenter: (v: CenterViewKind) => void;
   exportNote: (fmt: "html" | "pdf", activeTab: Tab) => Promise<void>;
-  saveTab: (path?: string) => Promise<void>;
+  saveTab: (path?: string) => Promise<unknown>;
   settings: Settings;
   updateContent: (path: string, content: string) => void;
   notify: (msg: string) => void;

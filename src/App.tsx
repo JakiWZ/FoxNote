@@ -391,6 +391,7 @@ export default function App() {
     askConfirm,
     closeTab,
     saveTab,
+    isRecovered: (path) => tabs.some((t) => t.path === path && !!t.recovered),
     followPath: followAll,
     openFile,
     openToRight: panes.openToRight,

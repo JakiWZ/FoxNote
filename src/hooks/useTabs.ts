@@ -292,9 +292,9 @@ export function useTabs(
   const saveTab = useCallback(
     async (path?: string) => {
       const p = path ?? activePath;
-      if (!p) return;
+      if (!p) return true;
       const tab = tabs.find((t) => t.path === p);
-      if (!tab) return;
+      if (!tab) return true;
       try {
         await writeFile(p, tab.content);
         // Text typed while the write was in flight is still unsaved.
@@ -305,8 +305,10 @@ export function useTabs(
           )
         );
         if (localStorage.getItem(draftKey(p)) === tab.content) localStorage.removeItem(draftKey(p));
+        return true;
       } catch (e) {
         opts.notify(`Errore nel salvataggio: ${String(e)}`);
+        return false;
       }
     },
     [activePath, tabs, opts]

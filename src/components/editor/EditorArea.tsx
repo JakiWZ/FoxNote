@@ -27,7 +27,7 @@ interface Props {
   setToolbarMenu: (updater: (v: boolean) => boolean) => void;
   setCenter: (v: CenterView) => void;
   exportNote: (fmt: "html" | "pdf", activeTab: Tab) => Promise<void>;
-  saveTab: (path?: string) => Promise<void>;
+  saveTab: (path?: string) => Promise<unknown>;
   vault: string;
   dark: boolean;
   settings: Pick<Settings, "wrap" | "lineNumbers" | "memorySaver"> & Partial<Pick<Settings, "modules" | "featuresOff" | "paneToolbar">>;

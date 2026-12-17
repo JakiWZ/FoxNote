@@ -37,6 +37,7 @@ function setup(node: MenuNode, answer: string, confirm = true) {
       order.push("save");
     }),
     closeTab: vi.fn(),
+    isRecovered: vi.fn(() => false),
     followPath: vi.fn(),
     openFile: vi.fn(),
     openToRight: vi.fn(),
@@ -147,15 +148,15 @@ describe("cifra / togli cifratura", () => {
   beforeEach(() => void (order.length = 0));
 
   // Saving would write the recovered text, holes and all, over the only full copy.
-  it.fails("leaves an open recovered note alone and says why", async () => {
+  it("leaves an open recovered note alone and says why", async () => {
     const { deps, run } = setup(note, "");
-    Object.assign(deps, { isRecovered: () => true });
+    deps.isRecovered.mockReturnValue(true);
     await run("crypt");
     expect(order).toEqual([]);
     expect(deps.notify).toHaveBeenCalledWith(expect.stringContaining("recuperata"));
   });
 
-  it.fails("does not convert the old text when saving the new one failed", async () => {
+  it("does not convert the old text when saving the new one failed", async () => {
     const { deps, run } = setup(note, "");
     deps.saveTab.mockResolvedValueOnce(false as never);
     await run("crypt");
