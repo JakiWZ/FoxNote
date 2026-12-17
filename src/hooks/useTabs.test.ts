@@ -576,3 +576,20 @@ describe("chiusura confermata di una nota recuperata", () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 });
+
+describe("testo scritto mentre saveAll salva", () => {
+  it.fails("is counted as still unsaved", async () => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+    const { result } = await openNote();
+    act(() => result.current.updateContent(NOTE, "uno due"));
+    const finish = pendingWrite();
+    let left!: Promise<number>;
+    act(() => void (left = result.current.saveAll()));
+    act(() => result.current.updateContent(NOTE, "uno due tre"));
+    await finish();
+    expect(await left).toBe(1);
+  });
+});
