@@ -303,7 +303,13 @@ describe("SplitView — hidden tabs", () => {
   it("says how many tabs a pane holds, since a narrow one hides some", async () => {
     setup(false);
     await waitFor(() =>
-      expect(screen.getAllByLabelText("Schede aperte").map((b) => b.textContent)).toEqual(["2", ""])
+      expect(screen.getAllByLabelText(/^Schede aperte/).map((b) => b.textContent)).toEqual(["2", ""])
     );
+  });
+
+  // The label replaces the button's text for screen readers, so the number has to be in it.
+  it.fails("reads the count out too", async () => {
+    setup(false);
+    await waitFor(() => expect(screen.getByLabelText("Schede aperte (2)")).toBeTruthy());
   });
 });

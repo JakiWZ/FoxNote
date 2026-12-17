@@ -387,6 +387,44 @@ describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
     expect(localStorage.getItem(draftKey(NOTE))).toBe("uno due");
   });
 
+  // A read-only file would otherwise keep its edited tab open for good.
+  async function lockedTab(askConfirm: () => Promise<boolean>) {
+    const hook = renderHook(() => useTabs("/v", { ...opts, askConfirm } as typeof opts));
+    await act(async () => {
+      await hook.result.current.openFile(NOTE);
+    });
+    act(() => hook.result.current.updateContent(NOTE, "uno due"));
+    vi.mocked(writeFile).mockRejectedValue("il file è in sola lettura");
+    return hook.result;
+  }
+
+  it.fails("closes a tab that cannot be saved once the loss is confirmed", async () => {
+    const askConfirm = vi.fn(async () => true);
+    const result = await lockedTab(askConfirm);
+    await act(async () => void (await result.current.closeTab(NOTE)));
+    expect(askConfirm).toHaveBeenCalledWith(
+      "Chiudere senza salvare?",
+      expect.stringContaining("andranno perse")
+    );
+    expect(result.current.tabs).toEqual([]);
+    expect(localStorage.getItem(draftKey(NOTE))).toBeNull();
+  });
+
+  it.fails("asks once when the close is clicked twice, and keeps the tab on no", async () => {
+    let answer: (ok: boolean) => void = () => {};
+    const askConfirm = vi.fn(() => new Promise<boolean>((r) => (answer = r)));
+    const result = await lockedTab(askConfirm);
+    await act(async () => {
+      const first = result.current.closeTab(NOTE);
+      const second = result.current.closeTab(NOTE);
+      expect(await second).toBe(false);
+      answer(false);
+      expect(await first).toBe(false);
+    });
+    expect(askConfirm).toHaveBeenCalledTimes(1);
+    expect(result.current.tabs.map((t) => t.path)).toEqual([NOTE]);
+  });
+
   it("says whether the tab closed", async () => {
     const { result } = await twoNotes();
     act(() => result.current.updateContent(NOTE, "uno due"));
