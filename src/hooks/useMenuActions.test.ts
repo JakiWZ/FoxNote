@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useMenuActions, type MenuNode, type MenuOpsDeps } from "./useMenuActions";
 
@@ -139,5 +139,27 @@ describe("menu del file tree", () => {
     await second.run("open-right");
     expect(second.deps.openToRight).toHaveBeenCalledWith("/v/P1.md");
     expect(second.deps.openFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("cifra / togli cifratura", () => {
+  const note = { name: "N.md", path: "/v/N.md", is_dir: false };
+  beforeEach(() => void (order.length = 0));
+
+  // Saving would write the recovered text, holes and all, over the only full copy.
+  it.fails("leaves an open recovered note alone and says why", async () => {
+    const { deps, run } = setup(note, "");
+    Object.assign(deps, { isRecovered: () => true });
+    await run("crypt");
+    expect(order).toEqual([]);
+    expect(deps.notify).toHaveBeenCalledWith(expect.stringContaining("recuperata"));
+  });
+
+  it.fails("does not convert the old text when saving the new one failed", async () => {
+    const { deps, run } = setup(note, "");
+    deps.saveTab.mockResolvedValueOnce(false as never);
+    await run("crypt");
+    expect(order).toEqual([]);
+    expect(deps.closeTab).not.toHaveBeenCalled();
   });
 });
