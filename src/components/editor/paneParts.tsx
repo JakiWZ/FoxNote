@@ -1,6 +1,6 @@
 // What Dockview renders inside the split view: note panels, their tabs and the
 // group header actions. Imported only by SplitView, to stay in its lazy chunk.
-import { createContext, useContext, useEffect, useState, type MutableRefObject } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { createPortal } from "react-dom";
 import type {
   AddPanelOptions,
@@ -14,6 +14,7 @@ import type { SplitViewProps } from "./SplitView";
 import { NavButtons, StripActions, TabChip, togglePinned } from "../shell/PaneTabs";
 import { TabMenu } from "../shell/TabMenus";
 import { canSplit, panelId, pathOf } from "../../lib/panes";
+import { keepTabInView } from "../../lib/keepTabInView";
 import type { SplitDir } from "../../hooks/usePanes";
 
 export const ViewContext = createContext<MutableRefObject<SplitViewProps> | null>(null);
@@ -53,6 +54,12 @@ export function NoteTab({ api, containerApi }: IDockviewPanelHeaderProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const path = pathOf(api.id);
   const tab = tabs.find((t) => t.path === path);
+  const marker = useRef<HTMLSpanElement>(null);
+  const shown = !!tab;
+  useEffect(() => {
+    const el = marker.current?.closest<HTMLElement>(".dv-tab");
+    return el ? keepTabInView(el) : undefined;
+  }, [shown]);
   if (!tab) return null;
   const togglePin = () => setPinned(togglePinned(path));
   const group = api.group;
@@ -69,6 +76,7 @@ export function NoteTab({ api, containerApi }: IDockviewPanelHeaderProps) {
   };
   return (
     <>
+      <span ref={marker} hidden />
       {/* Dockview owns the drag and marks the shown tab with .dv-active-tab. */}
       <TabChip
         tab={tab}

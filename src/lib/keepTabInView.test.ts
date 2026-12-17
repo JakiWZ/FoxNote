@@ -32,15 +32,15 @@ function setup(tab: { left: number; width: number; active?: boolean }, scrollLef
 }
 
 describe("keepTabInView", () => {
-  it.fails("scrolls until a tab cut at the right edge is whole", () => {
+  it("scrolls until a tab cut at the right edge is whole", () => {
     expect(setup({ left: 250, width: 120 }).list.scrollLeft).toBe(70);
   });
 
-  it.fails("shows the start of a tab wider than the list", () => {
+  it("shows the start of a tab wider than the list", () => {
     expect(setup({ left: 250, width: 400 }).list.scrollLeft).toBe(250);
   });
 
-  it.fails("scrolls back to a tab left of the view", () => {
+  it("scrolls back to a tab left of the view", () => {
     expect(setup({ left: 40, width: 100 }, 200).list.scrollLeft).toBe(40);
   });
 
@@ -49,7 +49,7 @@ describe("keepTabInView", () => {
     expect(setup({ left: 500, width: 100, active: false }).list.scrollLeft).toBe(0);
   });
 
-  it.fails("stops watching when the tab goes", () => {
+  it("stops watching when the tab goes", () => {
     const { stop, disconnect } = setup({ left: 0, width: 100 });
     stop();
     expect(disconnect).toHaveBeenCalled();
