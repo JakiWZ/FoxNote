@@ -9,7 +9,7 @@ const SAVE_LIMIT_MS = 10_000;
 // `flushAll` returns how many notes and boards are still unsaved.
 export function useQuitGuard(
   flushAll: () => Promise<number>,
-  askConfirm: (title: string, message?: string) => Promise<boolean>
+  askConfirm: (title: string, message?: string, options?: { destructive?: boolean }) => Promise<boolean>
 ) {
   // The listener is registered once: a re-registration would leave a gap.
   const latest = useRef({ flushAll, askConfirm });
@@ -35,7 +35,8 @@ export function useQuitGuard(
           unsaved === 0 ||
           (await latest.current.askConfirm(
             "Uscire senza salvare?",
-            "Alcune modifiche non sono state salvate e andranno perse."
+            "Alcune modifiche non sono state salvate e andranno perse.",
+            { destructive: true }
           ));
         if (leave) await quitApp();
       } finally {

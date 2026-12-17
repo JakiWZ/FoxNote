@@ -6,7 +6,7 @@ const setup = () => renderHook(() => useDialog(), { wrapper: DialogProvider }).r
 
 describe("DialogProvider", () => {
   // The draft prompt deletes the draft on "no": nothing may answer for the user.
-  it.fails("keeps a covered question until the user answers it", async () => {
+  it("keeps a covered question until the user answers it", async () => {
     const result = setup();
     let first: boolean | undefined;
     act(() => void result.current.askConfirm("Uno?").then((v) => (first = v)));
@@ -20,7 +20,7 @@ describe("DialogProvider", () => {
     expect(result.current.state).toBeNull();
   });
 
-  it.fails("marks a destructive question", () => {
+  it("marks a destructive question", () => {
     const result = setup();
     const ask = result.current.askConfirm as (...a: unknown[]) => Promise<boolean>;
     act(() => void ask("Eliminare?", undefined, { destructive: true }));

@@ -16,12 +16,14 @@ interface DialogState {
   title: string;
   message?: string;
   initial: string;
+  /** Confirming loses data: Return must not do it. */
+  destructive?: boolean;
   resolve: Resolver;
 }
 
 interface DialogCtx {
   askInput: (title: string, initial?: string) => Promise<string | null>;
-  askConfirm: (title: string, message?: string) => Promise<boolean>;
+  askConfirm: (title: string, message?: string, options?: { destructive?: boolean }) => Promise<boolean>;
   /** The current dialog, if any. The provider renders the box. */
   state: DialogState | null;
   close: (v: string | null) => void;
@@ -36,32 +38,34 @@ export function useDialog() {
 }
 
 export function DialogProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<DialogState | null>(null);
+  // A stack: a new question covers the open one, which comes back afterwards.
+  // Answering it for the user would, for instance, throw away a draft.
+  const [stack, setStack] = useState<DialogState[]>([]);
+  const state = stack[stack.length - 1] ?? null;
 
   const askInput = useCallback(
     (title: string, initial = "") =>
       new Promise<string | null>((resolve) =>
-        setState({ kind: "input", title, initial, resolve })
+        setStack((s) => [...s, { kind: "input", title, initial, resolve }])
       ),
     []
   );
 
   const askConfirm = useCallback(
-    (title: string, message?: string) =>
+    (title: string, message?: string, options?: { destructive?: boolean }) =>
       new Promise<boolean>((resolve) =>
-        setState((cur) => {
-          // The replaced question counts as cancelled, so its caller does not wait for ever.
-          cur?.resolve(null);
-          return { kind: "confirm", title, message, initial: "", resolve: (v) => resolve(v !== null) };
-        })
+        setStack((s) => [
+          ...s,
+          { ...options, kind: "confirm", title, message, initial: "", resolve: (v) => resolve(v !== null) },
+        ])
       ),
     []
   );
 
   const close = useCallback((v: string | null) => {
-    setState((cur) => {
-      cur?.resolve(v);
-      return null;
+    setStack((s) => {
+      s[s.length - 1]?.resolve(v);
+      return s.slice(0, -1);
     });
   }, []);
 

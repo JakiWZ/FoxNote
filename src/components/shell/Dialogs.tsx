@@ -9,6 +9,7 @@ export function InputDialog({
   title,
   message,
   initial,
+  destructive,
   onCancel,
   onConfirm,
 }: {
@@ -16,17 +17,20 @@ export function InputDialog({
   title: string;
   message?: string;
   initial: string;
+  destructive?: boolean;
   onCancel: () => void;
   onConfirm: (v: string) => void;
 }) {
   const [value, setValue] = useState(initial);
   const inputRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const el = kind === "confirm" ? confirmRef.current : inputRef.current;
+    const button = destructive ? cancelRef.current : confirmRef.current;
+    const el = kind === "confirm" ? button : inputRef.current;
     el?.focus();
     inputRef.current?.select();
-  }, [kind]);
+  }, [kind, destructive]);
   const submit = () => {
     if (kind === "confirm") return onConfirm("ok");
     if (value.trim()) onConfirm(value);
@@ -68,7 +72,7 @@ export function InputDialog({
         )}
         <div className="settings-actions">
           <span style={{ flex: 1 }} />
-          <button className="btn-secondary" onClick={onCancel}>
+          <button ref={cancelRef} className="btn-secondary" onClick={onCancel}>
             Annulla
           </button>
           <button ref={confirmRef} className="btn-primary" onClick={submit}>

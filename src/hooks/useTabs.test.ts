@@ -404,7 +404,8 @@ describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
     await act(async () => void (await result.current.closeTab(NOTE)));
     expect(askConfirm).toHaveBeenCalledWith(
       "Chiudere senza salvare?",
-      expect.stringContaining("andranno perse")
+      expect.stringContaining("andranno perse"),
+      { destructive: true }
     );
     expect(result.current.tabs).toEqual([]);
     expect(localStorage.getItem(draftKey(NOTE))).toBeNull();

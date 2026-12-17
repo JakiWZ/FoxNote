@@ -87,6 +87,7 @@ interface DialogState {
   title: string;
   message?: string;
   initial: string;
+  destructive?: boolean;
 }
 
 interface Props {
@@ -277,6 +278,7 @@ export default function AppModals(props: Props) {
           title={dialog.title}
           message={dialog.message}
           initial={dialog.initial}
+          destructive={dialog.destructive}
           onCancel={onDialogCancel}
           onConfirm={onDialogConfirm}
         />

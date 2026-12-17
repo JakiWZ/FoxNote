@@ -52,7 +52,7 @@ describe("useQuitGuard", () => {
     expect(m.quitApp).not.toHaveBeenCalled();
   });
 
-  it.fails("asks it as a destructive question", async () => {
+  it("asks it as a destructive question", async () => {
     const ask = await setup(async () => 1);
     await request();
     expect(ask.mock.calls[0]?.[2]).toEqual({ destructive: true });

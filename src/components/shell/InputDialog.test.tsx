@@ -11,7 +11,7 @@ describe("InputDialog focus", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Conferma" }));
   });
 
-  it.fails("starts on Annulla when confirming loses data, so Return is safe", () => {
+  it("starts on Annulla when confirming loses data, so Return is safe", () => {
     show({ destructive: true });
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Annulla" }));
   });

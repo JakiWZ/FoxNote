@@ -49,7 +49,7 @@ interface OpenOptions {
    */
   encrypted?: Set<string>;
   /** Asked before closing a tab that cannot be saved; without it the tab stays. */
-  askConfirm?: (title: string, message?: string) => Promise<boolean>;
+  askConfirm?: (title: string, message?: string, options?: { destructive?: boolean }) => Promise<boolean>;
 }
 
 export function useTabs(
@@ -237,7 +237,8 @@ export function useTabs(
         askingClose.current = true;
         const discard = await opts.askConfirm(
           "Chiudere senza salvare?",
-          `Il salvataggio non riesce: ${String(e)}. Le modifiche non salvate andranno perse.`
+          `Il salvataggio non riesce: ${String(e)}. Le modifiche non salvate andranno perse.`,
+          { destructive: true }
         );
         askingClose.current = false;
         if (!discard) return false;
