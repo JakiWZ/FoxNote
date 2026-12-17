@@ -34,16 +34,19 @@ export function useDiskReconcile(deps: DiskReconcileDeps) {
       const status = await reloadFromDisk(activePath);
       if (status === "dirty" && !asking.current.has(activePath)) {
         asking.current.add(activePath);
-        const ok = await askConfirm(
-          `«${activePath.split("/").pop()!.replace(/\.md$/, "")}» è stata modificata esternamente ` +
-            "(git pull, un altro editor, sincronizzazione…). Ricaricarla? Le modifiche locali non salvate andranno perse.",
-          undefined,
-          { destructive: true }
-        );
-        asking.current.delete(activePath);
-        // Asked and applied even after a tab switch: the note is held until answered.
-        if (ok) await forceReload(activePath);
-        releaseDisk(activePath);
+        try {
+          const ok = await askConfirm(
+            `«${activePath.split("/").pop()!.replace(/\.md$/, "")}» è stata modificata esternamente ` +
+              "(git pull, un altro editor, sincronizzazione…). Ricaricarla? Le modifiche locali non salvate andranno perse.",
+            undefined,
+            { destructive: true }
+          );
+          // Asked and applied even after a tab switch: the note is held until answered.
+          if (ok) await forceReload(activePath);
+        } finally {
+          asking.current.delete(activePath);
+          releaseDisk(activePath);
+        }
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps

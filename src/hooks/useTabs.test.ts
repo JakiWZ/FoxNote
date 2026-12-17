@@ -652,7 +652,7 @@ describe("nota in attesa di risposta, quando si esce o si chiude", () => {
     return { ...hook, askConfirm };
   }
 
-  it.fails("saveAll leaves it alone and counts it as unsaved", async () => {
+  it("saveAll leaves it alone and counts it as unsaved", async () => {
     const { result } = await heldNote();
     let left = 0;
     await act(async () => void (left = await result.current.saveAll()));
@@ -660,7 +660,7 @@ describe("nota in attesa di risposta, quando si esce o si chiude", () => {
     expect(left).toBe(1);
   });
 
-  it.fails("closing it asks first and never writes it", async () => {
+  it("closing it asks first and never writes it", async () => {
     const { result, askConfirm } = await heldNote();
     await act(async () => void (await result.current.closeTab(NOTE)));
     expect(askConfirm).toHaveBeenCalled();

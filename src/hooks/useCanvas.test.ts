@@ -142,7 +142,7 @@ describe("una lavagna aperta cambiata fuori da FoxNote", () => {
 
 
 describe("riaprire la lavagna già aperta", () => {
-  it.fails("writes the edit still pending before reading the file", async () => {
+  it("writes the edit still pending before reading the file", async () => {
     const order: string[] = [];
     const { result } = setup(async () => (order.push("read"), ""));
     const { canvasFlush } = result.current as unknown as { canvasFlush: { current: (() => unknown) | null } };

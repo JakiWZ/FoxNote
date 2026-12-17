@@ -239,9 +239,10 @@ export function useTabs(
     // open, with its draft. A recovered note is never saved on its own.
     const find = () => tabsRef.current.find((t) => t.path === path);
     let tab = find();
-    if (tab?.dirty && tab.recovered) {
-      const why = "La nota recuperata ha modifiche non salvate: premi Salva prima di chiuderla.";
-      if (!(await confirmLoss(why, "La nota recuperata non viene salvata da sola: le tue modifiche andranno perse."))) return false;
+    if (tab?.dirty && (tab.recovered || heldRef.current.has(path))) {
+      // Neither is written on its own: one has holes, the other would replace an external change.
+      const why = "La nota ha modifiche che non si salvano da sole: premi Salva prima di chiuderla.";
+      if (!(await confirmLoss(why, "La nota non viene salvata da sola: le tue modifiche andranno perse."))) return false;
     } else {
       // Again while the text keeps changing: typing during a write is unsaved.
       while (tab?.dirty) {
@@ -321,7 +322,9 @@ export function useTabs(
   const saveAll = useCallback(async (under?: string) => {
     const root = vaultRef.current ?? "";
     const inScope = (t: Tab) => !under || t.path === under || t.path.startsWith(`${under}/`);
-    const edited = tabsRef.current.filter((t) => inScope(t) && t.dirty && !t.recovered);
+    const edited = tabsRef.current.filter(
+      (t) => inScope(t) && t.dirty && !t.recovered && !heldRef.current.has(t.path)
+    );
     const written: Tab[] = [];
     // One at a time.
     for (const t of edited) {
@@ -380,6 +383,8 @@ export function useTabs(
   const autosaveTimer = useRef<number | undefined>(undefined);
   // Notes changed outside while edited here: the user has yet to say which wins.
   const [held, setHeld] = useState<Set<string>>(new Set());
+  const heldRef = useRef(held);
+  heldRef.current = held;
   const releaseDisk = useCallback((path: string) => {
     setHeld((h) => new Set([...h].filter((p) => p !== path)));
   }, []);
@@ -421,6 +426,7 @@ export function useTabs(
   const reset = useCallback(() => {
     // An open in the same tick must not find the old tabs before the next render.
     tabsRef.current = [];
+    setHeld(new Set());
     setTabs([]);
     setActivePath(null);
     historyRef.current = [];
