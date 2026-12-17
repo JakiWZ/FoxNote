@@ -578,7 +578,7 @@ describe("chiusura confermata di una nota recuperata", () => {
 });
 
 describe("testo scritto mentre saveAll salva", () => {
-  it.fails("is counted as still unsaved", async () => {
+  it("is counted as still unsaved", async () => {
     localStorage.clear();
     vi.mocked(writeFile).mockReset();
     vi.mocked(readFile).mockReset();

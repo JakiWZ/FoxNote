@@ -338,7 +338,10 @@ export function useTabs(
         ? { ...t, saved: t.content, dirty: false }
         : t;
     setTabs((ts) => ts.map(clean));
-    return tabs.filter((t) => t.dirty && !written.includes(t)).length;
+    // Looked up again: a tab typed into meanwhile is not saved yet.
+    return tabsRef.current.filter(
+      (t) => t.dirty && !written.some((w) => w.path === t.path && w.content === t.content)
+    ).length;
   }, []);
 
   /**
