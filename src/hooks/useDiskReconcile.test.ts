@@ -66,3 +66,25 @@ describe("useDiskReconcile", () => {
     await waitFor(() => expect(deps.reloadFromDisk).toHaveBeenCalledWith("/v/A.md"));
   });
 });
+
+describe("la domanda sulla modifica esterna", () => {
+  it.fails("is asked once however many events arrive, and its answer counts", async () => {
+    let answer!: (ok: boolean) => void;
+    const { deps, rerender } = setup("dirty");
+    deps.askConfirm.mockImplementation(() => new Promise<boolean>((r) => (answer = r)));
+    rerender({ refreshKey: 1 });
+    await waitFor(() => expect(deps.askConfirm).toHaveBeenCalledTimes(1));
+    rerender({ refreshKey: 2 });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(deps.askConfirm).toHaveBeenCalledTimes(1);
+    answer(true);
+    await waitFor(() => expect(deps.forceReload).toHaveBeenCalledWith("/v/A.md"));
+  });
+
+  it.fails("does not put Return on the choice that loses the typed text", async () => {
+    const { deps, rerender } = setup("dirty", false);
+    rerender({ refreshKey: 1 });
+    await waitFor(() => expect(deps.askConfirm).toHaveBeenCalled());
+    expect((deps.askConfirm.mock.calls[0] as unknown[])[2]).toEqual({ destructive: true });
+  });
+});
