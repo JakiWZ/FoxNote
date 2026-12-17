@@ -129,9 +129,11 @@ function SplitItem({ label, reason, can, onRun }: { label: string; reason: strin
 }
 
 export function StripActions({
-  tabs, onNew, onPick,
+  tabs, showCount, onNew, onPick,
 }: {
   tabs: Tab[];
+  /** A split pane can be too narrow for its tabs: say how many it holds. */
+  showCount?: boolean;
   onNew: () => void;
   onPick: (path: string) => void;
 }) {
@@ -144,13 +146,14 @@ export function StripActions({
       <button
         className="navbtn"
         aria-label="Schede aperte"
-        title="Schede aperte"
+        title={showCount ? `Schede aperte (${tabs.length})` : "Schede aperte"}
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setList({ x: r.left, y: r.bottom });
         }}
       >
         <Icon name="chevronDown" size={15} />
+        {showCount && tabs.length > 1 && <span className="tab-count">{tabs.length}</span>}
       </button>
       {list && (
         <TabList x={list.x} y={list.y} tabs={tabs} onPick={onPick} onDismiss={() => setList(null)} />

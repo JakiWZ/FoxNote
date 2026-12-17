@@ -1938,6 +1938,7 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
   display: flex; margin-left: auto; position: sticky; right: 0;
   background: var(--bg-sidebar);
 }
+.tab-count { margin-left: 2px; font-size: 11px; }
 .ctx-menu button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 .ctx-menu button[aria-disabled="true"]:hover { background: none; }
 

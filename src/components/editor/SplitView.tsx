@@ -149,6 +149,7 @@ function GroupActions({ panels, group, containerApi }: IDockviewHeaderActionsPro
   return (
     <StripActions
       tabs={list}
+      showCount
       onNew={() => {
         group.api.setActive();
         onNew();
