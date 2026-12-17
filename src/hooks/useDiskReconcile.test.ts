@@ -107,3 +107,11 @@ it("still asks about a note left while it was being read", async () => {
   read("dirty");
   await waitFor(() => expect(deps.releaseDisk).toHaveBeenCalledWith("/v/A.md"));
 });
+
+// The watcher event can go missing: a blocked save already knows the file changed.
+it.fails("asks when a save was blocked, without waiting for the watcher", async () => {
+  const { deps, rerender } = setup("dirty", false);
+  await waitFor(() => expect(deps.askConfirm).toHaveBeenCalledTimes(1));
+  rerender({ blockedSaves: 1 } as Partial<DiskReconcileDeps>);
+  await waitFor(() => expect(deps.askConfirm).toHaveBeenCalledTimes(2));
+});
