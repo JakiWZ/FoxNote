@@ -408,7 +408,7 @@ describe("prepareCall", () => {
     expect(deps.saveUnder).toHaveBeenCalledWith("/v");
   });
 
-  it.fails("writes the unsaved text before the fox moves a note", async () => {
+  it("writes the unsaved text before the fox moves a note", async () => {
     api.movePath.mockResolvedValue("/v/X/a.md");
     const p = call("move_note", { path: "a", folder: "X" });
     if (!p.ok) throw new Error(p.error);

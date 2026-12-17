@@ -264,7 +264,7 @@ describe("note mancanti e modelli", () => {
 });
 
 // An autosave firing during the move would recreate the note at its old path.
-it.fails("writes the unsaved text before moving a dragged note", async () => {
+it("writes the unsaved text before moving a dragged note", async () => {
   const order: string[] = [];
   const { deps } = setup();
   Object.assign(deps, {

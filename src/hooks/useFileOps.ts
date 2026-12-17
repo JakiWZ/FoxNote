@@ -33,13 +33,15 @@ export interface FileOpsDeps {
   openFile: (path: string) => Promise<void> | void;
   /** In the group beside the focused one (see usePanes.openToRight). */
   openBeside: (path: string) => Promise<void> | void;
+  /** Writes the edited notes at or under `path`. */
+  saveUnder: (path: string) => Promise<number>;
 }
 
 export function useFileOps(deps: FileOpsDeps) {
   const {
     vault, settings, resolveNotePath, activePath, setTabs, followPath,
     setMode, refreshTree, notify,
-    askInput, readFile, writeFile, createFile, openFile, openBeside,
+    askInput, readFile, writeFile, createFile, openFile, openBeside, saveUnder,
   } = deps;
 
   const ensureExt = (name: string) =>
@@ -254,12 +256,14 @@ export function useFileOps(deps: FileOpsDeps) {
   const moveNode = useCallback(async (from: string, toDir: string) => {
     if (!vault) return;
     try {
+      // An autosave firing during the move would recreate the old path.
+      await saveUnder(from);
       followPath(from, await movePath(vault, from, toDir));
       await refreshTree(vault);
     } catch (e) {
       notify(`Errore: ${String(e)}`);
     }
-  }, [vault, followPath, refreshTree, notify]);
+  }, [vault, saveUnder, followPath, refreshTree, notify]);
 
   return {
     openDay, openDailyNote, saveCanvas, createCanvas, createNoteRoot,

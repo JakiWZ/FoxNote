@@ -366,12 +366,15 @@ export const TOOLS: Tool[] = [
         risk: "confirm",
         summary: `Sposta ${path} in ${folder || "radice"}`,
         run: async () => {
+          // An autosave firing during the move would recreate the old path.
+          await deps.saveUnder(abs(deps, path));
           const to = await movePath(deps.vault, abs(deps, path), abs(deps, folder));
           deps.followPath(abs(deps, path), to);
           await deps.refreshTree();
           return {
             result: `Spostata in ${rel(deps, to)}.`,
             undo: async () => {
+              await deps.saveUnder(to);
               deps.followPath(to, await movePath(deps.vault, to, abs(deps, dirOf(path))));
               await deps.refreshTree();
             },

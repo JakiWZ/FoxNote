@@ -367,6 +367,7 @@ export default function App() {
     activePath,
     tabs,
     setTabs,
+    saveUnder: saveAll,
     followPath: followAll,
     setMode,
     refreshTree,

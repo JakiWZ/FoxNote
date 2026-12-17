@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useTabs, draftKey } from "./useTabs";
 import { useFileOps, type FileOpsDeps } from "./useFileOps";
-import { readFile, writeFile } from "../lib/api";
+import { movePath, readFile, writeFile } from "../lib/api";
 
 vi.mock("../lib/api", () => ({
   readFile: vi.fn(async () => ""),
@@ -109,7 +109,7 @@ describe("cartella spostata con note aperte", () => {
   function app() {
     return renderHook(() => {
       const t = useTabs("/v", opts);
-      const ops = useFileOps({ ...t, vault: "/v", settings: { dailyFolder: "", templateFolder: "" }, refreshTree: async () => {}, notify: () => {} } as unknown as FileOpsDeps);
+      const ops = useFileOps({ ...t, saveUnder: t.saveAll, vault: "/v", settings: { dailyFolder: "", templateFolder: "" }, refreshTree: async () => {}, notify: () => {} } as unknown as FileOpsDeps);
       return { t, ops };
     });
   }
@@ -124,8 +124,9 @@ describe("cartella spostata con note aperte", () => {
     await act(() => result.current.t.saveTab("/v/Archivio/Progetti/Idea.md"));
     expect(result.current.t.tabs.map((t) => [t.path, t.content])).toEqual([["/v/Archivio/Progetti/Idea.md", "testo nuovo"]]);
     expect(result.current.t.activePath).toBe("/v/Archivio/Progetti/Idea.md");
-    // Saving writes the new place, never the old folder (it would come back to life).
-    expect(vi.mocked(writeFile).mock.calls.map((c) => c[1])).toEqual(["/v/Archivio/Progetti/Idea.md"]);
+    // The old place is written only before the move; afterwards it would come back to life.
+    expect(vi.mocked(writeFile).mock.calls.map((c) => c[1])).toEqual(["/v/Progetti/Idea.md", "/v/Archivio/Progetti/Idea.md"]);
+    expect(vi.mocked(writeFile).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(movePath).mock.invocationCallOrder.at(-1)!);
   });
 });
 
