@@ -312,7 +312,13 @@ pub fn delete_path(root: String, path: String) -> Result<(), String> {
     let mut n = 1;
     let mut nested = false;
     while fs::symlink_metadata(&dest).is_ok() {
-        dest = trash.join(format!("_dup{n}")).join(&name);
+        let folder = trash.join(format!("_dup{n}"));
+        // A trashed folder of the user's own can carry that name: leave it whole.
+        if folder.exists() && !folder.join(super::TRASH_DUP_SENTINEL).is_file() {
+            n += 1;
+            continue;
+        }
+        dest = folder.join(&name);
         nested = true;
         n += 1;
     }

@@ -3330,3 +3330,30 @@ fn write_atomic_keeps_the_permissions_of_the_file_it_replaces() {
     let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600, "the save widened the permissions");
 }
+
+// A trashed folder of the user's own called `_dup1` must not be reused as
+// FoxNote's collision folder.
+#[test]
+fn delete_path_leaves_a_trashed_user_folder_called_dup1_whole() {
+    let dir = tempdir("trash_user_dup");
+    let root = dir.to_str().unwrap().to_string();
+    let trash = |name: &str| {
+        delete_path(root.clone(), dir.join(name).to_str().unwrap().to_string()).unwrap()
+    };
+    fs::create_dir(dir.join("_dup1")).unwrap();
+    fs::write(dir.join("_dup1/mia.md"), "mia").unwrap();
+    trash("_dup1");
+    for text in ["uno", "due"] {
+        fs::write(dir.join("a.md"), text).unwrap();
+        trash("a.md");
+    }
+    let names: Vec<String> = list_trash(root)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    assert!(
+        names.contains(&"_dup1".to_string()),
+        "the user folder was opened up: {names:?}"
+    );
+}
