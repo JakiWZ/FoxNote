@@ -398,7 +398,7 @@ describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
     return hook.result;
   }
 
-  it.fails("closes a tab that cannot be saved once the loss is confirmed", async () => {
+  it("closes a tab that cannot be saved once the loss is confirmed", async () => {
     const askConfirm = vi.fn(async () => true);
     const result = await lockedTab(askConfirm);
     await act(async () => void (await result.current.closeTab(NOTE)));
@@ -410,7 +410,7 @@ describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
     expect(localStorage.getItem(draftKey(NOTE))).toBeNull();
   });
 
-  it.fails("asks once when the close is clicked twice, and keeps the tab on no", async () => {
+  it("asks once when the close is clicked twice, and keeps the tab on no", async () => {
     let answer: (ok: boolean) => void = () => {};
     const askConfirm = vi.fn(() => new Promise<boolean>((r) => (answer = r)));
     const result = await lockedTab(askConfirm);

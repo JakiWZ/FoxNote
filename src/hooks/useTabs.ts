@@ -48,6 +48,8 @@ interface OpenOptions {
    * encrypting the note in the first place (bug fix).
    */
   encrypted?: Set<string>;
+  /** Asked before closing a tab that cannot be saved; without it the tab stays. */
+  askConfirm?: (title: string, message?: string) => Promise<boolean>;
 }
 
 export function useTabs(
@@ -218,6 +220,7 @@ export function useTabs(
     historyRef.current = historyRef.current.map((p) => moved(p) ?? p);
   }, []);
 
+  const askingClose = useRef(false);
   const closeTab = useCallback(async (path: string) => {
     // Typing not yet autosaved goes to disk first; if that fails the tab stays
     // open, with its draft. A recovered note is never saved on its own.
@@ -226,8 +229,18 @@ export function useTabs(
       try {
         await apiWriteFile(vaultRef.current ?? "", path, tab.content);
       } catch (e) {
-        opts.notify(`Errore nel salvataggio: ${String(e)}`);
-        return false;
+        // A second dialog would replace the first and leave that close waiting for ever.
+        if (!opts.askConfirm || askingClose.current) {
+          opts.notify(`Errore nel salvataggio: ${String(e)}`);
+          return false;
+        }
+        askingClose.current = true;
+        const discard = await opts.askConfirm(
+          "Chiudere senza salvare?",
+          `Il salvataggio non riesce: ${String(e)}. Le modifiche non salvate andranno perse.`
+        );
+        askingClose.current = false;
+        if (!discard) return false;
       }
     }
     // Bug fix: setActivePath was previously queued from inside the setTabs

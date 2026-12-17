@@ -64,6 +64,7 @@ export function StripActions({
   onPick: (path: string) => void;
 }) {
   const [list, setList] = useState<{ x: number; y: number } | null>(null);
+  const label = showCount ? `Schede aperte (${tabs.length})` : "Schede aperte";
   return (
     <div className="strip-actions">
       <button className="navbtn" aria-label="Nuova scheda" title="Nuova scheda" onClick={onNew}>
@@ -71,8 +72,8 @@ export function StripActions({
       </button>
       <button
         className="navbtn"
-        aria-label="Schede aperte"
-        title={showCount ? `Schede aperte (${tabs.length})` : "Schede aperte"}
+        aria-label={label}
+        title={label}
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setList({ x: r.left, y: r.bottom });

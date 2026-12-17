@@ -186,6 +186,7 @@ export default function App() {
   } = useTabs(vault, {
     notify,
     encrypted,
+    askConfirm,
     onCorrupted: async (path) => {
       void path;
       return askConfirm(

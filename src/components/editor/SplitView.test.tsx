@@ -308,7 +308,7 @@ describe("SplitView — hidden tabs", () => {
   });
 
   // The label replaces the button's text for screen readers, so the number has to be in it.
-  it.fails("reads the count out too", async () => {
+  it("reads the count out too", async () => {
     setup(false);
     await waitFor(() => expect(screen.getByLabelText("Schede aperte (2)")).toBeTruthy());
   });
