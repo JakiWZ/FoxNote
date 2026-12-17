@@ -214,3 +214,35 @@ describe("saveCanvas", () => {
     expect(await ops.saveCanvas(data, "/v/a.canvas")).toBe(false);
   });
 });
+
+describe("toggleTask", () => {
+  function withTab(extra: object, write = async () => {}) {
+    const { deps } = setup();
+    let tabs = [{ path: "/v/a.md", name: "a", content: "- [ ] uno\ntesto", dirty: true, saved: "- [ ] uno", ...extra }];
+    Object.assign(deps, {
+      setTabs: (update: (ts: typeof tabs) => typeof tabs) => (tabs = update(tabs)),
+      writeFile: vi.fn(write),
+    });
+    const { result } = renderHook(() => useFileOps(deps));
+    return { run: () => result.current.toggleTask("/v/a.md", 0), tab: () => tabs[0], deps };
+  }
+
+  it("writes the ticked box and the note is saved", async () => {
+    const { run, tab } = withTab({});
+    await run();
+    expect(tab()).toMatchObject({ content: "- [x] uno\ntesto", dirty: false, saved: "- [x] uno\ntesto" });
+  });
+
+  it.fails("stays unsaved when the write fails", async () => {
+    const { run, tab } = withTab({}, async () => Promise.reject(new Error("read only")));
+    await run();
+    expect(tab()).toMatchObject({ content: "- [x] uno\ntesto", dirty: true, saved: "- [ ] uno" });
+  });
+
+  it.fails("never writes a recovered note on its own", async () => {
+    const { run, tab, deps } = withTab({ recovered: true });
+    await run();
+    expect(deps.writeFile).not.toHaveBeenCalled();
+    expect(tab()).toMatchObject({ content: "- [x] uno\ntesto", dirty: true });
+  });
+});
