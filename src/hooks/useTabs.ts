@@ -232,13 +232,9 @@ export function useTabs(
     return disk != null && disk !== tab.saved && disk !== tab.content && disk !== wrote.current.get(tab.path);
   }, []);
 
-  // Bumped when a save is blocked: the question must not depend on the watcher alone.
-  const [blockedSaves, setBlockedSaves] = useState(0);
   const noteChangedOutside = useCallback(async (path: string) => {
     const tab = tabsRef.current.find((t) => t.path === path);
-    const changed = !!tab && (await changedOutside(tab));
-    if (changed) setBlockedSaves((n) => n + 1);
-    return changed;
+    return !!tab && changedOutside(tab);
   }, [changedOutside]);
 
   const confirmLoss = useCallback(async (why: string, question: string) => {
@@ -320,7 +316,6 @@ export function useTabs(
       try {
         // Not written: the watcher follows, and the user is asked which text wins.
         if (await changedOutside(tab)) {
-          setBlockedSaves((n) => n + 1);
           opts.notify(`«${tab.name}» non salvata: è stata modificata da un altro programma.`);
           return false;
         }
@@ -555,7 +550,6 @@ export function useTabs(
     forceReload,
     releaseDisk,
     noteChangedOutside,
-    blockedSaves,
     sealTabs,
   };
 }
