@@ -636,3 +636,35 @@ describe("modifica esterna in attesa di risposta", () => {
     }
   });
 });
+
+describe("nota in attesa di risposta, quando si esce o si chiude", () => {
+  async function heldNote() {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+    const askConfirm = vi.fn(async () => false);
+    const hook = renderHook(() => useTabs("/v", { ...opts, askConfirm }));
+    await act(async () => void (await hook.result.current.openFile(NOTE)));
+    act(() => hook.result.current.updateContent(NOTE, "uno mio"));
+    vi.mocked(readFile).mockResolvedValue("da fuori");
+    await act(async () => void (await hook.result.current.reloadFromDisk(NOTE)));
+    return { ...hook, askConfirm };
+  }
+
+  it.fails("saveAll leaves it alone and counts it as unsaved", async () => {
+    const { result } = await heldNote();
+    let left = 0;
+    await act(async () => void (left = await result.current.saveAll()));
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(left).toBe(1);
+  });
+
+  it.fails("closing it asks first and never writes it", async () => {
+    const { result, askConfirm } = await heldNote();
+    await act(async () => void (await result.current.closeTab(NOTE)));
+    expect(askConfirm).toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(result.current.tabs).toHaveLength(1);
+  });
+});
