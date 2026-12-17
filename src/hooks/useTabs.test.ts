@@ -23,7 +23,11 @@ function pendingWrite() {
   vi.mocked(writeFile).mockImplementationOnce(
     () => new Promise<void>((r) => (finish = r))
   );
-  return () => act(async () => finish());
+  // The write starts only after the disk has been read.
+  return () => act(async () => {
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    finish();
+  });
 }
 
 async function openNote() {
@@ -681,7 +685,7 @@ describe("modifica esterna non ancora segnalata", () => {
     return hook;
   }
 
-  it.fails("saveTab does not write over it", async () => {
+  it("saveTab does not write over it", async () => {
     const { result } = await editedOutside();
     let ok: unknown;
     await act(async () => void (ok = await result.current.saveTab(NOTE)));
@@ -689,7 +693,7 @@ describe("modifica esterna non ancora segnalata", () => {
     expect(ok).toBe(false);
   });
 
-  it.fails("saveAll does not write over it and counts it", async () => {
+  it("saveAll does not write over it and counts it", async () => {
     const { result } = await editedOutside();
     let left = 0;
     await act(async () => void (left = await result.current.saveAll()));
@@ -697,7 +701,7 @@ describe("modifica esterna non ancora segnalata", () => {
     expect(left).toBe(1);
   });
 
-  it.fails("closing the tab does not write over it", async () => {
+  it("closing the tab does not write over it", async () => {
     const { result } = await editedOutside();
     await act(async () => void (await result.current.closeTab(NOTE)));
     expect(writeFile).not.toHaveBeenCalled();

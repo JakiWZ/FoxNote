@@ -222,6 +222,16 @@ export function useTabs(
 
   const askingClose = useRef(false);
   /** True if the user accepts losing what `path` holds; without a way to ask, no. */
+  // The disk as the app knows it: what it last wrote, and what a pending question saw.
+  const wrote = useRef(new Map<string, string>());
+  const seen = useRef(new Map<string, string>());
+  /** Another program changed the file and the watcher has not said so yet. */
+  const changedOutside = useCallback(async (tab: Tab) => {
+    const disk = await readFile(tab.path).catch(() => null);
+    // Unreadable or missing: the write itself reports what is wrong.
+    return disk != null && disk !== tab.saved && disk !== tab.content && disk !== wrote.current.get(tab.path);
+  }, []);
+
   const confirmLoss = useCallback(async (why: string, question: string) => {
     // One question at a time: a double click must not stack two.
     if (!opts.askConfirm || askingClose.current) {
@@ -247,6 +257,8 @@ export function useTabs(
       // Again while the text keeps changing: typing during a write is unsaved.
       while (tab?.dirty) {
         try {
+          if (await changedOutside(tab)) throw new Error("il file è stato modificato da un altro programma");
+          wrote.current.set(path, tab.content);
           await apiWriteFile(vaultRef.current ?? "", path, tab.content);
         } catch (e) {
           const why = `Errore nel salvataggio: ${String(e)}`;
@@ -276,7 +288,7 @@ export function useTabs(
       /* best-effort */
     }
     return true;
-  }, [confirmLoss]);
+  }, [confirmLoss, changedOutside]);
 
   const updateContent = useCallback((path: string, content: string) => {
     setTabs((ts) =>
@@ -297,6 +309,9 @@ export function useTabs(
       const tab = tabs.find((t) => t.path === p);
       if (!tab) return true;
       try {
+        // Not written: the watcher follows, and the user is asked which text wins.
+        if (await changedOutside(tab)) return false;
+        wrote.current.set(p, tab.content);
         await writeFile(p, tab.content);
         // Text typed while the write was in flight is still unsaved.
         setTabs((ts) =>
@@ -312,7 +327,7 @@ export function useTabs(
         return false;
       }
     },
-    [activePath, tabs, opts]
+    [activePath, tabs, opts, changedOutside]
   );
 
   /**
@@ -329,6 +344,8 @@ export function useTabs(
     // One at a time.
     for (const t of edited) {
       try {
+        if (await changedOutside(t)) continue;
+        wrote.current.set(t.path, t.content);
         await apiWriteFile(root, t.path, t.content);
         written.push(t);
       } catch {
@@ -345,7 +362,7 @@ export function useTabs(
     return tabsRef.current.filter(
       (t) => inScope(t) && t.dirty && !written.some((w) => w.path === t.path && w.content === t.content)
     ).length;
-  }, []);
+  }, [changedOutside]);
 
   /**
    * Before the vault locks: save the open notes among `encrypted` (the key is
@@ -386,6 +403,10 @@ export function useTabs(
   const heldRef = useRef(held);
   heldRef.current = held;
   const releaseDisk = useCallback((path: string) => {
+    // The user kept their text: the version they saw may now be written over.
+    const disk = seen.current.get(path);
+    seen.current.delete(path);
+    if (disk !== undefined) setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, saved: disk } : t)));
     setHeld((h) => new Set([...h].filter((p) => p !== path)));
   }, []);
   const activeTab = tabs.find((t) => t.path === activePath) ?? null;
@@ -466,6 +487,7 @@ export function useTabs(
       // Unsaved typing alone is no external change: the disk still holds what the tab saw.
       if (disk === tab.content || disk === tab.saved) return "no-change";
       if (tab.dirty) {
+        seen.current.set(path, disk);
         setHeld((h) => new Set(h).add(path));
         return "dirty";
       }
@@ -486,6 +508,7 @@ export function useTabs(
     } catch {
       return;
     }
+    seen.current.delete(path);
     setTabs((ts) =>
       ts.map((t) => (t.path === path ? { ...t, content: disk, saved: disk, dirty: false } : t))
     );
