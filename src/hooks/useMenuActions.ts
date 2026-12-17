@@ -140,29 +140,33 @@ export function useMenuActions(deps: MenuOpsDeps) {
           }
         }
       } else if (action === "crypt" && node.is_dir) {
-        const [chiare, cifrate] = await cryptoCountNotes(vault, node.path);
-        if (chiare === 0 && cifrate === 0) {
-          notify("Nessuna nota in questa cartella.");
-        } else if (chiare > 0) {
-          const ok = await askConfirm(
-            `Cifrare ${chiare} note in "${node.name}"${
-              cifrate > 0 ? ` (${cifrate} già cifrate restano com'è)` : ""
-            }? Senza la password del vault non saranno più recuperabili, nemmeno da te.`
-          );
-          if (ok) {
-            const n = await cryptoEncryptFolder(vault, node.path);
-            notify(`${n} note cifrate.`);
+        // Refreshed on failure too: some notes may have been converted already.
+        try {
+          const [chiare, cifrate] = await cryptoCountNotes(vault, node.path);
+          if (chiare === 0 && cifrate === 0) {
+            notify("Nessuna nota in questa cartella.");
+          } else if (chiare > 0) {
+            const ok = await askConfirm(
+              `Cifrare ${chiare} note in "${node.name}"${
+                cifrate > 0 ? ` (${cifrate} già cifrate restano com'è)` : ""
+              }? Senza la password del vault non saranno più recuperabili, nemmeno da te.`
+            );
+            if (ok) {
+              const n = await cryptoEncryptFolder(vault, node.path);
+              notify(`${n} note cifrate.`);
+            }
+          } else {
+            const ok = await askConfirm(
+              `Togliere la cifratura da ${cifrate} note in "${node.name}"? Torneranno leggibili sul disco.`
+            );
+            if (ok) {
+              const n = await cryptoDecryptFolder(vault, node.path);
+              notify(`${n} note riportate in chiaro.`);
+            }
           }
-        } else {
-          const ok = await askConfirm(
-            `Togliere la cifratura da ${cifrate} note in "${node.name}"? Torneranno leggibili sul disco.`
-          );
-          if (ok) {
-            const n = await cryptoDecryptFolder(vault, node.path);
-            notify(`${n} note riportate in chiaro.`);
-          }
+        } finally {
+          await refreshTree(vault);
         }
-        await refreshTree(vault);
       } else if (action === "crypt") {
         const already = await cryptoNoteEncrypted(node.path);
         const ok = await askConfirm(

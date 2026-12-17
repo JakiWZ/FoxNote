@@ -177,13 +177,18 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
 
     // The rename below only needs a writable folder, so it would replace a protected file.
-    if fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
+    let kept = fs::metadata(path).ok().map(|m| m.permissions());
+    if kept.as_ref().is_some_and(|p| p.readonly()) {
         return Err("il file è in sola lettura".into());
     }
     let tmp = tmp_path(path)?;
 
     let write = || -> std::io::Result<()> {
         let mut f = fs::File::create(&tmp)?;
+        // Before the bytes go in: a private file must not be readable even for a moment.
+        if let Some(p) = &kept {
+            f.set_permissions(p.clone())?;
+        }
         f.write_all(bytes)?;
         f.sync_all()?;
         Ok(())

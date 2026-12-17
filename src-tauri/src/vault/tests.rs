@@ -3318,7 +3318,6 @@ fn write_atomic_explains_a_denied_write() {
 
 #[test]
 #[cfg(unix)]
-#[should_panic(expected = "the save widened the permissions")]
 fn write_atomic_keeps_the_permissions_of_the_file_it_replaces() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempdir("atomic_mode");
