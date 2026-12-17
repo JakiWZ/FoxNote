@@ -82,11 +82,13 @@ export function useFileOps(deps: FileOpsDeps) {
 
   // Persist the current canvas to its .canvas file (JSON Canvas format).
   const saveCanvas = useCallback(async (data: CanvasData, canvasPath: string | null) => {
-    if (!canvasPath) return;
+    if (!canvasPath) return true;
     try {
       await writeFile(canvasPath, JSON.stringify(data, null, 2));
+      return true;
     } catch (e) {
       notify(`Errore nel salvataggio della lavagna: ${String(e)}`);
+      return false;
     }
   }, [writeFile, notify]);
 

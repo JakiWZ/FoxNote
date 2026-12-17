@@ -47,10 +47,10 @@ describe("Canvas — salvataggio", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
-  it.fails("keeps an edit whose write failed, to try it again", async () => {
+  it("keeps an edit whose write failed, to try it again", async () => {
     const onSave = vi.fn(async () => false);
     const flushRef: { current: (() => unknown) | null } = { current: null };
-    render(<Canvas data={board()} dark noteNames={[]} onSave={onSave as never} onOpenNote={() => {}} flushRef={flushRef as never} />);
+    render(<Canvas data={board()} dark noteNames={[]} onSave={onSave} onOpenNote={() => {}} flushRef={flushRef as never} />);
     fireEvent.click(screen.getByTitle("Aggiungi scheda di testo"));
     await act(async () => void (await flushRef.current?.()));
     await act(async () => void (await flushRef.current?.()));

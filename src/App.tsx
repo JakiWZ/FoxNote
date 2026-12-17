@@ -344,15 +344,15 @@ export default function App() {
     if (p) openFile(p, true);
   };
 
-  const canvasFlush = useRef<(() => void | Promise<void>) | null>(null);
+  const canvasFlush = useRef<(() => unknown) | null>(null);
   /** Writes the open board and every edited note now, before leaving the vault or quitting. */
   const { flushLayout } = panes;
   const flushAll = useCallback(async () => {
     flushLayout();
-    await canvasFlush.current?.();
-    return saveAll();
+    const board = await canvasFlush.current?.();
+    return (await saveAll()) + (board === false ? 1 : 0);
   }, [saveAll, flushLayout]);
-  useQuitGuard(flushAll);
+  useQuitGuard(flushAll, askConfirm);
 
   // ---- Per-vault tab persistence (save on leave, restore on enter) ----
   const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openNote, setActivePath, panes.restore);

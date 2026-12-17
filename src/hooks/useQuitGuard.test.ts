@@ -23,7 +23,6 @@ afterEach(() => {
 
 async function setup(flushAll: () => Promise<number>, answer: boolean | Promise<boolean> = false) {
   const ask = vi.fn(async (_title: string, _message?: string) => answer);
-  // @ts-expect-error the second argument comes with the fix
   renderHook(() => useQuitGuard(flushAll, ask));
   await act(async () => {});
   return ask;
@@ -38,7 +37,7 @@ describe("useQuitGuard", () => {
     expect(m.quitApp).toHaveBeenCalledTimes(1);
   });
 
-  it.fails("tells the backend it got the request before saving", async () => {
+  it("tells the backend it got the request before saving", async () => {
     const order: string[] = [];
     m.holdQuit.mockImplementationOnce(async () => void order.push("hold"));
     await setup(async () => (order.push("save"), 0));
@@ -46,28 +45,28 @@ describe("useQuitGuard", () => {
     expect(order).toEqual(["hold", "save"]);
   });
 
-  it.fails("asks before losing unsaved notes, and stays open on no", async () => {
+  it("asks before losing unsaved notes, and stays open on no", async () => {
     const ask = await setup(async () => 2, false);
     await request();
     expect(ask).toHaveBeenCalledTimes(1);
     expect(m.quitApp).not.toHaveBeenCalled();
   });
 
-  it.fails("quits with unsaved notes only after a yes", async () => {
+  it("quits with unsaved notes only after a yes", async () => {
     const ask = await setup(async () => 1, true);
     await request();
     expect(ask).toHaveBeenCalledTimes(1);
     expect(m.quitApp).toHaveBeenCalledTimes(1);
   });
 
-  it.fails("asks when saving throws", async () => {
+  it("asks when saving throws", async () => {
     const ask = await setup(async () => Promise.reject(new Error("disk")));
     await request();
     expect(ask).toHaveBeenCalledTimes(1);
     expect(m.quitApp).not.toHaveBeenCalled();
   });
 
-  it.fails("asks when saving never ends", async () => {
+  it("asks when saving never ends", async () => {
     const ask = await setup(() => new Promise<number>(() => {}));
     await request();
     await act(() => vi.advanceTimersByTimeAsync(10_000));
@@ -75,7 +74,7 @@ describe("useQuitGuard", () => {
     expect(m.quitApp).not.toHaveBeenCalled();
   });
 
-  it.fails("opens one dialog for a repeated Cmd+Q", async () => {
+  it("opens one dialog for a repeated Cmd+Q", async () => {
     const ask = await setup(async () => 1, new Promise<boolean>(() => {}));
     await request();
     await request();

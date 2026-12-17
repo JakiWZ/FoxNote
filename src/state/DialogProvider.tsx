@@ -49,12 +49,10 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const askConfirm = useCallback(
     (title: string, message?: string) =>
       new Promise<boolean>((resolve) =>
-        setState({
-          kind: "confirm",
-          title,
-          message,
-          initial: "",
-          resolve: (v) => resolve(v !== null),
+        setState((cur) => {
+          // The replaced question counts as cancelled, so its caller does not wait for ever.
+          cur?.resolve(null);
+          return { kind: "confirm", title, message, initial: "", resolve: (v) => resolve(v !== null) };
         })
       ),
     []

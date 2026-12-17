@@ -89,8 +89,8 @@ export interface MainShellProps {
   canvasPath: string | null;
   canvasKey: number;
   canvasData: CanvasData;
-  saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<void>;
-  canvasFlush: MutableRefObject<(() => void | Promise<void>) | null>;
+  saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<boolean>;
+  canvasFlush: MutableRefObject<(() => unknown) | null>;
   mdFiles: [string, string][];
   vault: string;
   // Tabs / editor

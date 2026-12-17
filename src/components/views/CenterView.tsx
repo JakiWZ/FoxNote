@@ -33,9 +33,9 @@ interface Props {
   /** Changes only when a board is opened (see useCanvas). */
   canvasKey: number;
   canvasData: CanvasData;
-  saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<void>;
+  saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<boolean>;
   /** Filled by the open board with its pending write (see Canvas). */
-  canvasFlush: MutableRefObject<(() => void | Promise<void>) | null>;
+  canvasFlush: MutableRefObject<(() => unknown) | null>;
   // Base / Kanban
   mdFiles: [string, string][];
   vault: string;

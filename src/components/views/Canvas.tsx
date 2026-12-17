@@ -29,10 +29,10 @@ interface Props {
   data: CanvasData;
   dark: boolean;
   noteNames: [string, string][]; // [name, path]
-  onSave: (data: CanvasData) => void | Promise<void>;
+  onSave: (data: CanvasData) => unknown;
   onOpenNote: (path: string) => void;
   /** Set to a function that writes the edit still waiting, e.g. before the app quits. */
-  flushRef?: MutableRefObject<(() => void | Promise<void>) | null>;
+  flushRef?: MutableRefObject<(() => unknown) | null>;
 }
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -66,12 +66,17 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote, flushRef }
   onSaveRef.current = onSave;
   // The edit not yet written: closing the board or quitting writes it at once.
   const pending = useRef<CanvasData | null>(null);
-  const flush = useRef(() => {
+  // Resolves to false when the write failed; the edit then stays pending.
+  const flush = useRef(async () => {
     const d = pending.current;
-    if (!d) return;
+    if (!d) return true;
     pending.current = null;
+    const before = savedSig.current;
     savedSig.current = signature(d);
-    return onSaveRef.current(d);
+    if ((await onSaveRef.current(d)) !== false) return true;
+    pending.current ??= d;
+    savedSig.current = before;
+    return false;
   });
   useEffect(() => {
     if (signature({ nodes, edges }) === savedSig.current) {

@@ -206,7 +206,7 @@ describe("openWiki", () => {
 
 
 describe("saveCanvas", () => {
-  it.fails("says whether the board was written", async () => {
+  it("says whether the board was written", async () => {
     const { ops, deps } = setup();
     const data = { nodes: [], edges: [] };
     expect(await ops.saveCanvas(data, "/v/a.canvas")).toBe(true);
