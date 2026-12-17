@@ -400,6 +400,14 @@ describe("prepareCall", () => {
     expect(api.deletePath).not.toHaveBeenCalled();
   });
 
+  it.fails("writes every open note before the fox renames one", async () => {
+    api.renameNote.mockResolvedValue({ path: "/v/b.md", unresolved_links: [], skipped_locked_notes: 0 });
+    const p = call("rename_note", { path: "a", new_name: "b" });
+    if (!p.ok) throw new Error(p.error);
+    await p.run();
+    expect(deps.saveUnder).toHaveBeenCalledWith("/v");
+  });
+
   it("closes the tab of a note it moves to the trash", async () => {
     const p = call("delete_note", { path: "a" });
     if (!p.ok) throw new Error(p.error);

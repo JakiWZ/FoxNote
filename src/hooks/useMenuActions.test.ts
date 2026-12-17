@@ -188,3 +188,14 @@ describe("sposta nel cestino", () => {
     expect(deps.followPath).not.toHaveBeenCalled();
   });
 });
+
+describe("rinomina con testo non salvato", () => {
+  // The backend rewrites links on disk: a later autosave would put the old ones back.
+  it.fails("writes every open note before the links are rewritten", async () => {
+    order.length = 0;
+    const { deps, run } = setup({ name: "N.md", path: "/v/N.md", is_dir: false }, "Nuovo");
+    await run("rename");
+    expect(deps.saveUnder).toHaveBeenCalledWith("/v");
+    expect(order[0]).toBe("save");
+  });
+});
