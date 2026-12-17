@@ -246,3 +246,19 @@ describe("toggleTask", () => {
     expect(tab()).toMatchObject({ content: "- [x] uno\ntesto", dirty: true });
   });
 });
+
+describe("note mancanti e modelli", () => {
+  it.fails("a link written with .md creates that note, not one ending in .md.md", async () => {
+    const { ops, createFile } = setup();
+    await ops.openWiki("Idee.md");
+    expect(createFile).toHaveBeenCalledWith("/v/Idee.md");
+  });
+
+  it.fails("an unreadable template says so instead of failing silently", async () => {
+    const { ops, deps, createFile } = setup();
+    vi.mocked(deps.readFile).mockRejectedValueOnce("modello cifrato");
+    await ops.newFromTemplate("/v/t.md").catch(() => {});
+    expect(deps.notify).toHaveBeenCalledWith(expect.stringContaining("modello cifrato"));
+    expect(createFile).not.toHaveBeenCalled();
+  });
+});
