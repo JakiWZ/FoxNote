@@ -3384,3 +3384,25 @@ fn renaming_a_note_leaves_links_to_its_namesake_alone() {
         "a link to the other note was rewritten"
     );
 }
+
+// Failing on purpose until the fix. A disk that ignores case renames the note
+// even when the caller spells it differently (the fox takes the path from text).
+#[test]
+#[cfg(target_os = "macos")]
+#[should_panic(expected = "the link was left behind")]
+fn renaming_a_note_named_in_another_case_still_updates_its_links() {
+    let dir = tempdir("rename_case_path");
+    fs::write(dir.join("Nota.md"), "x").unwrap();
+    fs::write(dir.join("altra.md"), "[[Nota]]").unwrap();
+    // Nothing to test on a case-sensitive disk, where the rename itself fails.
+    assert!(dir.join("nota.md").exists(), "the link was left behind");
+    rename_note_keyed(
+        &dir.to_string_lossy(),
+        &dir.join("nota.md").to_string_lossy(),
+        "Nuova",
+        &no_keys(),
+    )
+    .unwrap();
+    let text = fs::read_to_string(dir.join("altra.md")).unwrap();
+    assert_eq!(text, "[[Nuova]]", "the link was left behind");
+}

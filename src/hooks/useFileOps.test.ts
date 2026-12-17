@@ -276,3 +276,17 @@ it("writes the unsaved text before moving a dragged note", async () => {
   await result.current.moveNode("/v/a.md", "/v/D");
   expect(order).toEqual(["save /v/a.md", "move"]);
 });
+
+it.fails("does not write a ticked box over a note another program changed", async () => {
+  const { deps } = setup();
+  let tabs = [{ path: "/v/a.md", name: "a", content: "- [ ] uno", dirty: false, saved: "- [ ] uno" }];
+  Object.assign(deps, {
+    setTabs: (update: (ts: typeof tabs) => typeof tabs) => (tabs = update(tabs)),
+    writeFile: vi.fn(async () => {}),
+    changedOutside: async () => true,
+  });
+  const { result } = renderHook(() => useFileOps(deps));
+  await result.current.toggleTask("/v/a.md", 0);
+  expect(deps.writeFile).not.toHaveBeenCalled();
+  expect(tabs[0]).toMatchObject({ content: "- [x] uno", dirty: true });
+});

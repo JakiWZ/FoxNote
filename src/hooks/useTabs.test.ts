@@ -716,3 +716,28 @@ describe("modifica esterna non ancora segnalata", () => {
     expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno mio");
   });
 });
+
+it.fails("says why a note changed by another program was not saved", async () => {
+  localStorage.clear();
+  vi.mocked(readFile).mockReset();
+  vi.mocked(readFile).mockResolvedValue("uno");
+  const notify = vi.fn();
+  const { result } = renderHook(() => useTabs("/v", { ...opts, notify }));
+  await act(async () => void (await result.current.openFile(NOTE)));
+  act(() => result.current.updateContent(NOTE, "uno mio"));
+  vi.mocked(readFile).mockResolvedValue("da fuori");
+  await act(async () => void (await result.current.saveTab(NOTE)));
+  expect(notify).toHaveBeenCalledWith(expect.stringContaining("altro programma"));
+});
+
+it("a restored draft can still be saved", async () => {
+  localStorage.clear();
+  localStorage.setItem("foxnote.draft." + NOTE, "bozza");
+  vi.mocked(writeFile).mockReset();
+  vi.mocked(readFile).mockReset();
+  vi.mocked(readFile).mockResolvedValue("uno");
+  const { result } = renderHook(() => useTabs("/v", { ...opts, onDraftFound: async () => true }));
+  await act(async () => void (await result.current.openFile(NOTE)));
+  await act(async () => void (await result.current.saveTab(NOTE)));
+  expect(writeFile).toHaveBeenCalled();
+});
