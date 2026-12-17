@@ -408,6 +408,14 @@ describe("prepareCall", () => {
     expect(deps.saveUnder).toHaveBeenCalledWith("/v");
   });
 
+  it.fails("writes the unsaved text before the fox moves a note", async () => {
+    api.movePath.mockResolvedValue("/v/X/a.md");
+    const p = call("move_note", { path: "a", folder: "X" });
+    if (!p.ok) throw new Error(p.error);
+    await p.run();
+    expect(deps.saveUnder).toHaveBeenCalledWith("/v/a.md");
+  });
+
   it("closes the tab of a note it moves to the trash", async () => {
     const p = call("delete_note", { path: "a" });
     if (!p.ok) throw new Error(p.error);

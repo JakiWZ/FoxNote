@@ -262,3 +262,17 @@ describe("note mancanti e modelli", () => {
     expect(createFile).not.toHaveBeenCalled();
   });
 });
+
+// An autosave firing during the move would recreate the note at its old path.
+it.fails("writes the unsaved text before moving a dragged note", async () => {
+  const order: string[] = [];
+  const { deps } = setup();
+  Object.assign(deps, {
+    saveUnder: vi.fn(async (p: string) => (order.push(`save ${p}`), 0)),
+    followPath: vi.fn(),
+  });
+  vi.mocked(invoke).mockImplementationOnce(async () => (order.push("move"), "/v/D/a.md"));
+  const { result } = renderHook(() => useFileOps(deps));
+  await result.current.moveNode("/v/a.md", "/v/D");
+  expect(order).toEqual(["save /v/a.md", "move"]);
+});
