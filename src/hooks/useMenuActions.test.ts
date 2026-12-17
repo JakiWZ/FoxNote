@@ -191,7 +191,7 @@ describe("sposta nel cestino", () => {
 
 describe("rinomina con testo non salvato", () => {
   // The backend rewrites links on disk: a later autosave would put the old ones back.
-  it.fails("writes every open note before the links are rewritten", async () => {
+  it("writes every open note before the links are rewritten", async () => {
     order.length = 0;
     const { deps, run } = setup({ name: "N.md", path: "/v/N.md", is_dir: false }, "Nuovo");
     await run("rename");

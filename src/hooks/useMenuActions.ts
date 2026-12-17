@@ -109,11 +109,14 @@ export function useMenuActions(deps: MenuOpsDeps) {
         }
       } else if (action === "rename") {
         const cur = node.path.split("/").pop()!;
+        // Links are rewritten on disk: unsaved text must get there first, or the
+        // next autosave writes the old links back.
         if (node.is_dir) {
           const name = await askInput("Rinomina cartella:", cur);
           if (name && name !== cur) {
             // `dir` is the folder itself here: the new name goes in its parent.
             const parent = node.path.slice(0, node.path.lastIndexOf("/"));
+            await saveUnder(vault);
             const result = await renamePath(vault, node.path, `${parent}/${name.trim()}`);
             warnIfLinksUnresolved(result);
             followPath(node.path, result.path);
@@ -126,6 +129,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
             curStem
           );
           if (name && name !== curStem) {
+            await saveUnder(vault);
             const result = await renameNote(vault, node.path, name.trim());
             followPath(node.path, result.path);
             await refreshTree(vault);
@@ -138,6 +142,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
             cur
           );
           if (name && name !== cur) {
+            await saveUnder(vault);
             const result = await renameFile(vault, node.path, name.trim());
             followPath(node.path, result.path);
             await refreshTree(vault);

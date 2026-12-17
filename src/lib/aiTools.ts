@@ -336,12 +336,15 @@ export const TOOLS: Tool[] = [
         risk: "confirm",
         summary: `Rinomina ${path} in «${name}»`,
         run: async () => {
+          // Links are rewritten on disk: unsaved text must get there first.
+          await deps.saveUnder(deps.vault);
           const res = await renameNote(deps.vault, abs(deps, path), name);
           deps.followPath(abs(deps, path), res.path);
           await deps.refreshTree();
           return {
             result: `Rinominata in ${rel(deps, res.path)}.`,
             undo: async () => {
+              await deps.saveUnder(deps.vault);
               const back = await renameNote(deps.vault, res.path, oldName);
               deps.followPath(res.path, back.path);
               await deps.refreshTree();
