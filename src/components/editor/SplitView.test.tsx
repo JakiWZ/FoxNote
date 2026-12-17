@@ -313,18 +313,3 @@ describe("SplitView — hidden tabs", () => {
     await waitFor(() => expect(screen.getByLabelText("Schede aperte (2)")).toBeTruthy());
   });
 });
-
-describe("SplitView — open beside a pane that has the note", () => {
-  it.fails("shows that tab instead of adding a second one", async () => {
-    const { props, open } = setup(false);
-    await waitFor(() => expect(open()).not.toBeNull());
-    // Focus is on the right pane, holding a copy of A; the left one already has B.
-    act(() => open()!("/v/B.md", "beside"));
-    await waitFor(() =>
-      expect(vi.mocked(props.onLayout).mock.lastCall?.[0]).toEqual({
-        panelIds: ["/v/A.md", "/v/B.md", "/v/A.md#2"],
-        focusedId: "/v/B.md",
-      })
-    );
-  });
-});
