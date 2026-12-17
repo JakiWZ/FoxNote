@@ -611,3 +611,27 @@ describe("saveAll di una sola cartella", () => {
     expect(vi.mocked(writeFile).mock.calls.map((c) => c[1])).toEqual(["/v/D/a.md"]);
   });
 });
+
+describe("modifica esterna in attesa di risposta", () => {
+  it.fails("is not overwritten by the autosave until the user answers", async () => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+    const { result } = await openNote();
+    vi.useFakeTimers();
+    try {
+      act(() => result.current.updateContent(NOTE, "uno mio"));
+      vi.mocked(readFile).mockResolvedValue("da fuori");
+      await act(async () => void (await result.current.reloadFromDisk(NOTE)));
+      await act(async () => void vi.advanceTimersByTime(5000));
+      expect(writeFile).not.toHaveBeenCalled();
+      const { releaseDisk } = result.current as unknown as { releaseDisk: (p: string) => void };
+      act(() => releaseDisk(NOTE));
+      await act(async () => void vi.advanceTimersByTime(2000));
+      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno mio");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
