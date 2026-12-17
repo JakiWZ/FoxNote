@@ -3281,3 +3281,23 @@ fn trashing_next_to_a_trashed_broken_symlink_keeps_both() {
         "the trashed link was replaced"
     );
 }
+
+#[test]
+#[should_panic(expected = "a read-only file was overwritten")]
+fn write_atomic_refuses_a_read_only_file() {
+    let dir = tempdir("atomic_readonly_file");
+    let file = dir.join("nota.md");
+    fs::write(&file, "originale").unwrap();
+    let writable = fs::metadata(&file).unwrap().permissions();
+    let mut readonly = writable.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&file, readonly).unwrap();
+
+    let res = write_atomic(&file, b"sovrascrittura");
+    let text = fs::read_to_string(&file).unwrap();
+    // Windows cannot delete a read-only file at cleanup.
+    let _ = fs::set_permissions(&file, writable);
+
+    assert!(res.is_err(), "a read-only file was overwritten");
+    assert_eq!(text, "originale");
+}
