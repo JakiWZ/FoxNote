@@ -3358,10 +3358,9 @@ fn delete_path_leaves_a_trashed_user_folder_called_dup1_whole() {
     );
 }
 
-// Failing on purpose until the fix. Same rule as `resolveNote` in the app: the
+// Same rule as `resolveNote` in the app: the
 // note in the linking note's folder, then the shallowest, then alphabetical.
 #[test]
-#[should_panic(expected = "a link to the other note was rewritten")]
 fn renaming_a_note_leaves_links_to_its_namesake_alone() {
     let dir = tempdir("rename_namesake");
     for folder in ["A", "B"] {

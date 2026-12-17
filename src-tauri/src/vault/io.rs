@@ -6,7 +6,7 @@
 //! nella funzione interna, perché la funzione è usata anche dai test che
 //! operano su path arbitrari.
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tauri::State;
 
@@ -382,6 +382,20 @@ pub fn rename_note(
     rename_note_keyed(&root, &from, &new_name, &state.keys())
 }
 
+/// The note a `[[name]]` written in `from` opens, among those sharing the name:
+/// same folder, then shallowest, then alphabetical. Mirrors `resolveNote` in
+/// src/hooks/useNoteIndex.ts; keep the two alike.
+fn link_target<'a>(namesakes: &'a [PathBuf], from: &Path) -> Option<&'a PathBuf> {
+    namesakes
+        .iter()
+        .find(|c| c.parent() == from.parent())
+        .or_else(|| {
+            namesakes
+                .iter()
+                .min_by_key(|c| (c.components().count(), super::path_str(c).to_lowercase()))
+        })
+}
+
 pub(crate) fn rename_note_keyed(
     root: &str,
     from: &str,
@@ -403,6 +417,15 @@ pub(crate) fn rename_note_keyed(
     if taken(from_path, &to_path) {
         return Err("Esiste già un elemento con questo nome".into());
     }
+    // Listed before the rename: afterwards the old name no longer finds this note.
+    let namesakes: Vec<PathBuf> = super::notes_under(root)
+        .into_iter()
+        .filter(|p| {
+            p.file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| s.to_lowercase() == old_stem.to_lowercase())
+        })
+        .collect();
     fs::rename(from_path, &to_path).map_err(|e| e.to_string())?;
     super::index::mark(from_path);
     super::index::mark(&to_path);
@@ -419,6 +442,11 @@ pub(crate) fn rename_note_keyed(
     let mut skipped_locked_notes = 0usize;
     for path in super::notes_under(root) {
         let path = path.as_path();
+        // Its links to itself resolve as they did at the old path.
+        let linking = if path == to_path { from_path } else { path };
+        if link_target(&namesakes, linking).is_some_and(|t| t != from_path) {
+            continue;
+        }
         match read_note(path, keys) {
             Some((content, state)) => {
                 let replaced = re.replace_all(
