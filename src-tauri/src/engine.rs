@@ -460,7 +460,15 @@ mod tests {
 
     /// Answers every request on `port` with 200, like a ready llama-server.
     fn serve_health(port: u16) {
-        let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+        // Tests in other modules open ports too, and can hold this one briefly.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let listener = loop {
+            match TcpListener::bind(("127.0.0.1", port)) {
+                Ok(listener) => break listener,
+                Err(e) if Instant::now() >= deadline => panic!("port {port}: {e}"),
+                Err(_) => thread::sleep(Duration::from_millis(20)),
+            }
+        };
         thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 let mut buf = [0u8; 1024];
@@ -516,7 +524,6 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "AddrInUse")]
     fn the_fake_server_waits_for_a_port_taken_for_a_moment() {
         let _serial = serial();
         let held = TcpListener::bind(("127.0.0.1", 0)).unwrap();
