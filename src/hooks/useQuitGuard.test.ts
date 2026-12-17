@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 async function setup(flushAll: () => Promise<number>, answer: boolean | Promise<boolean> = false) {
-  const ask = vi.fn(async (_title: string, _message?: string) => answer);
+  const ask = vi.fn(async (_title: string, _message?: string, _options?: object) => answer);
   renderHook(() => useQuitGuard(flushAll, ask));
   await act(async () => {});
   return ask;
@@ -50,6 +50,12 @@ describe("useQuitGuard", () => {
     await request();
     expect(ask).toHaveBeenCalledTimes(1);
     expect(m.quitApp).not.toHaveBeenCalled();
+  });
+
+  it.fails("asks it as a destructive question", async () => {
+    const ask = await setup(async () => 1);
+    await request();
+    expect(ask.mock.calls[0]?.[2]).toEqual({ destructive: true });
   });
 
   it("quits with unsaved notes only after a yes", async () => {
