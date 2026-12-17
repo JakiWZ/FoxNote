@@ -543,4 +543,16 @@ describe("testo che rischia di sparire", () => {
     expect(await outcome).toBe("dirty");
     expect(result.current.tabs[0].content).toBe("uno e il mio testo");
   });
+
+  it.fails("locking keeps a note typed into while it was being saved", async () => {
+    const { result } = await openNote();
+    act(() => result.current.updateContent(NOTE, "uno due"));
+    const finish = pendingWrite();
+    let sealing!: Promise<string[]>;
+    act(() => void (sealing = result.current.sealTabs(new Set([NOTE]))));
+    act(() => result.current.updateContent(NOTE, "uno due tre"));
+    await finish();
+    await act(async () => void (await sealing));
+    expect(result.current.tabs.map((t) => t.content)).toEqual(["uno due tre"]);
+  });
 });
