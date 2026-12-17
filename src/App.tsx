@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import {
   createFile as apiCreateFile,
   createFolder as apiCreateFolder,
   writeFile as apiWriteFile,
-  quitApp,
 } from "./lib/api";
 import type { EditorHandle } from "./components/editor/Editor";
 import Welcome from "./components/shell/Welcome";
@@ -34,6 +32,7 @@ import { useCryptoSession } from "./hooks/useCryptoSession";
 import { useAiUnload } from "./hooks/useAiUnload";
 import { useGitAutomation } from "./hooks/useGitAutomation";
 import { useTabs } from "./hooks/useTabs";
+import { useQuitGuard } from "./hooks/useQuitGuard";
 import { usePanes } from "./hooks/usePanes";
 import { useGraph } from "./hooks/useGraph";
 import { useBacklinks } from "./hooks/useBacklinks";
@@ -353,20 +352,7 @@ export default function App() {
     await canvasFlush.current?.();
     return saveAll();
   }, [saveAll, flushLayout]);
-  // Quitting (Cmd+Q, closing the window) waits for this: the autosave may not
-  // have written the last typing yet, and encrypted notes keep no draft.
-  useEffect(() => {
-    let off: (() => void) | undefined;
-    let gone = false;
-    listen("quit-requested", async () => {
-      await flushAll();
-      await quitApp();
-    }).then((u) => (gone ? u() : (off = u)));
-    return () => {
-      gone = true;
-      off?.();
-    };
-  }, [flushAll]);
+  useQuitGuard(flushAll);
 
   // ---- Per-vault tab persistence (save on leave, restore on enter) ----
   const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openNote, setActivePath, panes.restore);
