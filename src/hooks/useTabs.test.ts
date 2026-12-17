@@ -504,7 +504,7 @@ describe("testo che rischia di sparire", () => {
     return hook.result;
   }
 
-  it.fails("asks before closing an edited recovered note, without writing it", async () => {
+  it("asks before closing an edited recovered note, without writing it", async () => {
     const askConfirm = vi.fn(async () => false);
     const result = await editedRecovered(askConfirm);
     await act(async () => void (await result.current.closeTab(NOTE)));
@@ -513,13 +513,13 @@ describe("testo che rischia di sparire", () => {
     expect(result.current.tabs).toHaveLength(1);
   });
 
-  it.fails("after an explicit save a recovered note is an ordinary one again", async () => {
+  it("after an explicit save a recovered note is an ordinary one again", async () => {
     const result = await editedRecovered(async () => false);
     await act(async () => void (await result.current.saveTab(NOTE)));
     expect(result.current.tabs[0].recovered).toBe(false);
   });
 
-  it.fails("writes what was typed while the close was saving", async () => {
+  it("writes what was typed while the close was saving", async () => {
     const { result } = await openNote();
     act(() => result.current.updateContent(NOTE, "uno due"));
     const finish = pendingWrite();
@@ -532,7 +532,7 @@ describe("testo che rischia di sparire", () => {
     expect(result.current.tabs).toEqual([]);
   });
 
-  it.fails("keeps what was typed while the disk was being read again", async () => {
+  it("keeps what was typed while the disk was being read again", async () => {
     const { result } = await openNote();
     let answer!: (text: string) => void;
     vi.mocked(readFile).mockImplementationOnce(() => new Promise<string>((r) => (answer = r)));
@@ -544,7 +544,7 @@ describe("testo che rischia di sparire", () => {
     expect(result.current.tabs[0].content).toBe("uno e il mio testo");
   });
 
-  it.fails("locking keeps a note typed into while it was being saved", async () => {
+  it("locking keeps a note typed into while it was being saved", async () => {
     const { result } = await openNote();
     act(() => result.current.updateContent(NOTE, "uno due"));
     const finish = pendingWrite();

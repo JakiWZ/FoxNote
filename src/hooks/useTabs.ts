@@ -221,27 +221,41 @@ export function useTabs(
   }, []);
 
   const askingClose = useRef(false);
+  /** True if the user accepts losing what `path` holds; without a way to ask, no. */
+  const confirmLoss = useCallback(async (why: string, question: string) => {
+    // One question at a time: a double click must not stack two.
+    if (!opts.askConfirm || askingClose.current) {
+      opts.notify(why);
+      return false;
+    }
+    askingClose.current = true;
+    const discard = await opts.askConfirm("Chiudere senza salvare?", question, { destructive: true });
+    askingClose.current = false;
+    return discard;
+  }, [opts]);
+
   const closeTab = useCallback(async (path: string) => {
     // Typing not yet autosaved goes to disk first; if that fails the tab stays
     // open, with its draft. A recovered note is never saved on its own.
-    const tab = tabsRef.current.find((t) => t.path === path);
-    if (tab?.dirty && !tab.recovered) {
-      try {
-        await apiWriteFile(vaultRef.current ?? "", path, tab.content);
-      } catch (e) {
-        // A second dialog would replace the first and leave that close waiting for ever.
-        if (!opts.askConfirm || askingClose.current) {
-          opts.notify(`Errore nel salvataggio: ${String(e)}`);
-          return false;
+    const find = () => tabsRef.current.find((t) => t.path === path);
+    let tab = find();
+    if (tab?.dirty && tab.recovered) {
+      const why = "La nota recuperata ha modifiche non salvate: premi Salva prima di chiuderla.";
+      if (!(await confirmLoss(why, "La nota recuperata non viene salvata da sola: le tue modifiche andranno perse."))) return false;
+    } else {
+      // Again while the text keeps changing: typing during a write is unsaved.
+      while (tab?.dirty) {
+        try {
+          await apiWriteFile(vaultRef.current ?? "", path, tab.content);
+        } catch (e) {
+          const why = `Errore nel salvataggio: ${String(e)}`;
+          const question = `Il salvataggio non riesce: ${String(e)}. Le modifiche non salvate andranno perse.`;
+          if (!(await confirmLoss(why, question))) return false;
+          break;
         }
-        askingClose.current = true;
-        const discard = await opts.askConfirm(
-          "Chiudere senza salvare?",
-          `Il salvataggio non riesce: ${String(e)}. Le modifiche non salvate andranno perse.`,
-          { destructive: true }
-        );
-        askingClose.current = false;
-        if (!discard) return false;
+        const now = find();
+        if (now?.content === tab.content) break;
+        tab = now;
       }
     }
     // Bug fix: setActivePath was previously queued from inside the setTabs
@@ -261,7 +275,7 @@ export function useTabs(
       /* best-effort */
     }
     return true;
-  }, [opts]);
+  }, [confirmLoss]);
 
   const updateContent = useCallback((path: string, content: string) => {
     setTabs((ts) =>
@@ -286,7 +300,8 @@ export function useTabs(
         // Text typed while the write was in flight is still unsaved.
         setTabs((ts) =>
           ts.map((t) =>
-            t.path !== p ? t : { ...t, saved: tab.content, dirty: t.content !== tab.content }
+            // Once saved by hand, a recovered note has replaced the original.
+            t.path !== p ? t : { ...t, saved: tab.content, dirty: t.content !== tab.content, recovered: false }
           )
         );
         if (localStorage.getItem(draftKey(p)) === tab.content) localStorage.removeItem(draftKey(p));
@@ -338,7 +353,8 @@ export function useTabs(
       if (t.dirty && t.recovered) continue;
       try {
         if (t.dirty) await writeFile(t.path, t.content);
-        closed.push(t.path);
+        // Typed into during the write: still unsaved, so it stays.
+        if (tabsRef.current.find((x) => x.path === t.path)?.content === t.content) closed.push(t.path);
       } catch (e) {
         opts.notify(`Errore nel salvataggio: ${String(e)}`);
       }
@@ -421,14 +437,16 @@ export function useTabs(
     async (
       path: string
     ): Promise<"no-change" | "clean-reloaded" | "dirty" | "gone" | "absent"> => {
-      const tab = tabsRef.current.find((t) => t.path === path);
-      if (!tab) return "absent";
+      if (!tabsRef.current.some((t) => t.path === path)) return "absent";
       let disk: string;
       try {
         disk = await readFile(path);
       } catch {
         return "gone";
       }
+      // Looked up after the read: the user may have typed or closed meanwhile.
+      const tab = tabsRef.current.find((t) => t.path === path);
+      if (!tab) return "absent";
       // Unsaved typing alone is no external change: the disk still holds what the tab saw.
       if (disk === tab.content || disk === tab.saved) return "no-change";
       if (tab.dirty) return "dirty";
