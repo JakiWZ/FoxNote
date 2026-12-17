@@ -479,3 +479,68 @@ describe("saveAll, prima di uscire dall'app", () => {
     ]);
   });
 });
+
+describe("testo che rischia di sparire", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+  });
+
+  /** A damaged encrypted note, opened through recovery, then edited. */
+  async function editedRecovered(askConfirm: () => Promise<boolean>) {
+    const api = await import("../lib/api");
+    vi.mocked(readFile).mockRejectedValue("danneggiata");
+    vi.mocked(api.cryptoNoteEncrypted).mockResolvedValueOnce(true);
+    vi.mocked(api.cryptoStatus).mockResolvedValueOnce({ unlocked: true } as never);
+    vi.mocked(api.cryptoRecoverNote).mockResolvedValueOnce("pezzi");
+    const options = { ...opts, askConfirm, onCorrupted: async () => true };
+    const hook = renderHook(() => useTabs("/v", options));
+    await act(async () => {
+      await hook.result.current.openFile(NOTE);
+    });
+    act(() => hook.result.current.updateContent(NOTE, "pezzi corretti"));
+    return hook.result;
+  }
+
+  it.fails("asks before closing an edited recovered note, without writing it", async () => {
+    const askConfirm = vi.fn(async () => false);
+    const result = await editedRecovered(askConfirm);
+    await act(async () => void (await result.current.closeTab(NOTE)));
+    expect(askConfirm).toHaveBeenCalledTimes(1);
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(result.current.tabs).toHaveLength(1);
+  });
+
+  it.fails("after an explicit save a recovered note is an ordinary one again", async () => {
+    const result = await editedRecovered(async () => false);
+    await act(async () => void (await result.current.saveTab(NOTE)));
+    expect(result.current.tabs[0].recovered).toBe(false);
+  });
+
+  it.fails("writes what was typed while the close was saving", async () => {
+    const { result } = await openNote();
+    act(() => result.current.updateContent(NOTE, "uno due"));
+    const finish = pendingWrite();
+    let closing!: Promise<boolean>;
+    act(() => void (closing = result.current.closeTab(NOTE)));
+    act(() => result.current.updateContent(NOTE, "uno due tre"));
+    await finish();
+    await act(async () => void (await closing));
+    expect(vi.mocked(writeFile).mock.calls.at(-1)).toEqual(["/v", NOTE, "uno due tre"]);
+    expect(result.current.tabs).toEqual([]);
+  });
+
+  it.fails("keeps what was typed while the disk was being read again", async () => {
+    const { result } = await openNote();
+    let answer!: (text: string) => void;
+    vi.mocked(readFile).mockImplementationOnce(() => new Promise<string>((r) => (answer = r)));
+    let outcome!: Promise<string>;
+    act(() => void (outcome = result.current.reloadFromDisk(NOTE)));
+    act(() => result.current.updateContent(NOTE, "uno e il mio testo"));
+    await act(async () => answer("cambiato da fuori"));
+    expect(await outcome).toBe("dirty");
+    expect(result.current.tabs[0].content).toBe("uno e il mio testo");
+  });
+});
