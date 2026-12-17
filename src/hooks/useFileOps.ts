@@ -128,7 +128,13 @@ export function useFileOps(deps: FileOpsDeps) {
     if (!vault) return;
     const name = await askInput("Nome della nuova nota:");
     if (!name) return;
-    const tpl = await readFile(templatePath);
+    let tpl: string;
+    try {
+      tpl = await readFile(templatePath);
+    } catch (e) {
+      notify(`Errore nella lettura del modello: ${String(e)}`);
+      return;
+    }
     const today = new Date().toLocaleDateString("sv-SE"); // AAAA-MM-GG, local day
     const file = ensureExt(name);
     const content = tpl
@@ -194,7 +200,7 @@ export function useFileOps(deps: FileOpsDeps) {
     if (found) {
       open(found);
     } else if (vault) {
-      const path = `${vault}/${name}.md`;
+      const path = `${vault}/${ensureExt(name)}`;
       try {
         await createFile(path);
         await refreshTree(vault);
