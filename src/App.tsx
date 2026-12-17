@@ -49,6 +49,7 @@ import { useVaultSession } from "./hooks/useVaultSession";
 import { useNoteIndex } from "./hooks/useNoteIndex";
 import { useSearch } from "./hooks/useSearch";
 import { useGlobalHotkeys } from "./hooks/useGlobalHotkeys";
+import { saveUnder } from "./lib/saveUnder";
 import { useDiskReconcile } from "./hooks/useDiskReconcile";
 import { useFoxChat } from "./hooks/useFoxChat";
 import { useFoxShell } from "./hooks/useFoxShell";
@@ -346,6 +347,10 @@ export default function App() {
   };
 
   const canvasFlush = useRef<(() => unknown) | null>(null);
+  const saveBeforeFileOp = useCallback(
+    (path: string) => saveUnder(path, canvasFlush.current, saveAll),
+    [saveAll]
+  );
   /** Writes the open board and every edited note now, before leaving the vault or quitting. */
   const { flushLayout } = panes;
   const flushAll = useCallback(async () => {
@@ -367,7 +372,7 @@ export default function App() {
     activePath,
     tabs,
     setTabs,
-    saveUnder: saveAll,
+    saveUnder: saveBeforeFileOp,
     followPath: followAll,
     setMode,
     refreshTree,
@@ -393,7 +398,7 @@ export default function App() {
     askConfirm,
     closeTab,
     saveTab,
-    saveUnder: saveAll,
+    saveUnder: saveBeforeFileOp,
     isRecovered: (path) => tabs.some((t) => t.path === path && !!t.recovered),
     followPath: followAll,
     openFile,
@@ -587,7 +592,7 @@ export default function App() {
             openFile,
             refreshTree: () => refreshTree(vault),
             followPath: followAll,
-            saveUnder: saveAll,
+            saveUnder: saveBeforeFileOp,
           }
         : null;
   });
