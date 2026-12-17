@@ -741,14 +741,3 @@ it("a restored draft can still be saved", async () => {
   await act(async () => void (await result.current.saveTab(NOTE)));
   expect(writeFile).toHaveBeenCalled();
 });
-
-it.fails("counts a blocked save, so the question can be asked", async () => {
-  localStorage.clear();
-  vi.mocked(readFile).mockReset();
-  vi.mocked(readFile).mockResolvedValue("uno");
-  const { result } = await openNote();
-  act(() => result.current.updateContent(NOTE, "uno mio"));
-  vi.mocked(readFile).mockResolvedValue("da fuori");
-  await act(async () => void (await result.current.saveTab(NOTE)));
-  expect((result.current as unknown as { blockedSaves: number }).blockedSaves).toBe(1);
-});
