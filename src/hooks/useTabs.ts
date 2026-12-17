@@ -378,6 +378,11 @@ export function useTabs(
   // Skipped for recovered tabs: their content has holes and must not replace
   // the original until the user explicitly asks.
   const autosaveTimer = useRef<number | undefined>(undefined);
+  // Notes changed outside while edited here: the user has yet to say which wins.
+  const [held, setHeld] = useState<Set<string>>(new Set());
+  const releaseDisk = useCallback((path: string) => {
+    setHeld((h) => new Set([...h].filter((p) => p !== path)));
+  }, []);
   const activeTab = tabs.find((t) => t.path === activePath) ?? null;
   // saveTab changes on every render (callers pass fresh options): read it from
   // a ref, or any re-render restarts the wait and the note is not saved.
@@ -385,7 +390,7 @@ export function useTabs(
   saveTabRef.current = saveTab;
   // Every edited tab, not only the active one: switching tabs within the wait
   // used to cancel the save of the one just left.
-  const unsaved = tabs.filter((t) => t.dirty && !t.recovered).map((t) => t.path).join("\n");
+  const unsaved = tabs.filter((t) => t.dirty && !t.recovered && !held.has(t.path)).map((t) => t.path).join("\n");
   useEffect(() => {
     if (!unsaved) return;
     clearTimeout(autosaveTimer.current);
@@ -454,7 +459,10 @@ export function useTabs(
       if (!tab) return "absent";
       // Unsaved typing alone is no external change: the disk still holds what the tab saw.
       if (disk === tab.content || disk === tab.saved) return "no-change";
-      if (tab.dirty) return "dirty";
+      if (tab.dirty) {
+        setHeld((h) => new Set(h).add(path));
+        return "dirty";
+      }
       setTabs((ts) =>
         ts.map((t) => (t.path === path ? { ...t, content: disk, saved: disk } : t))
       );
@@ -503,6 +511,7 @@ export function useTabs(
     reset,
     reloadFromDisk,
     forceReload,
+    releaseDisk,
     sealTabs,
   };
 }

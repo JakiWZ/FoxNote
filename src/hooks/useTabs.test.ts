@@ -613,7 +613,7 @@ describe("saveAll di una sola cartella", () => {
 });
 
 describe("modifica esterna in attesa di risposta", () => {
-  it.fails("is not overwritten by the autosave until the user answers", async () => {
+  it("is not overwritten by the autosave until the user answers", async () => {
     localStorage.clear();
     vi.mocked(writeFile).mockReset();
     vi.mocked(readFile).mockReset();

@@ -10,6 +10,8 @@ export interface DiskReconcileDeps {
   view: string;
   reloadFromDisk: (path: string) => Promise<ReloadStatus>;
   forceReload: (path: string) => Promise<void>;
+  /** Lets the autosave write the note again, once the question is answered. */
+  releaseDisk: (path: string) => void;
   askConfirm: (title: string, message?: string, options?: { destructive?: boolean }) => Promise<boolean>;
 }
 
@@ -27,27 +29,23 @@ export function useDiskReconcile(deps: DiskReconcileDeps) {
   const { vault, activePath, refreshKey, view } = deps;
   useEffect(() => {
     if (!vault || !activePath) return;
-    let cancelled = false;
     (async () => {
-      const { reloadFromDisk, askConfirm, forceReload } = ref.current;
+      const { reloadFromDisk, askConfirm, forceReload, releaseDisk } = ref.current;
       const status = await reloadFromDisk(activePath);
-      if (cancelled) return;
       if (status === "dirty" && !asking.current.has(activePath)) {
         asking.current.add(activePath);
         const ok = await askConfirm(
-          "La nota attiva è stata modificata esternamente (git pull, un altro editor, " +
-            "sincronizzazione…). Ricaricarla? Le modifiche locali non salvate andranno perse.",
+          `«${activePath.split("/").pop()!.replace(/\.md$/, "")}» è stata modificata esternamente ` +
+            "(git pull, un altro editor, sincronizzazione…). Ricaricarla? Le modifiche locali non salvate andranno perse.",
           undefined,
           { destructive: true }
         );
         asking.current.delete(activePath);
-        // Not `cancelled`: the answer is about this note even if the effect ran again.
+        // Asked and applied even after a tab switch: the note is held until answered.
         if (ok) await forceReload(activePath);
+        releaseDisk(activePath);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey, activePath, view]);
 }

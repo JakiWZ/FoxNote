@@ -10,6 +10,7 @@ function setup(status: Awaited<ReturnType<DiskReconcileDeps["reloadFromDisk"]>>,
     view: "editor",
     reloadFromDisk: vi.fn(async () => status),
     forceReload: vi.fn(async () => {}),
+    releaseDisk: vi.fn(),
     askConfirm: vi.fn(async () => confirm),
   };
   const hook = renderHook<void, DiskReconcileDeps>((d) => useDiskReconcile(d), { initialProps: deps });
@@ -87,4 +88,22 @@ describe("la domanda sulla modifica esterna", () => {
     await waitFor(() => expect(deps.askConfirm).toHaveBeenCalled());
     expect((deps.askConfirm.mock.calls[0] as unknown[])[2]).toEqual({ destructive: true });
   });
+});
+
+it("lets the autosave go again once answered, whatever the answer", async () => {
+  const { deps, rerender } = setup("dirty", false);
+  rerender({ refreshKey: 1 });
+  await waitFor(() => expect(deps.releaseDisk).toHaveBeenCalledWith("/v/A.md"));
+});
+
+// The note is held from autosave as soon as it reads as "dirty": not asking would hold it for good.
+it("still asks about a note left while it was being read", async () => {
+  const { deps, rerender } = setup("dirty");
+  let read!: (s: "dirty") => void;
+  deps.reloadFromDisk.mockImplementationOnce(() => new Promise<"dirty">((r) => (read = r)) as never);
+  deps.reloadFromDisk.mockImplementation(async () => "no-change" as never);
+  rerender({ refreshKey: 1 });
+  rerender({ refreshKey: 1, activePath: "/v/B.md" });
+  read("dirty");
+  await waitFor(() => expect(deps.releaseDisk).toHaveBeenCalledWith("/v/A.md"));
 });
