@@ -6,6 +6,7 @@ use std::sync::mpsc;
 use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
+use std::time::Instant;
 use std::time::SystemTime;
 
 use crate::crypto::lock_or_recover;
@@ -24,10 +25,14 @@ pub struct WatcherState {
 /// each one triggered its own full vault rescan on the frontend (bug fix).
 const DEBOUNCE: Duration = Duration::from_millis(300);
 
+/// A burst that never goes quiet (a log, a sync tool) is reported this often.
+const MAX_WAIT: Duration = Duration::from_secs(2);
+
 /// Calls `emit` once per burst of events, until the sender is dropped.
 fn debounce(rx: mpsc::Receiver<()>, mut emit: impl FnMut()) {
     while rx.recv().is_ok() {
-        while rx.recv_timeout(DEBOUNCE).is_ok() {}
+        let start = Instant::now();
+        while start.elapsed() < MAX_WAIT && rx.recv_timeout(DEBOUNCE).is_ok() {}
         emit();
     }
 }
@@ -134,12 +139,11 @@ mod tests {
     use std::fs;
 
     #[test]
-    #[should_panic(expected = "held back until the writes stopped")]
     fn a_writer_that_never_stops_does_not_hold_the_change_back() {
         let (tx, rx) = mpsc::channel();
         let (seen_tx, seen) = mpsc::channel();
         thread::spawn(move || debounce(rx, || seen_tx.send(()).unwrap_or(())));
-        let start = std::time::Instant::now();
+        let start = Instant::now();
         while start.elapsed() < Duration::from_secs(5) {
             tx.send(()).unwrap();
             thread::sleep(Duration::from_millis(50));

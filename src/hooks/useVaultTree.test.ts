@@ -84,7 +84,7 @@ describe("useVaultTree — nuova scansione", () => {
 });
 
 describe("useVaultTree — eventi dal watcher", () => {
-  it.fails("a change is read even while events never stop", async () => {
+  it("a change is read even while events never stop", async () => {
     let changed = () => {};
     vi.mocked(listen).mockImplementationOnce(async (_, handler) => {
       changed = () => handler({ event: "vault_changed", id: 0, payload: null });

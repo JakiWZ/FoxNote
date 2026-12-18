@@ -59,13 +59,18 @@ export function useVaultTree(vault: string | null) {
     if (!vault) return;
     watchVault(vault).catch(() => {});
     let unlisten: (() => void) | undefined;
+    // Not restarted by later events: a writer that never stops would put the
+    // scan off forever. The scan reads the disk after all the events it absorbs.
     listen("vault_changed", () => {
-      clearTimeout(watchTimer.current);
-      watchTimer.current = window.setTimeout(() => refresh(vault), 400);
+      watchTimer.current ??= window.setTimeout(() => {
+        watchTimer.current = undefined;
+        refresh(vault);
+      }, 400);
     }).then((u) => (unlisten = u));
     return () => {
       unlisten?.();
       clearTimeout(watchTimer.current);
+      watchTimer.current = undefined;
     };
   }, [vault, refresh]);
 
