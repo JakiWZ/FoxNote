@@ -248,7 +248,6 @@ export default function App() {
 
   // The view actually drawn: the reconcile must see the switch back to the editor.
   const view = shownView(settings.modules, center, settings.featuresOff);
-  useDiskReconcile({ vault, activePath, refreshKey, view, reloadFromDisk, forceReload, releaseDisk, askConfirm });
 
   // ---- Git automation (auto-commit, idle commit, pull on startup) ----
   // With the Git module off nothing runs: no timers, no pull on opening.
@@ -315,6 +314,7 @@ export default function App() {
   );
   const panes = usePanes({ vault, tabs, setTabs, activePath, setActivePath, openFile: openNote, closeTab });
   const followPanes = panes.followPath;
+  useDiskReconcile({ vault, activePath, shown: panes.paths, refreshKey, view, reloadFromDisk, forceReload, releaseDisk, askConfirm });
   // The open board follows its file too: its autosave would write the old path back.
   // Stars and recents follow it so they do not point at a file that is gone.
   // Split panes keep showing it in place.

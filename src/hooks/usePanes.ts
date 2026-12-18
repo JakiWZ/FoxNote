@@ -232,5 +232,6 @@ export function usePanes(deps: Deps) {
     registerFollow,
     focusedId: panes.focusedId,
     focusedPath: panes.focusedId ? pathOf(panes.focusedId) : null,
+    paths: panes.panelIds.map(pathOf),
   };
 }

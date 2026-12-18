@@ -110,7 +110,7 @@ it("still asks about a note left while it was being read", async () => {
 
 // Split view: the note beside the focused one is on screen too.
 describe("useDiskReconcile con la vista divisa", () => {
-  it.fails("a watcher event also reconciles the notes in the other panes, each once", async () => {
+  it("a watcher event also reconciles the notes in the other panes, each once", async () => {
     const { deps, rerender } = setup("dirty", false);
     deps.reloadFromDisk.mockClear();
     rerender({ refreshKey: 1, shown: ["/v/A.md", "/v/B.md"] } as Partial<DiskReconcileDeps>);
