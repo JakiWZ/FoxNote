@@ -24,6 +24,14 @@ pub struct WatcherState {
 /// each one triggered its own full vault rescan on the frontend (bug fix).
 const DEBOUNCE: Duration = Duration::from_millis(300);
 
+/// Calls `emit` once per burst of events, until the sender is dropped.
+fn debounce(rx: mpsc::Receiver<()>, mut emit: impl FnMut()) {
+    while rx.recv().is_ok() {
+        while rx.recv_timeout(DEBOUNCE).is_ok() {}
+        emit();
+    }
+}
+
 /// Changes only. By default Linux also reports files being opened: our own scan of
 /// the vault would then look like a change and start another scan, forever.
 /// Links stay closed: on Linux each one is walked, and links at each other never
@@ -51,10 +59,9 @@ pub fn watch_vault(
     // is dropped, e.g. when this command replaces the stored watcher.
     let app_handle = app.clone();
     thread::spawn(move || {
-        while rx.recv().is_ok() {
-            while rx.recv_timeout(DEBOUNCE).is_ok() {}
+        debounce(rx, || {
             let _ = app_handle.emit("vault_changed", ());
-        }
+        })
     });
 
     crate::vault::index::watch(&path);
@@ -125,6 +132,23 @@ fn is_own(paths: &[PathBuf]) -> bool {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    #[should_panic(expected = "held back until the writes stopped")]
+    fn a_writer_that_never_stops_does_not_hold_the_change_back() {
+        let (tx, rx) = mpsc::channel();
+        let (seen_tx, seen) = mpsc::channel();
+        thread::spawn(move || debounce(rx, || seen_tx.send(()).unwrap_or(())));
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_secs(5) {
+            tx.send(()).unwrap();
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(
+            seen.try_recv().is_ok(),
+            "held back until the writes stopped"
+        );
+    }
 
     /// Linux can report every file opened: each rescan would then start the next one.
     #[test]

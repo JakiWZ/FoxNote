@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useVaultTree } from "./useVaultTree";
 import { scanVault, type FileNode } from "../lib/api";
+import { listen } from "@tauri-apps/api/event";
 
 vi.mock("../lib/api", () => ({
   scanVault: vi.fn(),
@@ -79,5 +80,26 @@ describe("useVaultTree — nuova scansione", () => {
     vi.mocked(scanVault).mockResolvedValue({ ...scan(), encrypted: ["/v/B.md"] });
     await act(() => result.current.refresh("/v"));
     expect(result.current.encrypted.has("/v/B.md")).toBe(true);
+  });
+});
+
+describe("useVaultTree — eventi dal watcher", () => {
+  it.fails("a change is read even while events never stop", async () => {
+    let changed = () => {};
+    vi.mocked(listen).mockImplementationOnce(async (_, handler) => {
+      changed = () => handler({ event: "vault_changed", id: 0, payload: null });
+      return () => {};
+    });
+    const { result } = await setup();
+    vi.useFakeTimers();
+    try {
+      for (let i = 0; i < 8; i++) {
+        changed();
+        await act(() => vi.advanceTimersByTimeAsync(350));
+      }
+      expect(result.current.refreshKey).toBeGreaterThan(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
