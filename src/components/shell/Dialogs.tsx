@@ -10,6 +10,7 @@ export function InputDialog({
   message,
   initial,
   destructive,
+  mustAnswer,
   onCancel,
   onConfirm,
 }: {
@@ -18,6 +19,8 @@ export function InputDialog({
   message?: string;
   initial: string;
   destructive?: boolean;
+  /** "No" loses data: only the button says it, not Escape or a click outside. */
+  mustAnswer?: boolean;
   onCancel: () => void;
   onConfirm: (v: string) => void;
 }) {
@@ -39,12 +42,12 @@ export function InputDialog({
   return (
     <div
       className="modal-overlay"
-      onClick={onCancel}
+      onClick={mustAnswer ? undefined : onCancel}
       // Also covers the confirm button's focus; the input handles Escape itself.
       onKeyDown={(e) => {
         if (e.key === "Escape" && kind === "confirm") {
           e.stopPropagation();
-          onCancel();
+          if (!mustAnswer) onCancel();
         }
       }}
     >

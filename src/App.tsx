@@ -199,7 +199,9 @@ export default function App() {
     },
     onDraftFound: async () =>
       askConfirm(
-        "È stata trovata una bozza non salvata di questa nota (probabile chiusura anomala). Ripristinarla?"
+        "È stata trovata una bozza non salvata di questa nota (probabile chiusura anomala). Ripristinarla?",
+        undefined,
+        { mustAnswer: true }
       ),
   });
 

@@ -18,12 +18,14 @@ interface DialogState {
   initial: string;
   /** Confirming loses data: Return must not do it. */
   destructive?: boolean;
+  /** Escape and a click outside do nothing. */
+  mustAnswer?: boolean;
   resolve: Resolver;
 }
 
 interface DialogCtx {
   askInput: (title: string, initial?: string) => Promise<string | null>;
-  askConfirm: (title: string, message?: string, options?: { destructive?: boolean }) => Promise<boolean>;
+  askConfirm: (title: string, message?: string, options?: { destructive?: boolean; mustAnswer?: boolean }) => Promise<boolean>;
   /** The current dialog, if any. The provider renders the box. */
   state: DialogState | null;
   close: (v: string | null) => void;
@@ -52,7 +54,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   );
 
   const askConfirm = useCallback(
-    (title: string, message?: string, options?: { destructive?: boolean }) =>
+    (title: string, message?: string, options?: { destructive?: boolean; mustAnswer?: boolean }) =>
       new Promise<boolean>((resolve) =>
         setStack((s) => [
           ...s,

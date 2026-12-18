@@ -34,7 +34,7 @@ describe("InputDialog", () => {
   });
 
   // For the draft question "no" deletes the draft: a stray click must not say it.
-  it.fails("a question that must be answered ignores Escape and clicks outside", () => {
+  it("a question that must be answered ignores Escape and clicks outside", () => {
     const onCancel = vi.fn();
     render(<InputDialog {...{ mustAnswer: true }} kind="confirm" title="Ripristinarla?" initial="" onCancel={onCancel} onConfirm={() => {}} />);
     fireEvent.keyDown(screen.getByRole("button", { name: "Conferma" }), { key: "Escape" });

@@ -88,6 +88,7 @@ interface DialogState {
   message?: string;
   initial: string;
   destructive?: boolean;
+  mustAnswer?: boolean;
 }
 
 interface Props {
@@ -279,6 +280,7 @@ export default function AppModals(props: Props) {
           message={dialog.message}
           initial={dialog.initial}
           destructive={dialog.destructive}
+          mustAnswer={dialog.mustAnswer}
           onCancel={onDialogCancel}
           onConfirm={onDialogConfirm}
         />
