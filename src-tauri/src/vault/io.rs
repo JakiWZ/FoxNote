@@ -52,10 +52,33 @@ pub fn write_file(
     root: String,
     path: String,
     content: String,
+    expected: Option<Vec<String>>,
     state: State<'_, CryptoState>,
 ) -> Result<(), String> {
     assert_parent_within(Path::new(&root), Path::new(&path))?;
-    write_file_keyed(&path, &content, &state.keys())
+    write_file_expecting(&path, &content, expected.as_deref(), &state.keys())
+}
+
+/// `expected` lists the texts the caller knows the note may hold: any other was
+/// written by another program and is not replaced. Checked here, just before the
+/// write, to leave that program as little time as possible.
+pub(crate) fn write_file_expecting(
+    path: &str,
+    content: &str,
+    expected: Option<&[String]>,
+    keys: &KeySet,
+) -> Result<(), String> {
+    if let Some(expected) = expected {
+        // Missing or unreadable: the write itself reports what is wrong.
+        if let Ok(disk) = read_file_keyed(path, keys) {
+            // The frontend reads without the BOM, so it compares without it too.
+            let disk = disk.strip_prefix('\u{feff}').unwrap_or(&disk);
+            if disk != content && !expected.iter().any(|e| e == disk) {
+                return Err("il file è stato modificato da un altro programma".into());
+            }
+        }
+    }
+    write_file_keyed(path, content, keys)
 }
 
 pub(crate) fn write_file_keyed(path: &str, content: &str, keys: &KeySet) -> Result<(), String> {

@@ -138,7 +138,7 @@ describe("toggleTask", () => {
   it("flips the n-th task and saves the note", async () => {
     const { content, deps } = await toggle("- [ ] uno\n- [x] due\n", 1);
     expect(content).toBe("- [ ] uno\n- [ ] due\n");
-    expect(deps.writeFile).toHaveBeenCalledWith("/v/n.md", "- [ ] uno\n- [ ] due\n");
+    expect(deps.writeFile).toHaveBeenCalledWith("/v/n.md", "- [ ] uno\n- [ ] due\n", expect.any(Array));
   });
 
   it("skips `- [ ]` inside a code block, which Preview shows as code", async () => {

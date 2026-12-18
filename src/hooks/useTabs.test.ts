@@ -66,7 +66,8 @@ describe("testo scritto mentre un salvataggio è in corso", () => {
     act(() => result.current.updateContent(NOTE, "uno"));
     vi.mocked(writeFile).mockResolvedValueOnce(undefined);
     await act(() => result.current.saveTab(NOTE));
-    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno");
+    // What the backend may replace: the text this tab read.
+    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno", [""]);
     expect(result.current.tabs[0].dirty).toBe(false);
     expect(localStorage.getItem(draftKey(NOTE))).toBeNull();
   });
@@ -237,7 +238,7 @@ describe("salvataggio automatico", () => {
         hook.rerender();
       }
       await act(async () => {});
-      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due");
+      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due", expect.any(Array));
     } finally {
       vi.useRealTimers();
     }
@@ -267,7 +268,7 @@ describe("casella spuntata subito dopo aver scritto", () => {
     });
     expect(result.current.t.tabs[0]).toMatchObject({ content: "- [x] compito 🦊" });
     // Shown as saved, so the text must really be on disk.
-    expect(save).toHaveBeenCalledWith(NOTE, "- [x] compito 🦊");
+    expect(save).toHaveBeenCalledWith(NOTE, "- [x] compito 🦊", expect.any(Array));
   });
 });
 
@@ -298,7 +299,7 @@ describe("note cifrate quando il vault si blocca", () => {
     await act(async () => {
       closed = await hook.result.current.sealTabs(new Set([SECRET]));
     });
-    expect(writeFile).toHaveBeenCalledWith("/v", SECRET, "segreto e nuovo");
+    expect(writeFile).toHaveBeenCalledWith("/v", SECRET, "segreto e nuovo", expect.any(Array));
     expect(closed).toEqual([SECRET]);
     expect(hook.result.current.tabs.map((t) => t.path)).toEqual([NOTE]);
     expect(hook.result.current.activePath).toBe(NOTE);
@@ -370,7 +371,7 @@ describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
       act(() => result.current.setActivePath(OTHER));
       act(() => vi.advanceTimersByTime(2000));
       await act(async () => {});
-      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due");
+      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due", expect.any(Array));
     } finally {
       vi.useRealTimers();
     }
@@ -380,7 +381,7 @@ describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
     const { result } = await twoNotes();
     act(() => result.current.updateContent(NOTE, "uno due"));
     await act(async () => result.current.closeTab(NOTE));
-    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due");
+    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due", expect.any(Array));
   });
 
   it("keeps the tab open when that save fails", async () => {
@@ -533,7 +534,7 @@ describe("testo che rischia di sparire", () => {
     act(() => result.current.updateContent(NOTE, "uno due tre"));
     await finish();
     await act(async () => void (await closing));
-    expect(vi.mocked(writeFile).mock.calls.at(-1)).toEqual(["/v", NOTE, "uno due tre"]);
+    expect(vi.mocked(writeFile).mock.calls.at(-1)).toEqual(["/v", NOTE, "uno due tre", expect.arrayContaining(["uno due"])]);
     expect(result.current.tabs).toEqual([]);
   });
 
@@ -634,7 +635,7 @@ describe("modifica esterna in attesa di risposta", () => {
       const { releaseDisk } = result.current as unknown as { releaseDisk: (p: string) => void };
       act(() => releaseDisk(NOTE));
       await act(async () => void vi.advanceTimersByTime(2000));
-      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno mio");
+      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno mio", expect.any(Array));
     } finally {
       vi.useRealTimers();
     }
@@ -713,7 +714,7 @@ describe("modifica esterna non ancora segnalata", () => {
     await act(async () => void (await result.current.reloadFromDisk(NOTE)));
     act(() => result.current.releaseDisk(NOTE));
     await act(async () => void (await result.current.saveTab(NOTE)));
-    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno mio");
+    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno mio", expect.any(Array));
   });
 });
 

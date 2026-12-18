@@ -276,7 +276,7 @@ export default function App() {
     [inVault]
   );
   const writeFile = useCallback(
-    (path: string, content: string) => apiWriteFile(inVault(), path, content),
+    (path: string, content: string, expected?: string[]) => apiWriteFile(inVault(), path, content, expected),
     [inVault]
   );
   const createFile = useCallback(

@@ -95,8 +95,9 @@ export const scanVault = (root: string) =>
 // which every parser looks for on line 1. Saving then drops it: UTF-8 needs none.
 export const readFile = (root: string, path: string) =>
   invoke<string>("read_file", { root, path }).then((t) => t.replace(/^\uFEFF/, ""));
-export const writeFile = (root: string, path: string, content: string) =>
-  invoke<void>("write_file", { root, path, content });
+/** With `expected`, Rust replaces the note only if it holds one of those texts. */
+export const writeFile = (root: string, path: string, content: string, expected?: string[]) =>
+  invoke<void>("write_file", { root, path, content, expected });
 /** Writes an exported note anywhere the user chose; Rust accepts only `.html`/`.htm`. */
 export const exportHtml = (dest: string, html: string) =>
   invoke<void>("export_html", { dest, html });

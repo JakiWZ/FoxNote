@@ -3405,3 +3405,39 @@ fn renaming_a_note_named_in_another_case_still_updates_its_links() {
     let text = fs::read_to_string(dir.join("altra.md")).unwrap();
     assert_eq!(text, "[[Nuova]]", "the link was left behind");
 }
+
+#[test]
+fn a_guarded_write_replaces_only_a_text_the_caller_knows() {
+    let dir = tempdir("guarded_write");
+    let file = dir.join("nota.md");
+    let path = file.to_string_lossy().into_owned();
+    let known = ["prima".to_string()];
+    let write = |content: &str| write_file_expecting(&path, content, Some(&known), &no_keys());
+
+    // A missing file is simply created.
+    write("nuova").unwrap();
+    // The text just written, or a known one behind a BOM, can be replaced.
+    write("nuova").unwrap();
+    fs::write(&file, "\u{feff}prima").unwrap();
+    write("mia").unwrap();
+
+    fs::write(&file, "di un altro").unwrap();
+    assert!(write("mia").unwrap_err().contains("un altro programma"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "di un altro");
+
+    // Writers that know nothing about the note are not guarded.
+    write_file_expecting(&path, "libera", None, &no_keys()).unwrap();
+}
+
+#[test]
+fn a_guarded_write_compares_the_decrypted_text() {
+    let dir = tempdir("guarded_write_encrypted");
+    let file = dir.join("segreta.md");
+    let path = file.to_string_lossy().into_owned();
+    write_encrypted(&file, "prima");
+    let known = ["prima".to_string()];
+
+    write_file_expecting(&path, "seconda", Some(&known), &test_keys()).unwrap();
+    assert_eq!(read_file_keyed(&path, &test_keys()).unwrap(), "seconda");
+    assert!(write_file_expecting(&path, "terza", Some(&known), &test_keys()).is_err());
+}

@@ -28,7 +28,7 @@ export interface FileOpsDeps {
   notify: (msg: string) => void;
   askInput: (title: string, initial?: string) => Promise<string | null>;
   readFile: (path: string) => Promise<string>;
-  writeFile: (path: string, content: string) => Promise<void>;
+  writeFile: (path: string, content: string, expected?: string[]) => Promise<void>;
   createFile: (path: string) => Promise<void>;
   openFile: (path: string) => Promise<void> | void;
   /** In the group beside the focused one (see usePanes.openToRight). */
@@ -223,6 +223,7 @@ export function useFileOps(deps: FileOpsDeps) {
     // toggles (or a toggle and an autosave) race each other. (Bug fix.)
     let next: string | null = null;
     let recovered = false;
+    let known: string[] = [];
     // flushSync: React may defer an updater to the next render (it does when
     // other updates are pending, e.g. a keystroke in the same batch). Then
     // `next` was still null here and nothing reached the disk.
@@ -232,6 +233,7 @@ export function useFileOps(deps: FileOpsDeps) {
           if (t.path !== path) return t;
           const content = toggleTaskAt(t.content, index);
           if (content === null) return t;
+          known = [t.saved, t.content].filter((c): c is string => c !== undefined);
           next = content;
           recovered = !!t.recovered;
           // Unsaved until the write succeeds. The CodeMirror editor is
@@ -245,7 +247,7 @@ export function useFileOps(deps: FileOpsDeps) {
     try {
       // Left unsaved: the watcher follows, and the user is asked which text wins.
       if (await changedOutside(path)) return;
-      await writeFile(path, next);
+      await writeFile(path, next, known);
     } catch (e) {
       notify(`Errore nel salvataggio: ${String(e)}`);
       return;

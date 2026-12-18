@@ -63,8 +63,6 @@ export function useTabs(
   vaultRef.current = vault;
 
   const readFile = (path: string) => apiReadFile(vaultRef.current ?? "", path);
-  const writeFile = (path: string, content: string) =>
-    apiWriteFile(vaultRef.current ?? "", path, content);
 
   // One-time cleanup: purge any plaintext draft left over from before this
   // fix for a note that's actually encrypted (bug fix — see OpenOptions.encrypted).
@@ -232,6 +230,13 @@ export function useTabs(
     return disk != null && disk !== tab.saved && disk !== tab.content && disk !== wrote.current.get(tab.path);
   }, []);
 
+  /** Writes a tab's text over what the tab knows is on disk, and over nothing else. */
+  const writeTab = useCallback((tab: Tab, content = tab.content) => {
+    const known = [tab.saved, wrote.current.get(tab.path)].filter((t): t is string => t !== undefined);
+    wrote.current.set(tab.path, content);
+    return apiWriteFile(vaultRef.current ?? "", tab.path, content, known);
+  }, []);
+
   const noteChangedOutside = useCallback(async (path: string) => {
     const tab = tabsRef.current.find((t) => t.path === path);
     return !!tab && changedOutside(tab);
@@ -263,8 +268,7 @@ export function useTabs(
       while (tab?.dirty) {
         try {
           if (await changedOutside(tab)) throw new Error("il file è stato modificato da un altro programma");
-          wrote.current.set(path, tab.content);
-          await apiWriteFile(vaultRef.current ?? "", path, tab.content);
+          await writeTab(tab);
         } catch (e) {
           const why = `Errore nel salvataggio: ${String(e)}`;
           const question = `Il salvataggio non riesce: ${String(e)}. Le modifiche non salvate andranno perse.`;
@@ -293,7 +297,7 @@ export function useTabs(
       /* best-effort */
     }
     return true;
-  }, [confirmLoss, changedOutside]);
+  }, [confirmLoss, changedOutside, writeTab]);
 
   const updateContent = useCallback((path: string, content: string) => {
     setTabs((ts) =>
@@ -319,8 +323,7 @@ export function useTabs(
           opts.notify(`«${tab.name}» non salvata: è stata modificata da un altro programma.`);
           return false;
         }
-        wrote.current.set(p, tab.content);
-        await writeFile(p, tab.content);
+        await writeTab(tab);
         // Text typed while the write was in flight is still unsaved.
         setTabs((ts) =>
           ts.map((t) =>
@@ -335,7 +338,7 @@ export function useTabs(
         return false;
       }
     },
-    [activePath, tabs, opts, changedOutside]
+    [activePath, tabs, opts, changedOutside, writeTab]
   );
 
   /**
@@ -343,7 +346,6 @@ export function useTabs(
    * `under`, only that note or that folder's notes. Returns how many notes are still unsaved (failed or recovered).
    */
   const saveAll = useCallback(async (under?: string) => {
-    const root = vaultRef.current ?? "";
     const inScope = (t: Tab) => !under || t.path === under || t.path.startsWith(`${under}/`);
     const edited = tabsRef.current.filter(
       (t) => inScope(t) && t.dirty && !t.recovered && !heldRef.current.has(t.path)
@@ -353,8 +355,7 @@ export function useTabs(
     for (const t of edited) {
       try {
         if (await changedOutside(t)) continue;
-        wrote.current.set(t.path, t.content);
-        await apiWriteFile(root, t.path, t.content);
+        await writeTab(t);
         written.push(t);
       } catch {
         /* the draft is still there; quitting must not wait on a failed write */
@@ -370,7 +371,7 @@ export function useTabs(
     return tabsRef.current.filter(
       (t) => inScope(t) && t.dirty && !written.some((w) => w.path === t.path && w.content === t.content)
     ).length;
-  }, [changedOutside]);
+  }, [changedOutside, writeTab]);
 
   /**
    * Before the vault locks: save the open notes among `encrypted` (the key is
@@ -385,7 +386,7 @@ export function useTabs(
       // A recovered note is never saved on its own: keep its repairs open instead.
       if (t.dirty && t.recovered) continue;
       try {
-        if (t.dirty) await writeFile(t.path, t.content);
+        if (t.dirty) await writeTab(t);
         // Typed into during the write: still unsaved, so it stays.
         if (tabsRef.current.find((x) => x.path === t.path)?.content === t.content) closed.push(t.path);
       } catch (e) {
