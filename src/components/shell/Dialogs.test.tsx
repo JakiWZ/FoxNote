@@ -33,6 +33,17 @@ describe("InputDialog", () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  // For the draft question "no" deletes the draft: a stray click must not say it.
+  it.fails("a question that must be answered ignores Escape and clicks outside", () => {
+    const onCancel = vi.fn();
+    render(<InputDialog {...{ mustAnswer: true }} kind="confirm" title="Ripristinarla?" initial="" onCancel={onCancel} onConfirm={() => {}} />);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Conferma" }), { key: "Escape" });
+    fireEvent.click(document.querySelector(".modal-overlay")!);
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Annulla" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it("with the fox chat behind, Escape closes only the dialog", () => {
     const chat: FoxChatState = {
       messages: [], busy: false, blocked: null, model: "fast", send: vi.fn(), runAction: vi.fn(), stop: vi.fn(),
