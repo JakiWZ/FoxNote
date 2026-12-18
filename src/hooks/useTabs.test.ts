@@ -635,7 +635,7 @@ describe("modifica esterna in attesa di risposta", () => {
       const { releaseDisk } = result.current as unknown as { releaseDisk: (p: string) => void };
       act(() => releaseDisk(NOTE));
       await act(async () => void vi.advanceTimersByTime(2000));
-      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno mio", expect.any(Array));
+      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno mio", expect.arrayContaining(["da fuori"]));
     } finally {
       vi.useRealTimers();
     }
@@ -714,7 +714,7 @@ describe("modifica esterna non ancora segnalata", () => {
     await act(async () => void (await result.current.reloadFromDisk(NOTE)));
     act(() => result.current.releaseDisk(NOTE));
     await act(async () => void (await result.current.saveTab(NOTE)));
-    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno mio", expect.any(Array));
+    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno mio", expect.arrayContaining(["da fuori"]));
   });
 });
 
