@@ -32,7 +32,7 @@ export interface Tab {
 }
 
 export const draftKey = (path: string) => `foxnote.draft.${path}`;
-const noteName = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
+export const noteName = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
 
 interface OpenOptions {
   /** Show the recovery prompt for a corrupted note instead of failing silently. */

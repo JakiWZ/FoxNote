@@ -31,7 +31,7 @@ import { useVaultTree } from "./hooks/useVaultTree";
 import { useCryptoSession } from "./hooks/useCryptoSession";
 import { useAiUnload } from "./hooks/useAiUnload";
 import { useGitAutomation } from "./hooks/useGitAutomation";
-import { useTabs } from "./hooks/useTabs";
+import { useTabs, noteName } from "./hooks/useTabs";
 import { useQuitGuard } from "./hooks/useQuitGuard";
 import { usePanes } from "./hooks/usePanes";
 import { useGraph } from "./hooks/useGraph";
@@ -197,9 +197,9 @@ export default function App() {
           "verrà salvato finché non lo salvi tu."
       );
     },
-    onDraftFound: async () =>
+    onDraftFound: async (path) =>
       askConfirm(
-        "È stata trovata una bozza non salvata di questa nota (probabile chiusura anomala). Ripristinarla?",
+        `È stata trovata una bozza non salvata di «${noteName(path)}» (probabile chiusura anomala). Ripristinarla?`,
         undefined,
         { mustAnswer: true }
       ),
