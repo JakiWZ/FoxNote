@@ -3480,3 +3480,153 @@ fn a_guarded_write_compares_the_decrypted_text() {
     assert_eq!(read_file_keyed(&path, &test_keys()).unwrap(), "seconda");
     assert!(write_file_expecting(&path, "terza", Some(&known), &test_keys()).is_err());
 }
+
+/// Two folders with the same names inside, each with a note using its own images.
+fn twin_folders(name: &str) -> TestDir {
+    let root = tempdir(name);
+    for d in ["a", "b"] {
+        fs::create_dir_all(root.join(d).join("img")).unwrap();
+        fs::write(root.join(d).join("foto.png"), d).unwrap();
+        fs::write(root.join(d).join("img/x.png"), d).unwrap();
+        fs::write(
+            root.join(d).join("n.md"),
+            "![](foto.png) ![](./img/x.png) [web](https://x.it/img/foto.png)",
+        )
+        .unwrap();
+    }
+    root
+}
+
+#[test]
+#[should_panic(expected = "the namesake keeps its link")]
+fn renaming_an_image_leaves_links_to_its_namesake_alone() {
+    let root = twin_folders("rename_image_namesake");
+    fs::write(root.join("top.md"), "![](a/foto.png) ![](b/foto.png)").unwrap();
+    fs::write(root.join("b/up.md"), "![](../a/foto.png)").unwrap();
+    rename_file_keyed(
+        &root.to_string_lossy(),
+        &root.join("a/foto.png").to_string_lossy(),
+        "gatto.png",
+        &no_keys(),
+    )
+    .unwrap();
+    let read = |p: &str| fs::read_to_string(root.join(p)).unwrap();
+    assert_eq!(
+        read("b/n.md"),
+        "![](foto.png) ![](./img/x.png) [web](https://x.it/img/foto.png)",
+        "the namesake keeps its link"
+    );
+    assert_eq!(
+        read("a/n.md"),
+        "![](gatto.png) ![](./img/x.png) [web](https://x.it/img/foto.png)"
+    );
+    assert_eq!(read("top.md"), "![](a/gatto.png) ![](b/foto.png)");
+    assert_eq!(read("b/up.md"), "![](../a/gatto.png)");
+}
+
+#[test]
+#[should_panic(expected = "the embed of the namesake at the root stays")]
+fn renaming_an_image_leaves_embeds_of_its_namesake_alone() {
+    let root = twin_folders("rename_embed_namesake");
+    fs::write(root.join("foto.png"), "root").unwrap();
+    fs::write(root.join("top.md"), "![[foto.png]] ![[foto.png|200]]").unwrap();
+    let r = root.to_string_lossy().to_string();
+    let rename = |from: &str, to: &str| {
+        rename_file_keyed(&r, &root.join(from).to_string_lossy(), to, &no_keys()).unwrap();
+        fs::read_to_string(root.join("top.md")).unwrap()
+    };
+    assert_eq!(
+        rename("a/foto.png", "gatto.png"),
+        "![[foto.png]] ![[foto.png|200]]",
+        "the embed of the namesake at the root stays"
+    );
+    assert_eq!(
+        rename("foto.png", "cane.png"),
+        "![[cane.png]] ![[cane.png|200]]"
+    );
+}
+
+#[test]
+#[should_panic(expected = "links written from the note's folder follow")]
+fn renaming_a_folder_rewrites_links_relative_to_the_note() {
+    let root = twin_folders("rename_folder_note_relative");
+    fs::write(root.join("top.md"), "![](a/img/x.png) ![](b/img/x.png)").unwrap();
+    fs::write(root.join("a/img/in.md"), "![](x.png) ![](../img/x.png)").unwrap();
+    rename_path_keyed(
+        &root.to_string_lossy(),
+        &root.join("a/img").to_string_lossy(),
+        &root.join("a/pics").to_string_lossy(),
+        &no_keys(),
+    )
+    .unwrap();
+    let read = |p: &str| fs::read_to_string(root.join(p)).unwrap();
+    assert_eq!(
+        read("a/n.md"),
+        "![](foto.png) ![](./pics/x.png) [web](https://x.it/img/foto.png)",
+        "links written from the note's folder follow"
+    );
+    assert!(read("b/n.md").contains("./img/x.png"));
+    assert_eq!(read("top.md"), "![](a/pics/x.png) ![](b/img/x.png)");
+    assert_eq!(read("a/pics/in.md"), "![](x.png) ![](../pics/x.png)");
+}
+
+#[test]
+#[should_panic(expected = "a link with its folder follows the note")]
+fn renaming_a_note_rewrites_links_with_a_folder_path() {
+    let root = tempdir("rename_path_link");
+    for d in ["a", "b"] {
+        fs::create_dir_all(root.join(d)).unwrap();
+        fs::write(root.join(d).join("Nota.md"), d).unwrap();
+    }
+    let index = root.join("Indice.md");
+    fs::write(&index, "[[a/Nota]] [[A/nota.md|x]] [[b/Nota#T]] [[c/Nota]]").unwrap();
+    rename_note_keyed(
+        &root.to_string_lossy(),
+        &root.join("b/Nota.md").to_string_lossy(),
+        "Beta",
+        &no_keys(),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(&index).unwrap(),
+        "[[a/Nota]] [[A/nota.md|x]] [[b/Beta#T]] [[c/Nota]]",
+        "a link with its folder follows the note"
+    );
+}
+
+#[test]
+#[should_panic(expected = "listed once")]
+fn a_note_renamed_only_in_case_is_found_once() {
+    let root = tempdir("case_rename_index");
+    let r = root.to_string_lossy().to_string();
+    fs::create_dir_all(root.join("dir")).unwrap();
+    fs::write(root.join("alfa.md"), "unicorno").unwrap();
+    fs::write(root.join("dir/beta.md"), "drago").unwrap();
+    index::watch(&r);
+    let find = |q: &str| -> Vec<String> {
+        let hits = search_vault_keyed(&r, q, &no_keys()).unwrap();
+        hits.into_iter().map(|h| h.path[r.len()..].into()).collect()
+    };
+    assert_eq!(find("unicorno"), ["/alfa.md"]);
+    rename_note_keyed(&r, &format!("{r}/alfa.md"), "Alfa", &no_keys()).unwrap();
+    assert_eq!(find("unicorno"), ["/Alfa.md"], "listed once");
+    rename_path_keyed(&r, &format!("{r}/dir"), &format!("{r}/Dir"), &no_keys()).unwrap();
+    assert_eq!(find("drago"), ["/Dir/beta.md"], "listed once");
+}
+
+#[test]
+#[should_panic(expected = "the whole old value goes")]
+fn setting_a_property_replaces_every_way_of_writing_a_list() {
+    for list in [
+        "tag:\n  - a\n# nota\n  - b\n",
+        "tag: [\n  a,\n  b\n]\n",
+        "tag:\n- a\n-\n- b\n",
+    ] {
+        let text = format!("---\n{list}# fine\nx: 1\n---\ncorpo");
+        let out = frontmatter::set(&text, "tag", &serde_json::json!(["z"])).unwrap();
+        assert_eq!(
+            out, "---\ntag:\n  - z\n# fine\nx: 1\n---\ncorpo",
+            "the whole old value goes"
+        );
+    }
+}

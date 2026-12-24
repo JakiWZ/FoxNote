@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useGitAutomation, type TabLike } from "./useGitAutomation";
 import { DEFAULT_SETTINGS, type Settings } from "../lib/settings";
-import { gitCommit } from "../lib/api";
+import { gitCommit, gitStage, gitStatus, type GitFile } from "../lib/api";
 
 vi.mock("../lib/api", () => ({
   gitIsRepo: vi.fn(async () => true),
@@ -23,7 +23,7 @@ function setup(settings: Settings, tabs: TabLike[]) {
     ({ s, t }: { s: Settings; t: TabLike[] }) => useGitAutomation("/v", s, t, notify, onGitChanged),
     { initialProps: { s: settings, t: tabs } }
   );
-  return { setTabs: (t: TabLike[]) => hook.rerender({ s: settings, t }) };
+  return { notify, setTabs: (t: TabLike[]) => hook.rerender({ s: settings, t }) };
 }
 
 const flush = () => act(async () => {});
@@ -84,6 +84,39 @@ describe("useGitAutomation — commit periodico", () => {
       hook.rerender({ t: [tab("a" + i)] });
     }
     await flush();
+    expect(gitCommit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useGitAutomation — file che non si possono aggiungere così", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.mocked(gitCommit).mockClear();
+    vi.mocked(gitStage).mockClear();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const file = (path: string, code: string): GitFile => ({
+    path, staged: code[0], unstaged: code[1], untracked: code === "??", original: null,
+  });
+  const idle = async (...files: GitFile[]) => {
+    vi.mocked(gitStatus).mockResolvedValueOnce(files);
+    const { notify } = setup(onIdle, [tab("uno")]);
+    act(() => vi.advanceTimersByTime(10_000));
+    await flush();
+    return notify;
+  };
+
+  it.fails.each(["UU", "AA", "DD", "AU", "UD"])("never commits with a conflict open (%s)", async (code) => {
+    const notify = await idle(file("a.md", " M"), file("sub/b.md", code));
+    expect(gitStage).not.toHaveBeenCalled();
+    expect(gitCommit).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("sub/b.md"));
+  });
+
+  it.fails("a deletion already staged is committed, not added again", async () => {
+    await idle(file("via.md", "D "), file("a.md", " M"), file("nuova.md", "??"));
+    expect(gitStage).toHaveBeenCalledWith("/v", ["a.md", "nuova.md"]);
     expect(gitCommit).toHaveBeenCalledTimes(1);
   });
 });

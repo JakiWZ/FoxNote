@@ -16,7 +16,8 @@ function setup() {
   const { container } = render(<Host />);
   const cardText = (i: number) => container.querySelectorAll("textarea")[i] as HTMLTextAreaElement;
   const cards = () => [...container.querySelectorAll("textarea")].map((t) => t.value);
-  return { file, cardText, cards };
+  const title = () => container.querySelector("input.kanban-title") as HTMLInputElement;
+  return { file, cardText, cards, title };
 }
 
 describe("Kanban card text", () => {
@@ -48,5 +49,23 @@ describe("Kanban card text", () => {
     const { file, cardText } = setup();
     fireEvent.change(cardText(1), { target: { value: "due 🦊  " } });
     expect(file.content).toBe("## Todo\n- [ ] uno\n- [ ] due 🦊  \n");
+  });
+});
+
+describe("Kanban column title", () => {
+  it.fails("a space can be typed between two words", () => {
+    const { file, title } = setup();
+    fireEvent.change(title(), { target: { value: "In " } });
+    expect(title().value).toBe("In ");
+    fireEvent.change(title(), { target: { value: title().value + "corso" } });
+    expect(title().value).toBe("In corso");
+    expect(file.content).toBe("## In corso\n- [ ] uno\n- [ ] due\n");
+  });
+
+  it("a change made elsewhere still replaces the board", () => {
+    const { container, rerender } = render(<Kanban content={NOTE} onChange={() => {}} />);
+    rerender(<Kanban content={"## Altro\n- [ ] tre\n"} onChange={() => {}} />);
+    expect((container.querySelector("input.kanban-title") as HTMLInputElement).value).toBe("Altro");
+    expect(container.querySelectorAll("textarea")).toHaveLength(1);
   });
 });

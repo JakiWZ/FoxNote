@@ -207,3 +207,20 @@ describe("GitPanel — repository con modifiche", () => {
     await waitFor(() => expect(notify).toHaveBeenCalled());
   });
 });
+
+describe("GitPanel — conflitto dopo un pull", () => {
+  it.fails("shows the conflict among the changes, to add once solved, and out of «aggiungi tutto»", async () => {
+    const calls = mockGit({
+      git_available: AVAILABLE, git_is_repo: true, git_trusted: true, git_branch: BRANCH,
+      git_status: [
+        { path: "conflitto.md", staged: "A", unstaged: "A", untracked: false, original: null },
+        { path: "altra.md", staged: " ", unstaged: "M", untracked: false, original: null },
+      ],
+    });
+    render(<GitPanel vault="/v" onNotify={() => {}} />);
+    await screen.findByText("conflitto.md");
+    expect(screen.queryByText(/In stage/)).toBeNull();
+    fireEvent.click(screen.getByText("aggiungi tutto"));
+    await waitFor(() => expect(calls.find((c) => c.cmd === "git_stage")?.args.paths).toEqual(["altra.md"]));
+  });
+});
