@@ -3608,7 +3608,6 @@ fn a_note_renamed_only_in_case_is_found_once() {
 }
 
 #[test]
-#[should_panic(expected = "the whole old value goes")]
 fn setting_a_property_replaces_every_way_of_writing_a_list() {
     for list in [
         "tag:\n  - a\n# nota\n  - b\n",
@@ -3622,4 +3621,13 @@ fn setting_a_property_replaces_every_way_of_writing_a_list() {
             "the whole old value goes"
         );
     }
+}
+
+#[test]
+fn a_property_edit_that_would_break_the_others_is_refused() {
+    // Valid YAML, but the value goes on at the start of a line.
+    let text = "---\ntag: [\na,\nb]\nx: 1\n---\ncorpo";
+    assert!(!frontmatter::parse(text).is_empty(), "readable before");
+    let e = frontmatter::set(text, "tag", &serde_json::json!(["z"])).unwrap_err();
+    assert!(e.contains("tag"), "{e}");
 }
