@@ -3496,7 +3496,6 @@ fn twin_folders(name: &str) -> TestDir {
 }
 
 #[test]
-#[should_panic(expected = "the namesake keeps its link")]
 fn renaming_an_image_leaves_links_to_its_namesake_alone() {
     let root = twin_folders("rename_image_namesake");
     fs::write(root.join("top.md"), "![](a/foto.png) ![](b/foto.png)").unwrap();
@@ -3523,7 +3522,6 @@ fn renaming_an_image_leaves_links_to_its_namesake_alone() {
 }
 
 #[test]
-#[should_panic(expected = "the embed of the namesake at the root stays")]
 fn renaming_an_image_leaves_embeds_of_its_namesake_alone() {
     let root = twin_folders("rename_embed_namesake");
     fs::write(root.join("foto.png"), "root").unwrap();
@@ -3545,7 +3543,6 @@ fn renaming_an_image_leaves_embeds_of_its_namesake_alone() {
 }
 
 #[test]
-#[should_panic(expected = "links written from the note's folder follow")]
 fn renaming_a_folder_rewrites_links_relative_to_the_note() {
     let root = twin_folders("rename_folder_note_relative");
     fs::write(root.join("top.md"), "![](a/img/x.png) ![](b/img/x.png)").unwrap();
