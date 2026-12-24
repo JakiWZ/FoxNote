@@ -48,7 +48,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 portable-pty = "0.9"
 walkdir = "2"
 # Indice di ricerca su disco (SQLite + FTS5 trigram), ricostruibile dai file.
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 notify = "9"
 regex = "1"
 # HTTPS for link cards (Open Graph) and Hugging Face model downloads (the local
