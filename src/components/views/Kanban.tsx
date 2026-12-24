@@ -27,16 +27,11 @@ export default function Kanban({ content, onChange }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cols]);
 
-  // Sync incoming `content` into local state. Bug fix: previously the board
-  // was captured once on mount, so external edits (git pull, another editor)
-  // or reopening the same note left the user editing a stale board. The guard
-  // compares the parsed payload against the current local state, so our own
-  // onChange echo (which round-trips through serialize to the same value) does
-  // not trigger a redundant overwrite — only genuine external changes do.
+  // Sync incoming `content` into local state, so a change made elsewhere (git
+  // pull, another editor) replaces the board. Our own onChange comes back as the
+  // text just written: reading it again would drop a space still being typed.
   useEffect(() => {
-    const incoming = JSON.stringify(parsed);
-    const current = JSON.stringify({ preamble, cols });
-    if (incoming === current) return;
+    if (content === serialize(preamble, cols)) return;
     setPreamble(parsed.preamble);
     setCols(parsed.cols);
     // Suppress the redundant "first edit" save that this sync would schedule.

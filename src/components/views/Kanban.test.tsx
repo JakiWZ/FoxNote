@@ -53,7 +53,7 @@ describe("Kanban card text", () => {
 });
 
 describe("Kanban column title", () => {
-  it.fails("a space can be typed between two words", () => {
+  it("a space can be typed between two words", () => {
     const { file, title } = setup();
     fireEvent.change(title(), { target: { value: "In " } });
     expect(title().value).toBe("In ");
