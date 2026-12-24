@@ -190,10 +190,10 @@ fn same_entry(_: &Path, a: &fs::Metadata, _: &Path, b: &fs::Metadata) -> bool {
 }
 
 // shortcut: Windows has no stable file id in std; its disks ignore case, so
-// two paths that differ only in case are the same entry.
+// two paths that differ only in case (or in `/` and `\`) are the same entry.
 #[cfg(not(unix))]
 fn same_entry(from: &Path, _: &fs::Metadata, to: &Path, _: &fs::Metadata) -> bool {
-    from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase()
+    super::path_str(from).to_lowercase() == super::path_str(to).to_lowercase()
 }
 
 /// Rename a file or folder. For a folder, also rewrites any Markdown link
