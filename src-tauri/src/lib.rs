@@ -1,6 +1,11 @@
+mod ai;
 pub(crate) mod crypto;
+mod engine;
 mod fuzz;
 mod git;
+mod git_trust;
+mod models;
+mod nav_guard;
 mod repos;
 mod terminal;
 #[cfg(test)]
@@ -13,9 +18,13 @@ mod watcher;
 // misuriamo prendono un `KeySet` invece dello State di Tauri, così non serve
 // una runtime Tauri per provarle.
 pub use crypto::KeySet;
+pub use engine::engine_guard;
 pub use vault::{collect_tags_keyed, list_markdown_files, search_vault_keyed};
 
+use ai::AiManager;
 use crypto::CryptoState;
+use engine::Engine;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::Manager;
 use terminal::TerminalManager;
 use watcher::WatcherState;
@@ -26,6 +35,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(nav_guard::init())
+        .manage(AiManager::default())
+        .manage(Engine::default())
+        .manage(models::Downloads::default())
         .manage(TerminalManager::default())
         .manage(WatcherState::default())
         // La master key del vault vive qui, solo in memoria, per la sessione.
@@ -50,6 +63,12 @@ pub fn run() {
         })
         .setup(|app| {
             unfurl::prune_cache(app.handle());
+            engine::clean_leftover();
+            // Without the folder the list lasts only for the session: FoxNote asks again.
+            match app.path().app_config_dir() {
+                Ok(dir) => git_trust::init(dir.join("git-trusted.json")),
+                Err(e) => eprintln!("app_config_dir failed: {e}"),
+            }
             #[cfg(target_os = "macos")]
             app.set_menu(menu_with_quit(app.handle())?)?;
             Ok(())
@@ -63,6 +82,8 @@ pub fn run() {
             // git
             git::git_available,
             git::git_is_repo,
+            git_trust::git_trusted,
+            git_trust::git_trust,
             git::git_status,
             git::git_branch,
             git::git_stage,
@@ -144,12 +165,21 @@ pub fn run() {
             unfurl::vault_pdf,
             // watcher
             watcher::watch_vault,
+            // ai
+            ai::ai_status,
+            ai::ai_chat,
+            ai::ai_cancel,
+            ai::ai_unload,
+            models::ai_models,
+            models::ai_download,
+            models::ai_download_cancel,
             // terminal
             terminal::terminal_create,
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_close,
             crate::quit,
+            crate::hold_quit,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -160,16 +190,17 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|app, event| {
+        .run(|app, event| match event {
             // `code` is None for Cmd+Q and the like, Some for `quit` below.
-            if let tauri::RunEvent::ExitRequested {
+            tauri::RunEvent::ExitRequested {
                 api, code: None, ..
-            } = event
-            {
+            } => {
                 if start_quit(app) {
                     api.prevent_exit();
                 }
             }
+            tauri::RunEvent::Exit => app.state::<Engine>().stop(),
+            _ => {}
         });
 }
 
@@ -195,29 +226,78 @@ fn menu_with_quit(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tau
     Ok(menu)
 }
 
-static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Counts quit requests and which of them the frontend has received.
+#[derive(Default)]
+struct QuitGate {
+    asked: AtomicU64,
+    held: AtomicU64,
+}
 
-/// The first quit request asks the frontend to save the edits the autosave has
-/// not written yet (encrypted notes keep no draft); it then calls `quit`. If it
-/// never does, the app quits anyway after a few seconds. False when the quit is
-/// already under way, or there is no window left to save from.
+impl QuitGate {
+    const fn new() -> Self {
+        Self {
+            asked: AtomicU64::new(0),
+            held: AtomicU64::new(0),
+        }
+    }
+    fn ask(&self) -> u64 {
+        self.asked.fetch_add(1, Ordering::SeqCst) + 1
+    }
+    fn hold(&self) {
+        self.held
+            .store(self.asked.load(Ordering::SeqCst), Ordering::SeqCst);
+    }
+    fn unanswered(&self, request: u64) -> bool {
+        self.held.load(Ordering::SeqCst) < request
+    }
+}
+
+static QUIT_GATE: QuitGate = QuitGate::new();
+
+/// A quit request asks the frontend to save the edits the autosave has not
+/// written yet (encrypted notes keep no draft); it answers with `hold_quit`,
+/// then calls `quit` when it may. A window that does not answer is frozen: the
+/// app quits after a few seconds. False when there is no window to save from.
 fn start_quit(app: &tauri::AppHandle) -> bool {
-    use std::sync::atomic::Ordering;
     use tauri::Emitter;
-    if app.webview_windows().is_empty() || QUITTING.swap(true, Ordering::SeqCst) {
+    if app.webview_windows().is_empty() {
         return false;
     }
+    let request = QUIT_GATE.ask();
     let _ = app.emit("quit-requested", ());
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(3));
-        app.exit(0);
+        if QUIT_GATE.unanswered(request) {
+            app.exit(0);
+        }
     });
     true
+}
+
+#[tauri::command]
+fn hold_quit() {
+    QUIT_GATE.hold();
 }
 
 /// Called by the frontend once the open notes are saved.
 #[tauri::command]
 fn quit(app: tauri::AppHandle) {
     app.exit(0);
+}
+
+#[cfg(test)]
+mod quit_tests {
+    use super::QuitGate;
+
+    #[test]
+    fn an_unanswered_request_forces_the_exit_and_an_answered_one_does_not() {
+        let gate = QuitGate::default();
+        let first = gate.ask();
+        assert!(gate.unanswered(first));
+        gate.hold();
+        assert!(!gate.unanswered(first));
+        // A later press is a new request: an old answer does not cover it.
+        assert!(gate.unanswered(gate.ask()));
+    }
 }

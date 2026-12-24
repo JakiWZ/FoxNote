@@ -1,8 +1,15 @@
-// First-launch question: which modules to start with. Shown while
-// `settings.modules` is null; the answer can be changed in Impostazioni → Moduli.
+// First-launch question: which modules to start with, and whether to turn on
+// the local AI. Shown while `settings.modules` is null; both answers can be
+// changed in Impostazioni (Moduli, IA locale).
+import { useState } from "react";
 import { PRESETS, type ModuleId } from "../../lib/modules";
 
-export default function ModulePicker({ onPick }: { onPick: (modules: ModuleId[]) => void }) {
+export default function ModulePicker({
+  onPick,
+}: {
+  onPick: (modules: ModuleId[], ai: boolean) => void;
+}) {
+  const [ai, setAi] = useState(false);
   return (
     <div className="modal-overlay">
       <div
@@ -22,13 +29,27 @@ export default function ModulePicker({ onPick }: { onPick: (modules: ModuleId[])
               key={p.id}
               className="module-picker-option"
               autoFocus={i === 0}
-              onClick={() => onPick(p.modules)}
+              onClick={() => onPick(p.modules, ai)}
             >
-              <span className="module-picker-title">{p.title}</span>
+              <span className="module-picker-title">
+                {p.title}
+                {p.id === "note" && " · consigliato"}
+              </span>
               <span className="module-picker-hint">{p.hint}</span>
             </button>
           ))}
         </div>
+        <label className="module-picker-ai">
+          <input type="checkbox" checked={ai} onChange={(e) => setAi(e.target.checked)} />
+          <span>
+            <span className="module-picker-title">IA locale (la volpe)</span>
+            <span className="module-picker-hint">
+              Chat sulla nota e Riassumi, Correggi, Traduci sul testo, senza
+              che le note escano dal computer. Il modello (da 2,8 a 4,6 GB) si
+              scarica dopo, da Impostazioni → IA locale.
+            </span>
+          </span>
+        </label>
       </div>
     </div>
   );

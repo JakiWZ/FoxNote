@@ -239,10 +239,26 @@ fn refresh(conn: &mut Connection, root: &str) -> rusqlite::Result<()> {
     refresh_scope(conn, super::notes_under(root), |_| true)
 }
 
+/// `p` is the name an entry had before a rename that changed only its case: on a
+/// disk that ignores case (macOS, Windows) it still "exists", and the same note
+/// would be indexed under both names.
+fn old_case(p: &Path) -> bool {
+    let Some((now, asked)) = p.canonicalize().ok().and_then(|real| {
+        let name = |p: &Path| Some(p.file_name()?.to_string_lossy().to_string());
+        Some((name(&real)?, name(p)?))
+    }) else {
+        return false;
+    };
+    now != asked && now.to_lowercase() == asked.to_lowercase()
+}
+
 /// As `refresh`, for some files and folders only.
 fn refresh_paths(conn: &mut Connection, paths: &HashSet<PathBuf>) -> rusqlite::Result<()> {
     let mut files = Vec::new();
     for p in paths {
+        if old_case(p) {
+            continue; // still in scope below, so its rows go
+        }
         if p.is_dir() {
             files.extend(super::notes_under(p));
         } else if p.is_file() && is_md(p) {
@@ -250,10 +266,7 @@ fn refresh_paths(conn: &mut Connection, paths: &HashSet<PathBuf>) -> rusqlite::R
             files.push(p.clone());
         }
     }
-    let scopes: Vec<String> = paths
-        .iter()
-        .map(|p| p.to_string_lossy().to_string())
-        .collect();
+    let scopes: Vec<String> = paths.iter().map(|p| super::path_str(p)).collect();
     refresh_scope(conn, files, |key| {
         scopes.iter().any(|s| {
             key == s
@@ -281,8 +294,12 @@ fn refresh_scope(
     let mut purge = false;
     for p in files {
         let Ok(meta) = fs::metadata(&p) else { continue };
-        let key = p.to_string_lossy().to_string();
-        // ponytail: mtime + size, non un hash: una modifica che lascia uguali
+        let key = super::path_str(&p);
+        // Listed twice when both the note and its folder changed.
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        // Limite noto: mtime + size, non un hash: una modifica che lascia uguali
         // entrambi (stesso nanosecondo, stessa lunghezza) non si nota. Hash
         // del contenuto se il file system avesse mtime a bassa risoluzione.
         let mtime = meta
@@ -291,7 +308,6 @@ fn refresh_scope(
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_nanos() as i64);
         let size = meta.len() as i64;
-        seen.insert(key.clone());
         let old = known.get(&key);
         if old.is_some_and(|k| k.1 == mtime && k.2 == size) {
             continue;
@@ -345,12 +361,7 @@ pub(crate) fn encrypted_paths(root: &str) -> Option<Vec<String>> {
         "SELECT path FROM notes WHERE encrypted=1 ORDER BY path",
         &[],
     )?;
-    Some(
-        found
-            .into_iter()
-            .map(|p| p.to_string_lossy().to_string())
-            .collect(),
-    )
+    Some(found.into_iter().map(|p| super::path_str(&p)).collect())
 }
 
 /// Le note da leggere per trovare `needle_lc` (già minuscola): quelle che la
@@ -367,7 +378,7 @@ pub(crate) fn candidates(root: &str, needle_lc: &str, include_encrypted: bool) -
                 &[&phrase],
             )?
         } else {
-            // ponytail: sotto i 3 caratteri il trigram non filtra, si leggono
+            // Limite noto: sotto i 3 caratteri il trigram non filtra, si leggono
             // tutte le note in chiaro. Cresce col vault: solo se pesa davvero.
             paths(
                 &conn,

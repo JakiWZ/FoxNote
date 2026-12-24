@@ -1,8 +1,16 @@
 #!/bin/sh
-# The same checks CI runs, before each commit: lint, types, tests,
+# The same checks CI runs, before each commit: secrets, lint, types, tests,
 # and the Rust ones only when the commit touches Rust.
 # Skip once with `git commit --no-verify` (e.g. a WIP commit on a branch).
 set -e
+
+# First: once pushed, a secret stays in the history.
+if ! command -v gitleaks >/dev/null; then
+  echo "pre-commit: gitleaks not found, install it first (https://github.com/gitleaks/gitleaks)" >&2
+  exit 1
+fi
+echo "pre-commit: secrets"
+gitleaks git --pre-commit --staged --redact --verbose --no-banner --log-level warn
 
 echo "pre-commit: lint, typecheck, test"
 npm run --silent lint

@@ -91,7 +91,7 @@ export function shouldReopenVault(
 
 /** Contenuto della nota di benvenuto seedata nei vault appena creati. */
 export const BENVENUTO_CONTENT =
-  "# Benvenuto in FoxNote\n\nQuesta è la tua prima nota. Digita `/` per inserire blocchi.\n";
+  "# Benvenuto in FoxNote\n\nQuesta è la tua prima nota. \n\n- Scrivi `/` per inserire tabelle, liste e altro.\n- Scrivi `[[` per collegare un'altra nota.\n- Nella barra a sinistra trovi la ricerca, il grafo dei collegamenti e la lavagna.\n";
 
 /**
  * Compone il path di un nuovo vault: padre + nome. Estratto come funzione

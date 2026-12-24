@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useTabs, draftKey } from "./useTabs";
 import { useFileOps, type FileOpsDeps } from "./useFileOps";
-import { readFile, writeFile } from "../lib/api";
+import { movePath, readFile, writeFile } from "../lib/api";
 
 vi.mock("../lib/api", () => ({
   readFile: vi.fn(async () => ""),
@@ -23,7 +23,11 @@ function pendingWrite() {
   vi.mocked(writeFile).mockImplementationOnce(
     () => new Promise<void>((r) => (finish = r))
   );
-  return () => act(async () => finish());
+  // The write starts only after the disk has been read.
+  return () => act(async () => {
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    finish();
+  });
 }
 
 async function openNote() {
@@ -44,7 +48,7 @@ describe("testo scritto mentre un salvataggio è in corso", () => {
     const { result } = await openNote();
     act(() => result.current.updateContent(NOTE, "uno"));
     const finish = pendingWrite();
-    let saving!: Promise<void>;
+    let saving!: Promise<unknown>;
     act(() => {
       saving = result.current.saveTab(NOTE);
     });
@@ -57,52 +61,15 @@ describe("testo scritto mentre un salvataggio è in corso", () => {
     expect(localStorage.getItem(draftKey(NOTE))).toBe("uno due");
   });
 
-  it("pannello destro: il testo nuovo non viene sostituito da quello salvato", async () => {
-    const { result } = await openNote();
-    act(() => result.current.openInRightPane(result.current.tabs[0]));
-    act(() => result.current.updateRight("uno"));
-    const finish = pendingWrite();
-    let saving!: Promise<void>;
-    act(() => {
-      saving = result.current.saveRight();
-    });
-    act(() => result.current.updateRight("uno due"));
-    await finish();
-    await act(() => saving);
-    expect(result.current.rightTab?.content).toBe("uno due");
-    expect(result.current.rightTab?.dirty).toBe(true);
-  });
-
   it("senza modifiche durante il salvataggio la nota risulta salvata", async () => {
     const { result } = await openNote();
     act(() => result.current.updateContent(NOTE, "uno"));
     vi.mocked(writeFile).mockResolvedValueOnce(undefined);
     await act(() => result.current.saveTab(NOTE));
-    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno");
+    // What the backend may replace: the text this tab read.
+    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno", [""]);
     expect(result.current.tabs[0].dirty).toBe(false);
     expect(localStorage.getItem(draftKey(NOTE))).toBeNull();
-  });
-
-  it("salvare a destra non cancella le modifiche non salvate della stessa nota a sinistra", async () => {
-    const { result } = await openNote();
-    act(() => result.current.openInRightPane(result.current.tabs[0]));
-    act(() => result.current.updateContent(NOTE, "scritto a sinistra"));
-    act(() => result.current.updateRight("scritto a destra"));
-    vi.mocked(writeFile).mockResolvedValueOnce(undefined);
-    await act(() => result.current.saveRight());
-    const left = result.current.tabs[0];
-    expect(left.content).toBe("scritto a sinistra");
-    expect(left.dirty).toBe(true);
-  });
-
-  it("salvare a destra aggiorna la stessa nota a sinistra se lì non è cambiata", async () => {
-    const { result } = await openNote();
-    act(() => result.current.openInRightPane(result.current.tabs[0]));
-    act(() => result.current.updateRight("scritto a destra"));
-    vi.mocked(writeFile).mockResolvedValueOnce(undefined);
-    await act(() => result.current.saveRight());
-    expect(result.current.tabs[0].content).toBe("scritto a destra");
-    expect(result.current.tabs[0].dirty).toBe(false);
   });
 
   it("un openFile tenuto da prima (es. dal grafo) non riapre dal disco una nota già aperta", async () => {
@@ -147,7 +114,7 @@ describe("cartella spostata con note aperte", () => {
   function app() {
     return renderHook(() => {
       const t = useTabs("/v", opts);
-      const ops = useFileOps({ ...t, vault: "/v", settings: { dailyFolder: "", templateFolder: "" }, refreshTree: async () => {}, notify: () => {} } as unknown as FileOpsDeps);
+      const ops = useFileOps({ ...t, saveUnder: t.saveAll, vault: "/v", settings: { dailyFolder: "", templateFolder: "" }, refreshTree: async () => {}, notify: () => {} } as unknown as FileOpsDeps);
       return { t, ops };
     });
   }
@@ -162,8 +129,9 @@ describe("cartella spostata con note aperte", () => {
     await act(() => result.current.t.saveTab("/v/Archivio/Progetti/Idea.md"));
     expect(result.current.t.tabs.map((t) => [t.path, t.content])).toEqual([["/v/Archivio/Progetti/Idea.md", "testo nuovo"]]);
     expect(result.current.t.activePath).toBe("/v/Archivio/Progetti/Idea.md");
-    // Saving writes the new place, never the old folder (it would come back to life).
-    expect(vi.mocked(writeFile).mock.calls.map((c) => c[1])).toEqual(["/v/Archivio/Progetti/Idea.md"]);
+    // The old place is written only before the move; afterwards it would come back to life.
+    expect(vi.mocked(writeFile).mock.calls.map((c) => c[1])).toEqual(["/v/Progetti/Idea.md", "/v/Archivio/Progetti/Idea.md"]);
+    expect(vi.mocked(writeFile).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(movePath).mock.invocationCallOrder.at(-1)!);
   });
 });
 
@@ -204,12 +172,6 @@ describe("followPath", () => {
     expect(result.current.activePath).toBeNull();
   });
 
-  it("the right pane follows too", async () => {
-    const result = await open("/v/x/A.md");
-    act(() => result.current.openInRightPane(result.current.tabs[0]));
-    act(() => result.current.followPath("/v/x", "/v/y"));
-    expect(result.current.rightTab?.path).toBe("/v/y/A.md");
-  });
 });
 
 describe("reloadFromDisk: cosa conta come modifica esterna", () => {
@@ -276,7 +238,7 @@ describe("salvataggio automatico", () => {
         hook.rerender();
       }
       await act(async () => {});
-      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due");
+      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due", expect.any(Array));
     } finally {
       vi.useRealTimers();
     }
@@ -294,7 +256,7 @@ describe("casella spuntata subito dopo aver scritto", () => {
     const save = vi.fn(async () => {});
     const { result } = renderHook(() => {
       const t = useTabs("/v", opts);
-      const ops = useFileOps({ ...t, vault: "/v", settings: { dailyFolder: "", templateFolder: "" }, writeFile: save, notify: () => {} } as unknown as FileOpsDeps);
+      const ops = useFileOps({ ...t, vault: "/v", settings: { dailyFolder: "", templateFolder: "" }, writeFile: save, changedOutside: t.noteChangedOutside, notify: () => {} } as unknown as FileOpsDeps);
       return { t, ops };
     });
     await act(async () => {
@@ -306,7 +268,7 @@ describe("casella spuntata subito dopo aver scritto", () => {
     });
     expect(result.current.t.tabs[0]).toMatchObject({ content: "- [x] compito 🦊" });
     // Shown as saved, so the text must really be on disk.
-    expect(save).toHaveBeenCalledWith(NOTE, "- [x] compito 🦊");
+    expect(save).toHaveBeenCalledWith(NOTE, "- [x] compito 🦊", expect.any(Array));
   });
 });
 
@@ -337,7 +299,7 @@ describe("note cifrate quando il vault si blocca", () => {
     await act(async () => {
       closed = await hook.result.current.sealTabs(new Set([SECRET]));
     });
-    expect(writeFile).toHaveBeenCalledWith("/v", SECRET, "segreto e nuovo");
+    expect(writeFile).toHaveBeenCalledWith("/v", SECRET, "segreto e nuovo", expect.any(Array));
     expect(closed).toEqual([SECRET]);
     expect(hook.result.current.tabs.map((t) => t.path)).toEqual([NOTE]);
     expect(hook.result.current.activePath).toBe(NOTE);
@@ -409,7 +371,7 @@ describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
       act(() => result.current.setActivePath(OTHER));
       act(() => vi.advanceTimersByTime(2000));
       await act(async () => {});
-      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due");
+      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due", expect.any(Array));
     } finally {
       vi.useRealTimers();
     }
@@ -419,7 +381,7 @@ describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
     const { result } = await twoNotes();
     act(() => result.current.updateContent(NOTE, "uno due"));
     await act(async () => result.current.closeTab(NOTE));
-    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due");
+    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno due", expect.any(Array));
   });
 
   it("keeps the tab open when that save fails", async () => {
@@ -429,6 +391,60 @@ describe("scheda lasciata o chiusa prima dell'autosalvataggio", () => {
     await act(async () => result.current.closeTab(NOTE));
     expect(result.current.tabs.map((t) => t.path)).toContain(NOTE);
     expect(localStorage.getItem(draftKey(NOTE))).toBe("uno due");
+  });
+
+  // A read-only file would otherwise keep its edited tab open for good.
+  async function lockedTab(askConfirm: () => Promise<boolean>) {
+    const hook = renderHook(() => useTabs("/v", { ...opts, askConfirm } as typeof opts));
+    await act(async () => {
+      await hook.result.current.openFile(NOTE);
+    });
+    act(() => hook.result.current.updateContent(NOTE, "uno due"));
+    vi.mocked(writeFile).mockRejectedValue("il file è in sola lettura");
+    return hook.result;
+  }
+
+  it("closes a tab that cannot be saved once the loss is confirmed", async () => {
+    const askConfirm = vi.fn(async () => true);
+    const result = await lockedTab(askConfirm);
+    await act(async () => void (await result.current.closeTab(NOTE)));
+    expect(askConfirm).toHaveBeenCalledWith(
+      "Chiudere senza salvare?",
+      expect.stringContaining("andranno perse"),
+      { destructive: true }
+    );
+    expect(result.current.tabs).toEqual([]);
+    expect(localStorage.getItem(draftKey(NOTE))).toBeNull();
+  });
+
+  it("asks once when the close is clicked twice, and keeps the tab on no", async () => {
+    let answer: (ok: boolean) => void = () => {};
+    const askConfirm = vi.fn(() => new Promise<boolean>((r) => (answer = r)));
+    const result = await lockedTab(askConfirm);
+    await act(async () => {
+      const first = result.current.closeTab(NOTE);
+      const second = result.current.closeTab(NOTE);
+      expect(await second).toBe(false);
+      answer(false);
+      expect(await first).toBe(false);
+    });
+    expect(askConfirm).toHaveBeenCalledTimes(1);
+    expect(result.current.tabs.map((t) => t.path)).toEqual([NOTE]);
+  });
+
+  it("says whether the tab closed", async () => {
+    const { result } = await twoNotes();
+    act(() => result.current.updateContent(NOTE, "uno due"));
+    vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
+    let closed: boolean | undefined;
+    await act(async () => {
+      closed = await result.current.closeTab(NOTE);
+    });
+    expect(closed).toBe(false);
+    await act(async () => {
+      closed = await result.current.closeTab(NOTE);
+    });
+    expect(closed).toBe(true);
   });
 
   it("closes a saved tab without writing", async () => {
@@ -445,25 +461,6 @@ describe("saveAll, prima di uscire dall'app", () => {
     vi.mocked(writeFile).mockReset();
     vi.mocked(readFile).mockReset();
     vi.mocked(readFile).mockResolvedValue("uno");
-  });
-
-  it("writes every edited tab and the right pane, even if one write fails", async () => {
-    const { result } = renderHook(() => useTabs("/v", opts));
-    await act(async () => {
-      await result.current.openFile(NOTE);
-      await result.current.openFile("/v/Altra.md");
-      await result.current.openFile("/v/Pulita.md");
-    });
-    act(() => result.current.updateContent(NOTE, "uno A"));
-    act(() => result.current.updateContent("/v/Altra.md", "uno B"));
-    act(() => result.current.openInRightPane(result.current.tabs[2]));
-    act(() => result.current.updateRight("uno C"));
-    vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
-    await act(async () => result.current.saveAll());
-    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno A");
-    expect(writeFile).toHaveBeenCalledWith("/v", "/v/Altra.md", "uno B");
-    expect(writeFile).toHaveBeenCalledWith("/v", "/v/Pulita.md", "uno C");
-    expect(writeFile).toHaveBeenCalledTimes(3);
   });
 
   // Leaving a vault counts what is still unsaved after this: a written tab must
@@ -489,7 +486,7 @@ describe("saveAll, prima di uscire dall'app", () => {
   });
 });
 
-describe("riquadro destro chiuso o sostituito prima dell'autosalvataggio", () => {
+describe("testo che rischia di sparire", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.mocked(writeFile).mockReset();
@@ -497,35 +494,251 @@ describe("riquadro destro chiuso o sostituito prima dell'autosalvataggio", () =>
     vi.mocked(readFile).mockResolvedValue("uno");
   });
 
-  async function split() {
-    const hook = renderHook(() => useTabs("/v", opts));
+  /** A damaged encrypted note, opened through recovery, then edited. */
+  async function editedRecovered(askConfirm: () => Promise<boolean>) {
+    const api = await import("../lib/api");
+    vi.mocked(readFile).mockRejectedValue("danneggiata");
+    vi.mocked(api.cryptoNoteEncrypted).mockResolvedValueOnce(true);
+    vi.mocked(api.cryptoStatus).mockResolvedValueOnce({ unlocked: true } as never);
+    vi.mocked(api.cryptoRecoverNote).mockResolvedValueOnce("pezzi");
+    const options = { ...opts, askConfirm, onCorrupted: async () => true };
+    const hook = renderHook(() => useTabs("/v", options));
     await act(async () => {
       await hook.result.current.openFile(NOTE);
-      await hook.result.current.openFile("/v/Altra.md");
     });
-    act(() => hook.result.current.openInRightPane(hook.result.current.tabs[0]));
-    act(() => hook.result.current.updateRight("uno destra"));
+    act(() => hook.result.current.updateContent(NOTE, "pezzi corretti"));
+    return hook.result;
+  }
+
+  it("asks before closing an edited recovered note, without writing it", async () => {
+    const askConfirm = vi.fn(async () => false);
+    const result = await editedRecovered(askConfirm);
+    await act(async () => void (await result.current.closeTab(NOTE)));
+    expect(askConfirm).toHaveBeenCalledTimes(1);
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(result.current.tabs).toHaveLength(1);
+  });
+
+  it("after an explicit save a recovered note is an ordinary one again", async () => {
+    const result = await editedRecovered(async () => false);
+    await act(async () => void (await result.current.saveTab(NOTE)));
+    expect(result.current.tabs[0].recovered).toBe(false);
+  });
+
+  it("writes what was typed while the close was saving", async () => {
+    const { result } = await openNote();
+    act(() => result.current.updateContent(NOTE, "uno due"));
+    const finish = pendingWrite();
+    let closing!: Promise<boolean>;
+    act(() => void (closing = result.current.closeTab(NOTE)));
+    act(() => result.current.updateContent(NOTE, "uno due tre"));
+    await finish();
+    await act(async () => void (await closing));
+    expect(vi.mocked(writeFile).mock.calls.at(-1)).toEqual(["/v", NOTE, "uno due tre", expect.arrayContaining(["uno due"])]);
+    expect(result.current.tabs).toEqual([]);
+  });
+
+  it("keeps what was typed while the disk was being read again", async () => {
+    const { result } = await openNote();
+    let answer!: (text: string) => void;
+    vi.mocked(readFile).mockImplementationOnce(() => new Promise<string>((r) => (answer = r)));
+    let outcome!: Promise<string>;
+    act(() => void (outcome = result.current.reloadFromDisk(NOTE)));
+    act(() => result.current.updateContent(NOTE, "uno e il mio testo"));
+    await act(async () => answer("cambiato da fuori"));
+    expect(await outcome).toBe("dirty");
+    expect(result.current.tabs[0].content).toBe("uno e il mio testo");
+  });
+
+  it("locking keeps a note typed into while it was being saved", async () => {
+    const { result } = await openNote();
+    act(() => result.current.updateContent(NOTE, "uno due"));
+    const finish = pendingWrite();
+    let sealing!: Promise<string[]>;
+    act(() => void (sealing = result.current.sealTabs(new Set([NOTE]))));
+    act(() => result.current.updateContent(NOTE, "uno due tre"));
+    await finish();
+    await act(async () => void (await sealing));
+    expect(result.current.tabs.map((t) => t.content)).toEqual(["uno due tre"]);
+  });
+});
+
+describe("chiusura confermata di una nota recuperata", () => {
+  it("closes it without writing", async () => {
+    const api = await import("../lib/api");
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockRejectedValue("danneggiata");
+    vi.mocked(api.cryptoNoteEncrypted).mockResolvedValueOnce(true);
+    vi.mocked(api.cryptoStatus).mockResolvedValueOnce({ unlocked: true } as never);
+    vi.mocked(api.cryptoRecoverNote).mockResolvedValueOnce("pezzi");
+    const options = { ...opts, askConfirm: async () => true, onCorrupted: async () => true };
+    const { result } = renderHook(() => useTabs("/v", options));
+    await act(async () => void (await result.current.openFile(NOTE)));
+    act(() => result.current.updateContent(NOTE, "pezzi corretti"));
+    await act(async () => void (await result.current.closeTab(NOTE)));
+    expect(result.current.tabs).toEqual([]);
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("testo scritto mentre saveAll salva", () => {
+  it("is counted as still unsaved", async () => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+    const { result } = await openNote();
+    act(() => result.current.updateContent(NOTE, "uno due"));
+    const finish = pendingWrite();
+    let left!: Promise<number>;
+    act(() => void (left = result.current.saveAll()));
+    act(() => result.current.updateContent(NOTE, "uno due tre"));
+    await finish();
+    expect(await left).toBe(1);
+  });
+});
+
+describe("saveAll di una sola cartella", () => {
+  it("writes only the notes at or under the path", async () => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+    const paths = ["/v/D/a.md", "/v/Da.md"];
+    const { result } = renderHook(() => useTabs("/v", opts));
+    for (const p of paths) await act(async () => void (await result.current.openFile(p)));
+    for (const p of paths) act(() => result.current.updateContent(p, "due"));
+    const saveAll = result.current.saveAll as (under?: string) => Promise<number>;
+    let left: unknown;
+    await act(async () => void (left = await saveAll("/v/D")));
+    expect(left).toBe(0);
+    expect(vi.mocked(writeFile).mock.calls.map((c) => c[1])).toEqual(["/v/D/a.md"]);
+  });
+});
+
+describe("modifica esterna in attesa di risposta", () => {
+  it("is not overwritten by the autosave until the user answers", async () => {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+    const { result } = await openNote();
+    vi.useFakeTimers();
+    try {
+      act(() => result.current.updateContent(NOTE, "uno mio"));
+      vi.mocked(readFile).mockResolvedValue("da fuori");
+      await act(async () => void (await result.current.reloadFromDisk(NOTE)));
+      await act(async () => void vi.advanceTimersByTime(5000));
+      expect(writeFile).not.toHaveBeenCalled();
+      const { releaseDisk } = result.current as unknown as { releaseDisk: (p: string) => void };
+      act(() => releaseDisk(NOTE));
+      await act(async () => void vi.advanceTimersByTime(2000));
+      expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno mio", expect.arrayContaining(["da fuori"]));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("nota in attesa di risposta, quando si esce o si chiude", () => {
+  async function heldNote() {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+    const askConfirm = vi.fn(async () => false);
+    const hook = renderHook(() => useTabs("/v", { ...opts, askConfirm }));
+    await act(async () => void (await hook.result.current.openFile(NOTE)));
+    act(() => hook.result.current.updateContent(NOTE, "uno mio"));
+    vi.mocked(readFile).mockResolvedValue("da fuori");
+    await act(async () => void (await hook.result.current.reloadFromDisk(NOTE)));
+    return { ...hook, askConfirm };
+  }
+
+  it("saveAll leaves it alone and counts it as unsaved", async () => {
+    const { result } = await heldNote();
+    let left = 0;
+    await act(async () => void (left = await result.current.saveAll()));
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(left).toBe(1);
+  });
+
+  it("closing it asks first and never writes it", async () => {
+    const { result, askConfirm } = await heldNote();
+    await act(async () => void (await result.current.closeTab(NOTE)));
+    expect(askConfirm).toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(result.current.tabs).toHaveLength(1);
+  });
+});
+
+describe("modifica esterna non ancora segnalata", () => {
+  async function editedOutside() {
+    localStorage.clear();
+    vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
+    vi.mocked(readFile).mockResolvedValue("uno");
+    const hook = await openNote();
+    act(() => hook.result.current.updateContent(NOTE, "uno mio"));
+    vi.mocked(readFile).mockResolvedValue("da fuori");
     return hook;
   }
 
-  it("writes the edit when the pane is closed", async () => {
-    const { result } = await split();
-    await act(async () => result.current.closeRight());
-    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno destra");
-    expect(result.current.rightTab).toBeNull();
+  it("saveTab does not write over it", async () => {
+    const { result } = await editedOutside();
+    let ok: unknown;
+    await act(async () => void (ok = await result.current.saveTab(NOTE)));
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(ok).toBe(false);
   });
 
-  it("writes the edit when another note replaces it", async () => {
-    const { result } = await split();
-    await act(async () => result.current.openInRightPane(result.current.tabs[1]));
-    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno destra");
-    expect(result.current.rightTab?.path).toBe("/v/Altra.md");
+  it("saveAll does not write over it and counts it", async () => {
+    const { result } = await editedOutside();
+    let left = 0;
+    await act(async () => void (left = await result.current.saveAll()));
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(left).toBe(1);
   });
 
-  it("keeps the pane open when that write fails", async () => {
-    const { result } = await split();
-    vi.mocked(writeFile).mockRejectedValueOnce("disco pieno");
-    await act(async () => result.current.closeRight());
-    expect(result.current.rightTab?.content).toBe("uno destra");
+  it("closing the tab does not write over it", async () => {
+    const { result } = await editedOutside();
+    await act(async () => void (await result.current.closeTab(NOTE)));
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(result.current.tabs).toHaveLength(1);
   });
+
+  it("keeping my text lets the next save through", async () => {
+    const { result } = await editedOutside();
+    await act(async () => void (await result.current.reloadFromDisk(NOTE)));
+    act(() => result.current.releaseDisk(NOTE));
+    await act(async () => void (await result.current.saveTab(NOTE)));
+    expect(writeFile).toHaveBeenCalledWith("/v", NOTE, "uno mio", expect.arrayContaining(["da fuori"]));
+  });
+});
+
+it("says why a note changed by another program was not saved", async () => {
+  localStorage.clear();
+  vi.mocked(readFile).mockReset();
+  vi.mocked(readFile).mockResolvedValue("uno");
+  const notify = vi.fn();
+  const { result } = renderHook(() => useTabs("/v", { ...opts, notify }));
+  await act(async () => void (await result.current.openFile(NOTE)));
+  act(() => result.current.updateContent(NOTE, "uno mio"));
+  vi.mocked(readFile).mockResolvedValue("da fuori");
+  await act(async () => void (await result.current.saveTab(NOTE)));
+  expect(notify).toHaveBeenCalledWith(expect.stringContaining("altro programma"));
+});
+
+it("a restored draft can still be saved", async () => {
+  localStorage.clear();
+  localStorage.setItem("foxnote.draft." + NOTE, "bozza");
+  vi.mocked(writeFile).mockReset();
+  vi.mocked(readFile).mockReset();
+  vi.mocked(readFile).mockResolvedValue("uno");
+  const { result } = renderHook(() => useTabs("/v", { ...opts, onDraftFound: async () => true }));
+  await act(async () => void (await result.current.openFile(NOTE)));
+  await act(async () => void (await result.current.saveTab(NOTE)));
+  expect(writeFile).toHaveBeenCalled();
 });

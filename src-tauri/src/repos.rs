@@ -117,9 +117,8 @@ pub(crate) fn parse_gitlab(out: &str) -> Result<Vec<RemoteRepo>, String> {
 
 /// Runs `tool api --paginate <path>` and returns stdout, or a message the user can act on.
 fn api(tool: &str, path: &str) -> Result<String, String> {
-    let bin = tool_binary(tool)
-        .ok_or_else(|| format!("{tool} non trovato: installalo con `brew install {tool}`"))?;
-    let out = Command::new(bin)
+    let bin = tool_binary(tool).ok_or_else(|| crate::git::not_found(tool))?;
+    let out = crate::git::external(&mut Command::new(bin))
         .args(["api", "--paginate", path])
         .output()
         .map_err(|e| format!("Impossibile eseguire {tool}: {e}"))?;
@@ -222,9 +221,9 @@ pub(crate) fn find_repos(roots: &[std::path::PathBuf], depth: usize) -> Vec<Loca
             }
             if entry.path().join(".git").exists() {
                 walk.skip_current_dir();
-                let path = entry.path().to_string_lossy().to_string();
+                let path = crate::vault::path_str(entry.path());
                 if seen.insert(path.clone()) {
-                    let key = crate::git::run(&path, &["remote", "get-url", "origin"])
+                    let key = crate::git::run_unchecked(&path, &["remote", "get-url", "origin"])
                         .ok()
                         .map(|u| repo_key(&u))
                         .filter(|k| !k.is_empty());
@@ -241,9 +240,8 @@ pub(crate) fn find_repos(roots: &[std::path::PathBuf], depth: usize) -> Vec<Loca
 /// plus the folders the user added (`~/` allowed).
 #[tauri::command(async)]
 pub fn local_repos(extra: Vec<String>) -> Vec<LocalRepo> {
-    let home = std::env::var("HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_default();
+    // Not `$HOME`: Windows does not set it.
+    let home = std::env::home_dir().unwrap_or_default();
     let roots: Vec<_> = COMMON_DIRS
         .iter()
         .map(|d| home.join(d))
@@ -294,14 +292,17 @@ pub(crate) fn clone_target(
 #[tauri::command(async)]
 pub fn git_clone(url: String, base: String, name: String) -> Result<String, String> {
     let target = clone_target(&url, &base, &name)?;
-    let bin = tool_binary("git").ok_or("git non trovato: installalo con `brew install git`")?;
+    let bin = tool_binary("git").ok_or_else(|| crate::git::not_found("git"))?;
     let out = crate::git::command(bin)
         .args(["clone", "--", &url])
         .arg(&target)
         .output()
         .map_err(|e| format!("Impossibile eseguire git: {e}"))?;
     if out.status.success() {
-        Ok(target.to_string_lossy().into_owned())
+        // A clone never carries the config or the hooks of its origin.
+        let path = crate::vault::path_str(&target);
+        crate::git_trust::add(std::slice::from_ref(&path))?;
+        Ok(path)
     } else {
         eprintln!(
             "git clone failed: {}",
@@ -318,9 +319,12 @@ pub struct RepoState {
     /// Files changed, staged or untracked.
     pub changed: usize,
     pub error: Option<String>,
+    /// The folder is there, but the user has not let git run in it yet.
+    pub untrusted: bool,
 }
 
 fn state_of(path: &str) -> RepoState {
+    let untrusted = std::path::Path::new(path).is_dir() && !crate::git_trust::is_trusted(path);
     let read = || -> Result<_, String> {
         Ok((
             crate::git::git_branch(path.into())?,
@@ -333,12 +337,14 @@ fn state_of(path: &str) -> RepoState {
             branch: Some(branch),
             changed,
             error: None,
+            untrusted,
         },
         Err(e) => RepoState {
             path: path.into(),
             branch: None,
             changed: 0,
             error: Some(e),
+            untrusted,
         },
     }
 }
@@ -357,6 +363,7 @@ pub fn repo_states(paths: Vec<String>) -> Vec<RepoState> {
                     branch: None,
                     changed: 0,
                     error: Some("Lettura dello stato interrotta".into()),
+                    untrusted: false,
                 })
             })
             .collect()
@@ -392,7 +399,7 @@ mod tests {
         );
         std::fs::create_dir_all(&root).unwrap();
         let git = |dir: &std::path::Path, args: &[&str]| {
-            crate::git::run(dir.to_str().unwrap(), args).unwrap()
+            crate::git::run_unchecked(dir.to_str().unwrap(), args).unwrap()
         };
         let id = ["-c", "user.name=t", "-c", "user.email=t@t"];
         git(
@@ -432,7 +439,13 @@ mod tests {
 
         let w = work.to_str().unwrap().to_string();
         let missing = root.join("missing").to_string_lossy().to_string();
+        let before = repo_states(vec![w.clone(), missing.clone()]);
+        assert!(before[0].untrusted && before[0].branch.is_none());
+        assert!(!before[1].untrusted, "nothing to trust in a missing folder");
+        assert!(repo_fetch(w.clone()).is_err() && repo_pull(w.clone()).is_err());
+        crate::git_trust::add(std::slice::from_ref(&w)).unwrap();
         let states = repo_states(vec![w.clone(), missing.clone()]);
+        assert!(!states[0].untrusted);
         assert_eq!(states[0].changed, 1, "the untracked draft");
         assert_eq!(
             states[0].branch.as_ref().unwrap().behind,
@@ -539,7 +552,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let git = |dir: &std::path::Path, origin: Option<&str>| {
             std::fs::create_dir_all(dir).unwrap();
-            let ok = |args: &[&str]| crate::git::run(dir.to_str().unwrap(), args).unwrap();
+            let ok =
+                |args: &[&str]| crate::git::run_unchecked(dir.to_str().unwrap(), args).unwrap();
             ok(&["init", "-q"]);
             if let Some(url) = origin {
                 ok(&["remote", "add", "origin", url]);
@@ -557,6 +571,7 @@ mod tests {
         );
         git(&root.join(".hidden/repo"), None);
         std::fs::create_dir_all(root.join("plain")).unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink(root.join("a fox 🦊"), root.join("link")).unwrap();
 
         let found = find_repos(&[root.clone(), root.clone()], 4);
@@ -565,7 +580,7 @@ mod tests {
             .map(|r| {
                 (
                     r.path
-                        .strip_prefix(root.to_str().unwrap())
+                        .strip_prefix(&crate::vault::path_str(&root))
                         .unwrap()
                         .to_string(),
                     r.key.clone(),

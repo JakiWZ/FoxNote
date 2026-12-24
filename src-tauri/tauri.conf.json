@@ -16,7 +16,8 @@
         "width": 1280,
         "height": 820,
         "minWidth": 720,
-        "minHeight": 480
+        "minHeight": 480,
+        "dragDropEnabled": false
       }
     ],
     "security": {
@@ -31,6 +32,7 @@
     "active": true,
     "createUpdaterArtifacts": true,
     "targets": "all",
+    "externalBin": ["binaries/llama-server"],
     "category": "Utility",
     "shortDescription": "Editor di note locale in stile Obsidian",
     "longDescription": "FoxNote è un editor di note markdown locale con vault, wikilink, grafo, kanban, canvas e terminale integrato.",

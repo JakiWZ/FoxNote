@@ -32,8 +32,47 @@ describe("risoluzione dei [[link]]", () => {
     expect(resolveNote(reversed, "Nota", null)).toBe("/v/a/Nota.md");
   });
 
+  describe("link con percorso, come [[Progetti/Idea]]", () => {
+    const withVault = (...paths: string[]) =>
+      buildNoteIndex(
+        paths.map((p) => [p.slice(p.lastIndexOf("/") + 1).replace(/\.md$/, ""), p]),
+        "/v"
+      );
+
+    it("trovano la nota dal percorso relativo al vault, senza badare a maiuscole e .md", () => {
+      const i = withVault("/v/Progetti/Idea.md");
+      expect(resolveNote(i, "Progetti/Idea", null)).toBe("/v/Progetti/Idea.md");
+      expect(resolveNote(i, "progetti/IDEA.md", null)).toBe("/v/Progetti/Idea.md");
+    });
+
+    it("bastano le ultime cartelle del percorso", () => {
+      const i = withVault("/v/Lavoro/Progetti/Idea.md", "/v/Idea.md");
+      expect(resolveNote(i, "Progetti/Idea", null)).toBe("/v/Lavoro/Progetti/Idea.md");
+      expect(resolveNote(i, "Idea", null)).toBe("/v/Idea.md");
+    });
+
+    it("tra due note con lo stesso finale vale la regola dei nomi omonimi", () => {
+      const i = withVault("/v/a/x/Nota.md", "/v/b/x/Nota.md");
+      expect(resolveNote(i, "x/Nota", "/v/b/x/Indice.md")).toBe("/v/b/x/Nota.md");
+      expect(resolveNote(i, "x/Nota", null)).toBe("/v/a/x/Nota.md");
+    });
+
+    it("una cartella sbagliata o fuori dal vault non trova nulla", () => {
+      const i = withVault("/v/Progetti/Idea.md");
+      expect(resolveNote(i, "Altro/Idea", null)).toBeUndefined();
+      expect(resolveNote(i, "v/Progetti/Idea", null)).toBeUndefined();
+      expect(resolveNote(i, "/Idea", null)).toBeUndefined();
+    });
+  });
+
   it("nomi con emoji e spazi", () => {
     const i = index("/v/Diario 🦊.md");
     expect(resolveNote(i, "diario 🦊", null)).toBe("/v/Diario 🦊.md");
   });
+});
+
+// The backend's `link_target` orders the same way: a rename rewrites the links that open the note.
+it("a pari profondità ordina come il backend, non secondo la lingua", () => {
+  const i = index("/v/Èta/Nota.md", "/v/zeta/Nota.md");
+  expect(resolveNote(i, "Nota", null)).toBe("/v/zeta/Nota.md");
 });

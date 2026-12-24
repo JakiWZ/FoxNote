@@ -17,6 +17,8 @@ export function useGraph(vault: string | null) {
   // (see groupGraph). Null means the vault root.
   const [scope, setScope] = useState<string | null>(null);
   const scopeRef = useRef<string | null>(null);
+  // The last graph asked for: a slower, older answer must not replace it.
+  const turnRef = useRef(0);
 
   /** Builds the global graph of `folder`, or of the current folder. */
   const buildGlobal = useCallback(
@@ -26,7 +28,9 @@ export function useGraph(vault: string | null) {
       const target = inVault(folder ?? scopeRef.current);
       scopeRef.current = target;
       setScope(target);
+      const turn = ++turnRef.current;
       const [files, pairs] = await Promise.all([listMarkdownFiles(vault), graphLinks(vault)]);
+      if (turn !== turnRef.current) return;
       setGraph(groupGraph(files, pairs, vault, target));
     },
     [vault]
@@ -38,7 +42,9 @@ export function useGraph(vault: string | null) {
         setGraph({ nodes: [], links: [] });
         return;
       }
+      const turn = ++turnRef.current;
       const [files, pairs] = await Promise.all([listMarkdownFiles(vault), graphLinks(vault)]);
+      if (turn !== turnRef.current) return;
       const center = centerName.toLowerCase();
       const idToPath = new Map(files.map(([n, p]) => [n.toLowerCase(), p]));
       const nodeSet = new Set<string>([center]);

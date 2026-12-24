@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import Dashboard from "./Dashboard";
-import { codeNotes, gitBranch, gitIsRepo, gitStatus, lifeData, localRepos, openTasks, repoStates, projects, type GitFile, type SearchHit } from "../../lib/api";
+import { codeNotes, gitBranch, gitIsRepo, gitStatus, gitTrusted, lifeData, localRepos, openTasks, repoStates, projects, type GitFile, type SearchHit } from "../../lib/api";
 
 vi.mock("../../lib/api", () => ({
-  openTasks: vi.fn(), projects: vi.fn(), codeNotes: vi.fn(), gitIsRepo: vi.fn(), gitBranch: vi.fn(), gitStatus: vi.fn(),
+  openTasks: vi.fn(), projects: vi.fn(), codeNotes: vi.fn(), gitIsRepo: vi.fn(), gitTrusted: vi.fn(), gitBranch: vi.fn(), gitStatus: vi.fn(),
   localRepos: vi.fn(), repoStates: vi.fn(), lifeData: vi.fn(),
 }));
 const tasksMock = vi.mocked(openTasks);
@@ -14,6 +14,8 @@ beforeEach(() => {
   projectsMock.mockResolvedValue([]);
   vi.mocked(codeNotes).mockResolvedValue([]);
   vi.mocked(gitIsRepo).mockResolvedValue(false);
+  vi.mocked(gitTrusted).mockResolvedValue(true);
+  vi.mocked(gitStatus).mockClear();
   vi.mocked(localRepos).mockResolvedValue([]);
   vi.mocked(repoStates).mockResolvedValue([]);
   vi.mocked(lifeData).mockResolvedValue({ counts: {}, notes: {}, deadlines: [] });
@@ -137,6 +139,14 @@ describe("Dashboard", () => {
     expect(await screen.findByText("main · nessuna modifica · nessun remoto")).toBeTruthy();
   });
 
+  it("does not run git in a folder the user has not authorized", async () => {
+    vi.mocked(gitIsRepo).mockResolvedValue(true);
+    vi.mocked(gitTrusted).mockResolvedValue(false);
+    setup([]);
+    expect(await screen.findByText("Apri il pannello Git per autorizzare questa cartella")).toBeTruthy();
+    expect(gitStatus).not.toHaveBeenCalled();
+  });
+
   it("does not break when git fails", async () => {
     vi.mocked(gitIsRepo).mockRejectedValue(new Error("git missing"));
     setup([]);
@@ -203,8 +213,8 @@ describe("Dashboard", () => {
   describe("with modules", () => {
     // Earlier tests leave calls on the shared mocks; keep their implementations.
     beforeEach(() => vi.clearAllMocks());
-    const show = (modules: ("git" | "dev" | "lavoro" | "vita")[]) =>
-      render(<Dashboard vault="/v" mdFiles={files} recent={[]} openFile={vi.fn()} openDailyNote={vi.fn()} openTerminal={vi.fn()} repoFolders={[]} openRepos={vi.fn()} lifeProps={[]} lifeDays={30} modules={modules} />);
+    const show = (modules: ("git" | "dev" | "lavoro" | "vita")[], featuresOff: string[] = []) =>
+      render(<Dashboard vault="/v" mdFiles={files} recent={[]} openFile={vi.fn()} openDailyNote={vi.fn()} openTerminal={vi.fn()} repoFolders={[]} openRepos={vi.fn()} lifeProps={[]} lifeDays={30} modules={modules} featuresOff={featuresOff} />);
 
     it("leaves out the Developer tile and its scans when Sviluppo is off", async () => {
       show(["git", "vita"]);
@@ -221,6 +231,21 @@ describe("Dashboard", () => {
       expect(screen.queryByText("Git del vault")).toBeNull();
       await waitFor(() => expect(localRepos).toHaveBeenCalled());
       expect(gitIsRepo).not.toHaveBeenCalled();
+    });
+
+    it("keeps the Developer tile without the links of parts switched off, and skips the repo scan", async () => {
+      show(["dev"], ["terminal", "repos"]);
+      expect(screen.getByLabelText("Developer")).toBeTruthy();
+      expect(screen.queryByText("Apri terminale")).toBeNull();
+      expect(screen.queryByText(/^Repository/)).toBeNull();
+      await waitFor(() => expect(codeNotes).toHaveBeenCalled());
+      expect(localRepos).not.toHaveBeenCalled();
+    });
+
+    it("keeps the terminal link when only the Repository view is off", () => {
+      show(["dev"], ["repos"]);
+      expect(screen.getByText("Apri terminale")).toBeTruthy();
+      expect(screen.queryByText(/^Repository/)).toBeNull();
     });
 
     it("leaves out the Vita tile when Vita is off", () => {

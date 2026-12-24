@@ -32,12 +32,18 @@ export interface MenuOpsDeps {
   refreshTree: (root: string) => Promise<void>;
   notify: (msg: string) => void;
   askInput: (title: string, initial?: string) => Promise<string | null>;
-  askConfirm: (title: string) => Promise<boolean>;
+  askConfirm: (title: string, message?: string, options?: { destructive?: boolean }) => Promise<boolean>;
+  /** Writes the edited notes at or under `path`; how many stay unsaved. */
+  saveUnder: (path: string) => Promise<number>;
   closeTab: (path: string) => void;
-  saveTab: (path: string) => Promise<void>;
+  /** False if the text could not be written. */
+  saveTab: (path: string) => Promise<unknown>;
+  /** An open tab holds text recovered from a damaged note, with holes. */
+  isRecovered: (path: string) => boolean;
   /** Move or close the open tabs of a renamed or deleted note or folder (see useTabs). */
   followPath: (from: string, to: string | null) => void;
   openFile: (path: string) => void | Promise<void>;
+  openToRight: (path: string) => void | Promise<void>;
   createFile: (path: string) => Promise<void>;
   createFolder: (path: string) => Promise<void>;
   toggleStar: (path: string) => void;
@@ -47,8 +53,8 @@ export interface MenuOpsDeps {
 export function useMenuActions(deps: MenuOpsDeps) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const {
-    vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, followPath, openFile,
-    createFile, createFolder, toggleStar, renamePath,
+    vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, isRecovered, saveUnder, followPath, openFile,
+    openToRight, createFile, createFolder, toggleStar, renamePath,
   } = deps;
 
   const ensureExt = (name: string) =>
@@ -76,8 +82,14 @@ export function useMenuActions(deps: MenuOpsDeps) {
       ? node.path
       : node.path.slice(0, node.path.lastIndexOf("/"));
     setMenu(null);
+    // The vault folder itself is never renamed, encrypted, starred or deleted from here.
+    if (node.path === vault && !action.startsWith("new-")) return;
     if (action === "star") {
       toggleStar(node.path);
+      return;
+    }
+    if (action === "open-tab" || action === "open-right") {
+      void (action === "open-tab" ? openFile : openToRight)(node.path);
       return;
     }
     try {
@@ -97,11 +109,14 @@ export function useMenuActions(deps: MenuOpsDeps) {
         }
       } else if (action === "rename") {
         const cur = node.path.split("/").pop()!;
+        // Links are rewritten on disk: unsaved text must get there first, or the
+        // next autosave writes the old links back.
         if (node.is_dir) {
           const name = await askInput("Rinomina cartella:", cur);
           if (name && name !== cur) {
             // `dir` is the folder itself here: the new name goes in its parent.
             const parent = node.path.slice(0, node.path.lastIndexOf("/"));
+            await saveUnder(vault);
             const result = await renamePath(vault, node.path, `${parent}/${name.trim()}`);
             warnIfLinksUnresolved(result);
             followPath(node.path, result.path);
@@ -114,6 +129,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
             curStem
           );
           if (name && name !== curStem) {
+            await saveUnder(vault);
             const result = await renameNote(vault, node.path, name.trim());
             followPath(node.path, result.path);
             await refreshTree(vault);
@@ -126,6 +142,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
             cur
           );
           if (name && name !== cur) {
+            await saveUnder(vault);
             const result = await renameFile(vault, node.path, name.trim());
             followPath(node.path, result.path);
             await refreshTree(vault);
@@ -133,30 +150,38 @@ export function useMenuActions(deps: MenuOpsDeps) {
           }
         }
       } else if (action === "crypt" && node.is_dir) {
-        const [chiare, cifrate] = await cryptoCountNotes(vault, node.path);
-        if (chiare === 0 && cifrate === 0) {
-          notify("Nessuna nota in questa cartella.");
-        } else if (chiare > 0) {
-          const ok = await askConfirm(
-            `Cifrare ${chiare} note in "${node.name}"${
-              cifrate > 0 ? ` (${cifrate} già cifrate restano com'è)` : ""
-            }? Senza la password del vault non saranno più recuperabili, nemmeno da te.`
-          );
-          if (ok) {
-            const n = await cryptoEncryptFolder(vault, node.path);
-            notify(`${n} note cifrate.`);
+        // Refreshed on failure too: some notes may have been converted already.
+        try {
+          const [chiare, cifrate] = await cryptoCountNotes(vault, node.path);
+          if (chiare === 0 && cifrate === 0) {
+            notify("Nessuna nota in questa cartella.");
+          } else if (chiare > 0) {
+            const ok = await askConfirm(
+              `Cifrare ${chiare} note in "${node.name}"${
+                cifrate > 0 ? ` (${cifrate} già cifrate restano com'è)` : ""
+              }? Senza la password del vault non saranno più recuperabili, nemmeno da te.`
+            );
+            if (ok) {
+              const n = await cryptoEncryptFolder(vault, node.path);
+              notify(`${n} note cifrate.`);
+            }
+          } else {
+            const ok = await askConfirm(
+              `Togliere la cifratura da ${cifrate} note in "${node.name}"? Torneranno leggibili sul disco.`
+            );
+            if (ok) {
+              const n = await cryptoDecryptFolder(vault, node.path);
+              notify(`${n} note riportate in chiaro.`);
+            }
           }
-        } else {
-          const ok = await askConfirm(
-            `Togliere la cifratura da ${cifrate} note in "${node.name}"? Torneranno leggibili sul disco.`
-          );
-          if (ok) {
-            const n = await cryptoDecryptFolder(vault, node.path);
-            notify(`${n} note riportate in chiaro.`);
-          }
+        } finally {
+          await refreshTree(vault);
         }
-        await refreshTree(vault);
       } else if (action === "crypt") {
+        if (isRecovered(node.path)) {
+          notify("La nota recuperata ha dei vuoti: salvala o chiudila prima di cifrarla o decifrarla.");
+          return;
+        }
         const already = await cryptoNoteEncrypted(node.path);
         const ok = await askConfirm(
           already
@@ -165,13 +190,19 @@ export function useMenuActions(deps: MenuOpsDeps) {
         );
         if (ok) {
           // The backend converts the text on disk: unsaved edits must get there first.
-          await saveTab(node.path);
+          if ((await saveTab(node.path)) === false) return;
           await (already ? cryptoDecryptNote : cryptoEncryptNote)(vault, node.path);
           closeTab(node.path);
           await refreshTree(vault);
         }
       } else if (action === "delete") {
         if (await askConfirm(`Spostare "${node.name}" nel cestino (.trash)?`)) {
+          // The trashed copy must hold what was typed, not the last autosave.
+          if ((await saveUnder(node.path)) > 0 && !(await askConfirm(
+            "Spostare comunque?",
+            "Alcune modifiche non si salvano: nel cestino andrebbe la versione precedente.",
+            { destructive: true }
+          ))) return;
           await deletePath(vault, node.path);
           followPath(node.path, null);
           await refreshTree(vault);
@@ -180,7 +211,7 @@ export function useMenuActions(deps: MenuOpsDeps) {
     } catch (e) {
       notify(String(e));
     }
-  }, [menu, vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, followPath, openFile, createFile, createFolder, toggleStar, renamePath]);
+  }, [menu, vault, refreshTree, notify, askInput, askConfirm, closeTab, saveTab, isRecovered, saveUnder, followPath, openFile, openToRight, createFile, createFolder, toggleStar, renamePath]);
 
   return { menu, setMenu, runMenuAction };
 }

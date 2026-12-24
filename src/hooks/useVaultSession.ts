@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { slashed } from "../lib/platform";
 import {
   allowVaultAssets,
   cryptoLock,
@@ -68,7 +69,7 @@ export function useVaultSession(deps: VaultSessionDeps) {
       multiple: false,
       title: "Apri cartella come vault",
     });
-    if (typeof selected === "string") switchToVault(selected);
+    if (typeof selected === "string") switchToVault(slashed(selected));
   }, [switchToVault]);
 
   const pickVault = useCallback(
@@ -89,7 +90,7 @@ export function useVaultSession(deps: VaultSessionDeps) {
       multiple: false,
       title: "Scegli la posizione del nuovo vault",
     });
-    return typeof dir === "string" ? dir : null;
+    return typeof dir === "string" ? slashed(dir) : null;
   };
 
   // Ritorna un messaggio di errore (o null se ok): la schermata di

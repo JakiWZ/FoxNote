@@ -10,6 +10,7 @@ import {
   gitStage,
   gitStatus,
 } from "../lib/api";
+import { isConflict } from "../lib/gitGraph";
 import type { Settings } from "../lib/settings";
 
 export interface TabLike {
@@ -38,7 +39,14 @@ export function useGitAutomation(
       if (!(await gitIsRepo(vault))) return;
       const changed = await gitStatus(vault);
       if (changed.length === 0) return; // never create empty commits
-      await gitStage(vault, changed.map((f) => f.path));
+      const conflict = changed.find(isConflict);
+      if (conflict) {
+        // Adding it would mark it solved and commit git's <<<<<<< markers.
+        notify(`Commit automatico in pausa: c'è un conflitto da risolvere in ${conflict.path}`);
+        return;
+      }
+      // Git refuses to add a deletion that is already staged.
+      await gitStage(vault, changed.filter((f) => f.unstaged !== " ").map((f) => f.path));
       const msg = settings.gitCommitMessage.replace(
         "{date}",
         new Date().toLocaleString()

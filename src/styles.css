@@ -1,5 +1,7 @@
 /* ---- FoxNote theme ---- */
 :root {
+  /* Native menus, checkboxes and scrollbars follow it: without, Linux draws them white. */
+  color-scheme: dark;
   --bg: #1e1e1e;
   --bg-alt: #252526;
   --bg-sidebar: #1a1a1a;
@@ -21,6 +23,7 @@
   --editor-max-width: 900px;
 }
 :root[data-theme="light"] {
+  color-scheme: light;
   --bg: #ffffff;
   --bg-alt: #f3f3f3;
   --bg-sidebar: #f7f7f7;
@@ -58,8 +61,13 @@ body {
   align-items: center;
   padding-top: 8px;
   gap: 4px;
+  /* Bottom buttons stay reachable on short windows; no visible scrollbar in a 46px strip. */
+  overflow-y: auto;
+  scrollbar-width: none;
 }
+.activitybar::-webkit-scrollbar { display: none; }
 .activitybar button {
+  flex-shrink: 0;
   width: 34px; height: 34px;
   border: none; background: transparent;
   color: var(--text-muted); font-size: 17px;
@@ -69,6 +77,33 @@ body {
 .activitybar button:hover { background: var(--bg-hover); color: var(--text); }
 .activitybar button.active { color: var(--accent); background: var(--accent-soft); }
 .activitybar .spacer { flex: 1; }
+.activitybar button { position: relative; }
+.activitybar.labels { width: 64px; }
+.activitybar.labels button {
+  width: 54px; height: auto; min-height: 34px;
+  flex-direction: column; gap: 2px; padding: 4px 0;
+}
+.bar-label { font-size: 10px; line-height: 1.1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Fixed, placed by BarButton beside the button, so the scrolling bar never clips it. */
+.bar-tip {
+  position: fixed; transform: translateY(-50%);
+  z-index: 1000; white-space: nowrap; cursor: default;
+  padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: 400;
+  background: var(--bg-elevated, var(--bg-sidebar)); color: var(--text);
+  border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+/* Covers the 8px gap so the pointer can move onto the tip without it closing (WCAG 1.4.13). */
+.bar-tip::before { content: ""; position: absolute; top: 0; bottom: 0; width: 10px; right: 100%; }
+.activitybar-right .bar-tip::before { right: auto; left: 100%; }
+.activitybar button[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.activitybar button.flash { animation: bar-flash 1.2s ease-out 1; }
+@keyframes bar-flash {
+  0%, 60% { background: var(--accent-soft); color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activitybar button.flash { animation: none; }
+}
 
 /* Vault switcher: pill nella status bar, menu verso l'alto */
 .vault-switcher { position: relative; display: inline-flex; }
@@ -153,10 +188,9 @@ body {
   padding-top: 4px;
 }
 /* Home: in fondo alla barra, separata dal resto con un piccolo margine */
-.activitybar .home-btn { margin-top: 4px; }
 
 /* Right-hand mirror of the activity bar */
-.activitybar-right { border-right: none; border-left: 1px solid var(--border); }
+.activitybar-right { border-right: none; border-left: 1px solid var(--border); padding-bottom: 8px; }
 /* Highlighted while a panel icon is dragged over this bar */
 .activitybar.drop-target {
   background: var(--accent-soft);
@@ -239,7 +273,7 @@ body {
 }
 
 /* ---- Main editor area ---- */
-.main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
 .tabbar {
   display: flex; background: var(--bg-sidebar);
   border-bottom: 1px solid var(--border); overflow-x: auto;
@@ -250,7 +284,8 @@ body {
   border-right: 1px solid var(--border); color: var(--text-muted);
   white-space: nowrap; max-width: 220px;
 }
-.tab.active { background: var(--bg); color: var(--text); }
+.tab.active, .dv-active-tab .tab { background: var(--bg); color: var(--text); }
+.tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tab .dirty { color: var(--accent); }
 .tab .close { opacity: 0; border: none; background: none; color: inherit; cursor: pointer; font-size: 14px; }
 .tab:hover .close { opacity: .7; }
@@ -295,6 +330,8 @@ body {
 .preview {
   flex: 1; overflow-y: auto; padding: 24px 40px;
   line-height: 1.7; max-width: 900px;
+  /* A note's markup cannot cover the app, even with position: fixed. */
+  contain: paint;
 }
 .preview h1, .preview h2, .preview h3 { margin: 1em 0 .4em; line-height: 1.3; }
 .preview h1 { font-size: 1.9em; }
@@ -333,6 +370,7 @@ body {
 .preview table, .cm-md-table table { border-collapse: collapse; margin: .6em 0; }
 .preview th, .preview td, .cm-md-table th, .cm-md-table td { border: 1px solid var(--border); padding: 6px 10px; }
 /* Obsidian left-aligns headers unless the delimiter row says otherwise. */
+.cm-md-table { contain: paint; }
 .cm-md-table th:not([align]) { text-align: left; }
 /* Cells would inherit the editor's tall line height; Obsidian keeps rows compact. */
 .cm-md-table th, .cm-md-table td { line-height: 1.35; padding: 4px 8px; }
@@ -905,6 +943,8 @@ a.embed-load, .preview a.embed-load { display: inline-block; color: #fff; text-d
   padding: 13px 0; border-bottom: 1px solid var(--border);
 }
 .setting-row:last-child { border-bottom: none; }
+.setting-row.stacked { flex-direction: column; align-items: stretch; gap: 10px; }
+.setting-row.stacked .setting-control { flex-shrink: 1; }
 .setting-info { min-width: 0; }
 .setting-title { font-size: 13px; color: var(--text); }
 .setting-hint { font-size: 11.5px; color: var(--text-muted); margin-top: 3px; line-height: 1.45; }
@@ -1013,6 +1053,12 @@ a.embed-load, .preview a.embed-load { display: inline-block; color: #fff; text-d
   color: var(--text-muted); background: var(--bg);
   border: 1px solid var(--border); border-radius: 5px; padding: 3px 8px;
 }
+.settings-info-notices {
+  max-height: 320px; overflow: auto; margin: 0 0 12px; padding: 12px;
+  font-family: var(--font-mono); font-size: 11px; white-space: pre-wrap;
+  color: var(--text-muted); background: var(--bg);
+  border: 1px solid var(--border); border-radius: 5px;
+}
 .btn-primary {
   background: var(--accent); color: #fff; border: none; border-radius: 6px;
   padding: 8px 18px; cursor: pointer; font-size: 13px;
@@ -1063,7 +1109,7 @@ a.embed-load, .preview a.embed-load { display: inline-block; color: #fff; text-d
   .activitybar, .sidepanel, .resizer-v, .resizer-h, .tabbar,
   .editor-toolbar, .terminal-panel, .statusbar, .modal-overlay { display: none !important; }
   .app, .ribbon-row, .main, .editor-host, .editor-pane { display: block !important; height: auto !important; overflow: visible !important; }
-  .preview { max-width: 100% !important; padding: 0 !important; overflow: visible !important; }
+  .preview { max-width: 100% !important; padding: 0 !important; overflow: visible !important; contain: none; }
   .backlinks, .hover-preview { display: none !important; }
 }
 
@@ -1414,6 +1460,9 @@ a.embed-load, .preview a.embed-load { display: inline-block; color: #fff; text-d
   overflow: hidden;
   box-shadow: 0 3px 12px rgba(0,0,0,0.25);
 }
+/* The fox circle floats in the same corner: stay above it. */
+.main:has(.fox-ai) .canvas-minimap { bottom: 68px; }
+.canvas-placeholder { color: var(--text-muted); }
 .canvas-minimap-node { position: absolute; border-radius: 2px; opacity: 0.8; }
 
 /* ---- Crittografia (Impostazioni) ----
@@ -1787,3 +1836,159 @@ span.life-slice-5 { background: var(--series-5); } span.life-slice-6 { backgroun
 }
 .module-picker-title { font-size: 14px; font-weight: 600; }
 .module-picker-hint { font-size: 12px; color: var(--text-muted); }
+.module-picker-ai {
+  display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; cursor: pointer;
+  border: 1px dashed var(--accent); border-radius: 8px; padding: 12px 16px;
+}
+.module-picker-ai > span { display: flex; flex-direction: column; gap: 4px; }
+.ai-models { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; width: 100%; }
+.ai-model-row { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+
+/* ---- Fox AI: circle floating over the note and its floating chat ---- */
+.fox-float { position: absolute; right: 20px; bottom: calc(var(--fox-lift, 0px) + 16px); z-index: 50; }
+.fox-anchor { position: relative; display: flex; justify-content: center; }
+.fox-ai {
+  position: relative; width: 40px; height: 40px; border-radius: 50%; border: none; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--accent); color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+}
+.fox-ai:hover { filter: brightness(1.1); }
+.fox-ai:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.fox-ai[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--accent-soft); }
+/* Spinning ring while the model loads or answers. */
+.fox-ai.busy::before {
+  content: ""; position: absolute; inset: -4px; border-radius: 50%;
+  border: 2px solid transparent; border-top-color: var(--accent); border-right-color: var(--accent);
+  animation: fox-spin 0.9s linear infinite;
+}
+@keyframes fox-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .fox-ai.busy::before { animation: none; border-color: var(--accent); opacity: .6; }
+}
+
+/* Above the bubble like a support chat; overlays the panels, never pushes the editor. */
+.fox-chat {
+  position: absolute; right: 6px; bottom: calc(100% + 10px); z-index: 2400;
+  width: 340px; max-width: calc(100vw - 24px); height: min(480px, 70vh);
+  /* Room above the circle: window minus title/tab bars, status bar and the terminal. */
+  max-height: calc(100vh - 150px - var(--fox-lift, 0px));
+  display: flex; flex-direction: column;
+  background: var(--bg-alt); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 12px 36px rgba(0,0,0,0.45);
+  font-size: 13px; color: var(--text); text-align: left;
+}
+.fox-chat button {
+  width: auto; height: auto; padding: 4px 9px; font-size: 12px; font-family: var(--font-ui);
+  color: var(--text-muted); background: none; border: 1px solid var(--border); border-radius: 6px;
+}
+.fox-chat button:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
+.fox-chat button:disabled { opacity: .5; cursor: default; }
+.fox-chat-head {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 10px; border-bottom: 1px solid var(--border);
+}
+.fox-chat-title { flex: 1; font-weight: 600; color: var(--accent); }
+.fox-chat-head button[aria-label="Chiudi"] { border: none; padding: 4px; }
+.fox-chat-blocked {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  background: var(--accent-soft); font-size: 12.5px;
+}
+.fox-chat-blocked span { flex: 1; }
+.fox-chat-list { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.fox-msg { max-width: 90%; padding: 7px 10px; border-radius: 8px; background: var(--bg); }
+.fox-msg.user { align-self: flex-end; background: var(--accent-soft); }
+.fox-msg.error { color: var(--danger); border: 1px solid var(--danger); }
+/* Raw text (selection results, user messages, errors): keep its line breaks. */
+.fox-msg-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.fox-msg-note { margin-top: 4px; font-size: 11.5px; color: var(--text-muted); }
+.fox-msg-done { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12px; color: var(--text-muted); }
+.fox-msg-done .error { color: var(--danger); }
+.fox-msg-pending { margin-top: 7px; padding: 7px 9px; border: 1px solid var(--accent); border-radius: 6px; font-size: 12.5px; }
+.fox-msg-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.fox-chat-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 10px 0; }
+.fox-chat .fox-chat-stop { margin-left: auto; color: var(--danger); border-color: var(--danger); }
+.fox-chat-input {
+  margin: 8px 10px 10px; resize: none; padding: 7px 9px;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+  font-family: var(--font-ui); font-size: 13px;
+}
+.fox-chat-input:focus { outline: none; border-color: var(--accent); }
+/* Chat replies rendered from Markdown: compact spacing inside the bubble. */
+.fox-msg-md { overflow-wrap: anywhere; user-select: text; line-height: 1.5; }
+.fox-msg-md > :first-child { margin-top: 0; }
+.fox-msg-md > :last-child { margin-bottom: 0; }
+.fox-msg-md p, .fox-msg-md ul, .fox-msg-md ol, .fox-msg-md pre { margin: 0 0 6px; }
+.fox-msg-md ul, .fox-msg-md ol { padding-left: 18px; }
+.fox-msg-md h1, .fox-msg-md h2, .fox-msg-md h3 { margin: 8px 0 4px; font-size: 13.5px; font-weight: 600; }
+.fox-msg-md code { font-family: var(--font-mono); font-size: 12px; background: var(--bg-alt); padding: 1px 4px; border-radius: 4px; }
+.fox-msg-md pre { background: var(--bg-alt); padding: 6px 8px; border-radius: 6px; overflow-x: auto; }
+.fox-msg-md pre code { padding: 0; background: none; }
+.fox-msg-md a { color: var(--link); }
+.fox-msg-md table { display: block; overflow-x: auto; border-collapse: collapse; margin: 0 0 6px; font-size: 12px; }
+.fox-msg-md th, .fox-msg-md td { border: 1px solid var(--border); padding: 2px 6px; text-align: left; }
+
+.bar-customize label {
+  display: flex; align-items: center; gap: 9px; padding: 7px 9px; cursor: pointer;
+  font-size: 12.5px; border-radius: 5px;
+}
+.bar-customize label:hover { background: var(--bg-hover); }
+.bar-customize-title { padding: 6px 9px 4px; font-size: 11px; color: var(--text-muted); }
+
+/* Tab strip actions and menu */
+.strip-actions {
+  display: flex; margin-left: auto; position: sticky; right: 0;
+  background: var(--bg-sidebar);
+}
+.tab-count { margin-left: 2px; font-size: 11px; }
+.ctx-menu button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.ctx-menu button[aria-disabled="true"]:hover { background: none; }
+
+/* ---- Split view (Dockview, mapped to FoxNote's variables) ---- */
+.dv-foxnote {
+  --dv-group-view-background-color: var(--bg);
+  --dv-tabs-and-actions-container-background-color: var(--bg-sidebar);
+  --dv-tabs-and-actions-container-height: 33px;
+  --dv-tabs-and-actions-container-font-size: 13px;
+  --dv-activegroup-visiblepanel-tab-background-color: var(--bg);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--bg-sidebar);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--bg);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--bg-sidebar);
+  --dv-activegroup-visiblepanel-tab-color: var(--text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--text-muted);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--text-muted);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--text-muted);
+  --dv-tab-divider-color: var(--border);
+  --dv-separator-border: var(--border);
+  --dv-paneview-header-border-color: var(--border);
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--accent);
+  --dv-active-sash-transition-duration: 0.1s;
+  --dv-active-sash-transition-delay: 0.3s;
+  --dv-drag-over-background-color: var(--accent-soft);
+  --dv-drag-over-border-color: var(--accent);
+  --dv-drag-over-border: none;
+  --dv-icon-hover-background-color: var(--bg-hover);
+  --dv-tabs-container-scrollbar-color: var(--text-muted);
+  /* No scroll bar under the tabs: the strip scrolls by hand, and «Schede aperte» lists what is hidden. */
+  --dv-scrollbar-background-color: transparent;
+  --dv-context-menu-background-color: var(--bg-alt);
+  --dv-context-menu-color: var(--text);
+  --dv-overlay-z-index: 999;
+  --dv-tab-font-size: inherit;
+  --dv-tab-close-icon-size: inherit;
+  --dv-tab-margin: 0;
+  --dv-border-radius: 0px;
+  --dv-tab-border-radius: 0px;
+  --dv-sash-border-radius: 0px;
+  --dv-dropdown-border-radius: 0px;
+  --dv-spacing-padding: 0px;
+  font-family: var(--font-ui);
+}
+.split-view { flex: 1; min-height: 0; }
+.dv-foxnote .dv-tabs-and-actions-container { border-bottom: 1px solid var(--border); }
+/* In a narrow pane the tab list gives way first: its + and ▾ stay whole. */
+.dv-foxnote .dv-right-actions-container { flex-shrink: 0; }
+.dv-foxnote .dv-tab .tab { height: 100%; box-sizing: border-box; }
+/* Dockview wraps header actions in a block div: fill it so buttons centre like the tabs. */
+.pane-nav, .dv-foxnote .strip-actions { display: flex; height: 100%; }
+.pane-host, .pane-note { height: 100%; display: flex; flex-direction: column; min-height: 0; }

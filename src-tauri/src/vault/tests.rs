@@ -88,6 +88,33 @@ fn trash_roundtrip() {
     assert!(file.exists());
 }
 
+/// A vault can ship `.trash` as a link to another folder: "delete forever"
+/// then removed files that were never in the vault.
+#[cfg(unix)]
+#[test]
+fn a_linked_trash_never_touches_files_outside_the_vault() {
+    let root = tempdir("trash_link");
+    let outside = tempdir("trash_link_outside");
+    fs::write(outside.join("tesi.md"), "x").unwrap();
+    std::os::unix::fs::symlink(&*outside, root.join(".trash")).unwrap();
+    let r: String = root.to_string_lossy().into();
+
+    let deleted = delete_trash_item(r.clone(), "tesi.md".into());
+    assert!(
+        deleted.is_err() && outside.join("tesi.md").exists(),
+        "a file outside the vault was deleted"
+    );
+
+    fs::write(root.join("nota.md"), "x").unwrap();
+    assert!(list_trash(r.clone()).is_err());
+    assert!(restore_trash(r.clone(), "tesi.md".into()).is_err());
+    assert!(empty_trash(r.clone()).is_err());
+    let note = root.join("nota.md").to_string_lossy().into();
+    assert!(delete_path(r, note).is_err());
+    assert!(root.join("nota.md").exists(), "the note stays in the vault");
+    assert_eq!(fs::read_dir(&*outside).unwrap().count(), 1);
+}
+
 #[test]
 fn trashing_a_file_whose_name_starts_with_a_digit_keeps_its_real_name_on_restore() {
     // Bug fix: il vecchio schema di anti-collisione prefissava "N_" al nome
@@ -257,11 +284,7 @@ fn every_vault_walk_sees_the_notes_of_a_vault_inside_a_hidden_folder() {
         .into_iter()
         .map(|f| f.1)
         .collect();
-    assert_eq!(
-        listed,
-        vec![a.to_string_lossy().to_string()],
-        "hidden parent: quick open"
-    );
+    assert_eq!(listed, vec![path_str(&a)], "hidden parent: quick open");
     assert_eq!(list_bases(r).unwrap().len(), 1, "hidden parent: bases");
 }
 
@@ -2335,7 +2358,7 @@ fn backlinks_finds_only_real_wikilinks_to_the_name() {
     let note = |name: &str, text: &str| {
         let p = root.join(format!("{name}.md"));
         fs::write(&p, text).unwrap();
-        p.to_string_lossy().to_string()
+        path_str(&p)
     };
     let target = note("Fox", "the note itself links [[Fox]]");
     let plain = note("plain", "see [[Fox]] here");
@@ -2366,7 +2389,7 @@ fn backlinks_handles_short_and_unicode_names_and_an_empty_vault() {
         .is_empty());
     let ox = root.join("a.md");
     fs::write(&ox, "[[ox]] and [[Volpe 🦊]]").unwrap();
-    let ox = ox.to_string_lossy().to_string();
+    let ox = path_str(&ox);
     // Two letters: the trigram index cannot filter, every note is read.
     assert_eq!(
         backlinks_keyed(root.to_str().unwrap(), "Ox", "", &keys).unwrap(),
@@ -2388,10 +2411,7 @@ fn backlinks_count_links_to_a_heading() {
     let keys = crate::crypto::KeySet::new();
     let mut found = backlinks_keyed(root.to_str().unwrap(), "Fox", "", &keys).unwrap();
     found.sort();
-    let expected = vec![
-        a.to_string_lossy().to_string(),
-        b.to_string_lossy().to_string(),
-    ];
+    let expected = vec![path_str(&a), path_str(&b)];
     assert_eq!(found, expected, "heading links are links to the note");
 }
 
@@ -2404,7 +2424,7 @@ fn backlinks_count_links_written_with_md() {
     fs::write(root.join("Fox.md"), "x").unwrap();
     let keys = crate::crypto::KeySet::new();
     let found = backlinks_keyed(root.to_str().unwrap(), "Fox", "", &keys).unwrap();
-    assert_eq!(found, vec![a.to_string_lossy().to_string()], "md link");
+    assert_eq!(found, vec![path_str(&a)], "md link");
 }
 
 #[test]
@@ -2440,6 +2460,40 @@ fn unlinked_mentions_find_a_name_that_ends_in_a_symbol() {
     fs::write(root.join("a.md"), "uso C++ ogni giorno\nC++11 no\n(C#) sì").unwrap();
     assert_eq!(mention_lines(&root, "C++"), vec![1], "symbol name");
     assert_eq!(mention_lines(&root, "C#"), vec![3], "symbol name");
+}
+
+#[test]
+fn backlinks_count_links_with_a_folder_path() {
+    let root = tempdir("backlinks_path");
+    let a = root.join("a.md");
+    let b = root.join("b.md");
+    fs::write(&a, "see [[Animali/Fox]]").unwrap();
+    fs::write(&b, "see [[zoo/Animali/Fox#Habitat|fox]]").unwrap();
+    fs::write(root.join("c.md"), "see [[Animali/Foxes]] and [[Fox/Den]]").unwrap();
+    let keys = crate::crypto::KeySet::new();
+    let mut found = backlinks_keyed(root.to_str().unwrap(), "Fox", "", &keys).unwrap();
+    found.sort();
+    let expected = vec![path_str(&a), path_str(&b)];
+    assert_eq!(found, expected, "path links are links to the note");
+}
+
+#[test]
+fn graph_links_follow_links_with_a_folder_path() {
+    let root = tempdir("graph_links_path");
+    fs::create_dir_all(root.join("Progetti")).unwrap();
+    fs::write(
+        root.join("Indice.md"),
+        "[[Progetti/Idea]] [[Progetti/Nessuna]]",
+    )
+    .unwrap();
+    fs::write(root.join("Progetti/Idea.md"), "[[Progetti/Idea|me]]").unwrap();
+    let keys = crate::crypto::KeySet::new();
+    let links = graph_links_keyed(root.to_str().unwrap(), &keys);
+    assert_eq!(
+        links,
+        vec![("indice".to_string(), "idea".to_string())],
+        "path links join the graph"
+    );
 }
 
 #[test]
@@ -2538,6 +2592,28 @@ fn a_watched_index_checks_only_what_changed() {
     );
 }
 
+/// A new note also changes its folder, and both can be reported together.
+#[test]
+fn a_folder_and_a_note_in_it_marked_together_are_indexed_once() {
+    let root = tempdir("marked_twice");
+    let r = root.to_str().unwrap();
+    let found = || -> Vec<String> {
+        index::candidates(r, "wombat", false)
+            .into_iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+            .collect()
+    };
+    fs::create_dir_all(root.join("sub")).unwrap();
+    index::watch(r);
+    assert!(found().is_empty());
+    fs::write(root.join("sub/new 🦊.md"), "wombat").unwrap();
+    // Not marked: only a fallback that reads the whole vault would find it.
+    fs::write(root.join("unmarked.md"), "wombat").unwrap();
+    index::mark(&root.join("sub"));
+    index::mark(&root.join("sub/new 🦊.md"));
+    assert_eq!(found(), ["new 🦊.md"], "only what was marked");
+}
+
 /// `mark_event` places an event by `starts_with(root)`. notify 9 reports
 /// paths in the form the vault was opened with, even through a symlink; with
 /// the resolved form every event would mean "check everything".
@@ -2609,6 +2685,7 @@ fn one_scan_gives_the_same_notes_and_locks_as_the_separate_walks() {
     fs::write(dir.join("immagine.png"), b"\x89PNG").unwrap();
     write_encrypted(&dir.join("Cartella 🦊/segreta.md"), "contenuto");
     fs::write(outside.join("fuori.md"), "x").unwrap();
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, dir.join("collegata")).unwrap();
     let root: String = dir.to_string_lossy().into();
 
@@ -2619,6 +2696,7 @@ fn one_scan_gives_the_same_notes_and_locks_as_the_separate_walks() {
     walked.sort();
     assert_eq!(notes, walked);
     assert_eq!(notes.len(), 3, "{notes:?}");
+    #[cfg(unix)]
     assert!(
         scan.tree.iter().any(|n| n.name == "collegata" && n.is_dir),
         "a linked folder shows"
@@ -2627,6 +2705,66 @@ fn one_scan_gives_the_same_notes_and_locks_as_the_separate_walks() {
     assert_eq!(scan.encrypted, list_encrypted_notes(root.clone()).unwrap());
     assert_eq!(scan.encrypted.len(), 1);
     assert!(scan_vault(dir.join("a.md").to_string_lossy().into()).is_err());
+}
+
+fn count_nodes(nodes: &[FileNode]) -> usize {
+    nodes.iter().map(|n| 1 + count_nodes(&n.children)).sum()
+}
+
+/// A link to a folder above itself was walked again at every level: one link
+/// gave 32 nested copies of the vault, two never finished.
+#[cfg(unix)]
+#[test]
+fn a_link_to_its_own_folder_does_not_repeat_the_vault() {
+    let dir = tempdir("link_loop");
+    fs::write(dir.join("nota.md"), "x").unwrap();
+    std::os::unix::fs::symlink(&*dir, dir.join("a")).unwrap();
+    let scan = scan_vault(dir.to_string_lossy().into()).unwrap();
+    assert!(
+        count_nodes(&scan.tree) <= 4,
+        "a linked folder is walked once"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn links_at_each_other_do_not_multiply_the_tree() {
+    use std::os::unix::fs::symlink;
+    let dir = tempdir("link_web");
+    for name in ["a", "b", "c"] {
+        fs::create_dir(dir.join(name)).unwrap();
+        fs::write(dir.join(name).join("nota.md"), "x").unwrap();
+        for to in ["a", "b", "c"] {
+            symlink(dir.join(to), dir.join(name).join(format!("verso-{to}"))).unwrap();
+        }
+        symlink(&*dir, dir.join(format!("su-{name}"))).unwrap();
+    }
+    let scan = scan_vault(dir.to_string_lossy().into()).unwrap();
+    let nodes = count_nodes(&scan.tree);
+    assert!(nodes < 60, "{nodes} nodes for 18 entries");
+    assert_eq!(scan.notes.len(), 3, "{:?}", scan.notes);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_opens_inside_the_vault_only() {
+    use std::os::unix::fs::symlink;
+    let dir = tempdir("link_inside");
+    let outside = tempdir("link_inside_outside");
+    fs::write(outside.join("fuori.md"), "x").unwrap();
+    fs::create_dir(dir.join("Vera 🦊")).unwrap();
+    fs::write(dir.join("Vera 🦊/nota.md"), "x").unwrap();
+    symlink(dir.join("Vera 🦊"), dir.join("dentro")).unwrap();
+    symlink(&*outside, dir.join("fuori")).unwrap();
+    symlink(dir.join("manca"), dir.join("rotto")).unwrap();
+    let scan = scan_vault(dir.to_string_lossy().into()).unwrap();
+    let children = |name: &str| {
+        let node = scan.tree.iter().find(|n| n.name == name).unwrap();
+        count_nodes(&node.children)
+    };
+    assert_eq!(children("dentro"), 1);
+    assert_eq!(children("fuori"), 0, "its files could not be opened anyway");
+    assert_eq!(children("rotto"), 0);
 }
 
 #[test]
@@ -2648,7 +2786,7 @@ fn open_tasks_lists_only_unchecked_tasks_with_their_line() {
         .map(|h| (h.name.as_str(), h.line, h.text.as_str()))
         .collect();
     assert_eq!(got, vec![("Spesa 🦊", 2, "latte"), ("Spesa 🦊", 4, "uova")]);
-    assert_eq!(hits[0].path, a.to_string_lossy());
+    assert_eq!(hits[0].path, path_str(&a));
 }
 
 #[test]
@@ -2673,7 +2811,7 @@ fn projects_are_notes_typed_as_project_with_their_status() {
     )
     .unwrap();
     let got = projects(r.into()).unwrap();
-    let path = |n: &str| root.join(n).to_string_lossy().to_string();
+    let path = |n: &str| path_str(&root.join(n));
     assert_eq!(
         got,
         vec![
@@ -2710,7 +2848,7 @@ fn repo_notes_link_a_repository_by_any_url_form() {
     fs::write(root.join("Num.md"), "---\nrepo: 42\n---\n").unwrap();
     fs::write(root.join("Body.md"), "repo: https://github.com/me/body").unwrap();
     let got = repo_notes(r.into()).unwrap();
-    let path = |n: &str| root.join(n).to_string_lossy().to_string();
+    let path = |n: &str| path_str(&root.join(n));
     assert!(
         !got.contains_key("github.com/me/body"),
         "only the frontmatter counts"
@@ -3176,4 +3314,317 @@ fn trashing_next_to_a_trashed_broken_symlink_keeps_both() {
             .is_symlink(),
         "the trashed link was replaced"
     );
+}
+
+#[test]
+fn write_atomic_refuses_a_read_only_file() {
+    let dir = tempdir("atomic_readonly_file");
+    let file = dir.join("nota.md");
+    fs::write(&file, "originale").unwrap();
+    let writable = fs::metadata(&file).unwrap().permissions();
+    let mut readonly = writable.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&file, readonly).unwrap();
+
+    let res = write_atomic(&file, b"sovrascrittura");
+    let text = fs::read_to_string(&file).unwrap();
+    // Windows cannot delete a read-only file at cleanup.
+    let _ = fs::set_permissions(&file, writable);
+
+    assert!(res.is_err(), "a read-only file was overwritten");
+    assert_eq!(text, "originale");
+}
+
+#[test]
+#[cfg(unix)]
+fn write_atomic_explains_a_denied_write() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir("atomic_denied_message");
+    let file = dir.join("nota.md");
+    fs::write(&file, "originale").unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let err = write_atomic(&file, b"x").unwrap_err();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(err.contains("permesso negato"), "raw system error: {err}");
+}
+
+#[test]
+#[cfg(unix)]
+fn write_atomic_keeps_the_permissions_of_the_file_it_replaces() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir("atomic_mode");
+    let file = dir.join("nota.md");
+    fs::write(&file, "originale").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+
+    write_atomic(&file, b"nuovo").unwrap();
+
+    let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "the save widened the permissions");
+}
+
+// A trashed folder of the user's own called `_dup1` must not be reused as
+// FoxNote's collision folder.
+#[test]
+fn delete_path_leaves_a_trashed_user_folder_called_dup1_whole() {
+    let dir = tempdir("trash_user_dup");
+    let root = dir.to_str().unwrap().to_string();
+    let trash = |name: &str| {
+        delete_path(root.clone(), dir.join(name).to_str().unwrap().to_string()).unwrap()
+    };
+    fs::create_dir(dir.join("_dup1")).unwrap();
+    fs::write(dir.join("_dup1/mia.md"), "mia").unwrap();
+    trash("_dup1");
+    for text in ["uno", "due"] {
+        fs::write(dir.join("a.md"), text).unwrap();
+        trash("a.md");
+    }
+    let names: Vec<String> = list_trash(root)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    assert!(
+        names.contains(&"_dup1".to_string()),
+        "the user folder was opened up: {names:?}"
+    );
+}
+
+// Same rule as `resolveNote` in the app: the
+// note in the linking note's folder, then the shallowest, then alphabetical.
+#[test]
+fn renaming_a_note_leaves_links_to_its_namesake_alone() {
+    let dir = tempdir("rename_namesake");
+    for folder in ["A", "B"] {
+        fs::create_dir(dir.join(folder)).unwrap();
+        fs::write(dir.join(folder).join("Nota.md"), "x").unwrap();
+    }
+    fs::write(dir.join("radice.md"), "[[Nota]]").unwrap(); // resolves to A/Nota
+    fs::write(dir.join("B/vicina.md"), "[[nota|qui]]").unwrap(); // resolves to B/Nota
+    rename_note_keyed(
+        &dir.to_string_lossy(),
+        &dir.join("A/Nota.md").to_string_lossy(),
+        "Nuova",
+        &no_keys(),
+    )
+    .unwrap();
+    let read = |p: &str| fs::read_to_string(dir.join(p)).unwrap();
+    assert_eq!(read("radice.md"), "[[Nuova]]");
+    assert_eq!(
+        read("B/vicina.md"),
+        "[[nota|qui]]",
+        "a link to the other note was rewritten"
+    );
+}
+
+// A disk that ignores case renames the note
+// even when the caller spells it differently (the fox takes the path from text).
+#[test]
+#[cfg(target_os = "macos")]
+fn renaming_a_note_named_in_another_case_still_updates_its_links() {
+    let dir = tempdir("rename_case_path");
+    fs::write(dir.join("Nota.md"), "x").unwrap();
+    fs::write(dir.join("altra.md"), "[[Nota]]").unwrap();
+    // Nothing to test on a case-sensitive disk, where the rename itself fails.
+    assert!(dir.join("nota.md").exists(), "the link was left behind");
+    rename_note_keyed(
+        &dir.to_string_lossy(),
+        &dir.join("nota.md").to_string_lossy(),
+        "Nuova",
+        &no_keys(),
+    )
+    .unwrap();
+    let text = fs::read_to_string(dir.join("altra.md")).unwrap();
+    assert_eq!(text, "[[Nuova]]", "the link was left behind");
+}
+
+#[test]
+fn a_guarded_write_replaces_only_a_text_the_caller_knows() {
+    let dir = tempdir("guarded_write");
+    let file = dir.join("nota.md");
+    let path = file.to_string_lossy().into_owned();
+    let known = ["prima".to_string()];
+    let write = |content: &str| write_file_expecting(&path, content, Some(&known), &no_keys());
+
+    // A missing file is simply created.
+    write("nuova").unwrap();
+    // The text just written, or a known one behind a BOM, can be replaced.
+    write("nuova").unwrap();
+    fs::write(&file, "\u{feff}prima").unwrap();
+    write("mia").unwrap();
+
+    fs::write(&file, "di un altro").unwrap();
+    assert!(write("mia").unwrap_err().contains("un altro programma"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "di un altro");
+
+    // Writers that know nothing about the note are not guarded.
+    write_file_expecting(&path, "libera", None, &no_keys()).unwrap();
+}
+
+#[test]
+fn a_guarded_write_compares_the_decrypted_text() {
+    let dir = tempdir("guarded_write_encrypted");
+    let file = dir.join("segreta.md");
+    let path = file.to_string_lossy().into_owned();
+    write_encrypted(&file, "prima");
+    let known = ["prima".to_string()];
+
+    write_file_expecting(&path, "seconda", Some(&known), &test_keys()).unwrap();
+    assert_eq!(read_file_keyed(&path, &test_keys()).unwrap(), "seconda");
+    assert!(write_file_expecting(&path, "terza", Some(&known), &test_keys()).is_err());
+}
+
+/// Two folders with the same names inside, each with a note using its own images.
+fn twin_folders(name: &str) -> TestDir {
+    let root = tempdir(name);
+    for d in ["a", "b"] {
+        fs::create_dir_all(root.join(d).join("img")).unwrap();
+        fs::write(root.join(d).join("foto.png"), d).unwrap();
+        fs::write(root.join(d).join("img/x.png"), d).unwrap();
+        fs::write(
+            root.join(d).join("n.md"),
+            "![](foto.png) ![](./img/x.png) [web](https://x.it/img/foto.png)",
+        )
+        .unwrap();
+    }
+    root
+}
+
+#[test]
+fn renaming_an_image_leaves_links_to_its_namesake_alone() {
+    let root = twin_folders("rename_image_namesake");
+    fs::write(root.join("top.md"), "![](a/foto.png) ![](b/foto.png)").unwrap();
+    fs::write(root.join("b/up.md"), "![](../a/foto.png)").unwrap();
+    rename_file_keyed(
+        &root.to_string_lossy(),
+        &root.join("a/foto.png").to_string_lossy(),
+        "gatto.png",
+        &no_keys(),
+    )
+    .unwrap();
+    let read = |p: &str| fs::read_to_string(root.join(p)).unwrap();
+    assert_eq!(
+        read("b/n.md"),
+        "![](foto.png) ![](./img/x.png) [web](https://x.it/img/foto.png)",
+        "the namesake keeps its link"
+    );
+    assert_eq!(
+        read("a/n.md"),
+        "![](gatto.png) ![](./img/x.png) [web](https://x.it/img/foto.png)"
+    );
+    assert_eq!(read("top.md"), "![](a/gatto.png) ![](b/foto.png)");
+    assert_eq!(read("b/up.md"), "![](../a/gatto.png)");
+}
+
+#[test]
+fn renaming_an_image_leaves_embeds_of_its_namesake_alone() {
+    let root = twin_folders("rename_embed_namesake");
+    fs::write(root.join("foto.png"), "root").unwrap();
+    fs::write(root.join("top.md"), "![[foto.png]] ![[foto.png|200]]").unwrap();
+    let r = root.to_string_lossy().to_string();
+    let rename = |from: &str, to: &str| {
+        rename_file_keyed(&r, &root.join(from).to_string_lossy(), to, &no_keys()).unwrap();
+        fs::read_to_string(root.join("top.md")).unwrap()
+    };
+    assert_eq!(
+        rename("a/foto.png", "gatto.png"),
+        "![[foto.png]] ![[foto.png|200]]",
+        "the embed of the namesake at the root stays"
+    );
+    assert_eq!(
+        rename("foto.png", "cane.png"),
+        "![[cane.png]] ![[cane.png|200]]"
+    );
+}
+
+#[test]
+fn renaming_a_folder_rewrites_links_relative_to_the_note() {
+    let root = twin_folders("rename_folder_note_relative");
+    fs::write(root.join("top.md"), "![](a/img/x.png) ![](b/img/x.png)").unwrap();
+    fs::write(root.join("a/img/in.md"), "![](x.png) ![](../img/x.png)").unwrap();
+    rename_path_keyed(
+        &root.to_string_lossy(),
+        &root.join("a/img").to_string_lossy(),
+        &root.join("a/pics").to_string_lossy(),
+        &no_keys(),
+    )
+    .unwrap();
+    let read = |p: &str| fs::read_to_string(root.join(p)).unwrap();
+    assert_eq!(
+        read("a/n.md"),
+        "![](foto.png) ![](./pics/x.png) [web](https://x.it/img/foto.png)",
+        "links written from the note's folder follow"
+    );
+    assert!(read("b/n.md").contains("./img/x.png"));
+    assert_eq!(read("top.md"), "![](a/pics/x.png) ![](b/img/x.png)");
+    assert_eq!(read("a/pics/in.md"), "![](x.png) ![](../pics/x.png)");
+}
+
+#[test]
+fn renaming_a_note_rewrites_links_with_a_folder_path() {
+    let root = tempdir("rename_path_link");
+    for d in ["a", "b"] {
+        fs::create_dir_all(root.join(d)).unwrap();
+        fs::write(root.join(d).join("Nota.md"), d).unwrap();
+    }
+    let index = root.join("Indice.md");
+    fs::write(&index, "[[a/Nota]] [[A/nota.md|x]] [[b/Nota#T]] [[c/Nota]]").unwrap();
+    rename_note_keyed(
+        &root.to_string_lossy(),
+        &root.join("b/Nota.md").to_string_lossy(),
+        "Beta",
+        &no_keys(),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(&index).unwrap(),
+        "[[a/Nota]] [[A/nota.md|x]] [[b/Beta#T]] [[c/Nota]]",
+        "a link with its folder follows the note"
+    );
+}
+
+#[test]
+fn a_note_renamed_only_in_case_is_found_once() {
+    let root = tempdir("case_rename_index");
+    let r = root.to_string_lossy().to_string();
+    fs::create_dir_all(root.join("dir")).unwrap();
+    fs::write(root.join("alfa.md"), "unicorno").unwrap();
+    fs::write(root.join("dir/beta.md"), "drago").unwrap();
+    index::watch(&r);
+    let find = |q: &str| -> Vec<String> {
+        let hits = search_vault_keyed(&r, q, &no_keys()).unwrap();
+        hits.into_iter().map(|h| h.path[r.len()..].into()).collect()
+    };
+    assert_eq!(find("unicorno"), ["/alfa.md"]);
+    rename_note_keyed(&r, &format!("{r}/alfa.md"), "Alfa", &no_keys()).unwrap();
+    assert_eq!(find("unicorno"), ["/Alfa.md"], "listed once");
+    rename_path_keyed(&r, &format!("{r}/dir"), &format!("{r}/Dir"), &no_keys()).unwrap();
+    assert_eq!(find("drago"), ["/Dir/beta.md"], "listed once");
+}
+
+#[test]
+fn setting_a_property_replaces_every_way_of_writing_a_list() {
+    for list in [
+        "tag:\n  - a\n# nota\n  - b\n",
+        "tag: [\n  a,\n  b\n]\n",
+        "tag:\n- a\n-\n- b\n",
+    ] {
+        let text = format!("---\n{list}# fine\nx: 1\n---\ncorpo");
+        let out = frontmatter::set(&text, "tag", &serde_json::json!(["z"])).unwrap();
+        assert_eq!(
+            out, "---\ntag:\n  - z\n# fine\nx: 1\n---\ncorpo",
+            "the whole old value goes"
+        );
+    }
+}
+
+#[test]
+fn a_property_edit_that_would_break_the_others_is_refused() {
+    // Valid YAML, but the value goes on at the start of a line.
+    let text = "---\ntag: [\na,\nb]\nx: 1\n---\ncorpo";
+    assert!(!frontmatter::parse(text).is_empty(), "readable before");
+    let e = frontmatter::set(text, "tag", &serde_json::json!(["z"])).unwrap_err();
+    assert!(e.contains("tag"), "{e}");
 }

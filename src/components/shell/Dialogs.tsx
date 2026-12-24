@@ -7,35 +7,57 @@ import { resolveEmbed } from "../../lib/embeds";
 export function InputDialog({
   kind,
   title,
+  message,
   initial,
+  destructive,
+  mustAnswer,
   onCancel,
   onConfirm,
 }: {
   kind: "input" | "confirm";
   title: string;
+  message?: string;
   initial: string;
+  destructive?: boolean;
+  /** "No" loses data: only the button says it, not Escape or a click outside. */
+  mustAnswer?: boolean;
   onCancel: () => void;
   onConfirm: (v: string) => void;
 }) {
   const [value, setValue] = useState(initial);
   const inputRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    inputRef.current?.focus();
+    const button = destructive ? cancelRef.current : confirmRef.current;
+    const el = kind === "confirm" ? button : inputRef.current;
+    el?.focus();
     inputRef.current?.select();
-  }, []);
+  }, [kind, destructive]);
   const submit = () => {
     if (kind === "confirm") return onConfirm("ok");
     if (value.trim()) onConfirm(value);
     else onCancel();
   };
   return (
-    <div className="modal-overlay" onClick={onCancel}>
+    <div
+      className="modal-overlay"
+      onClick={mustAnswer ? undefined : onCancel}
+      // Also covers the confirm button's focus; the input handles Escape itself.
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && kind === "confirm") {
+          e.stopPropagation();
+          if (!mustAnswer) onCancel();
+        }
+      }}
+    >
       <div
         className="settings-modal"
         style={{ maxWidth: 420 }}
         onClick={(e) => e.stopPropagation()}
       >
         <h2 style={{ fontSize: 15 }}>{title}</h2>
+        {message && <p style={{ fontSize: 13, overflowWrap: "anywhere", userSelect: "text" }}>{message}</p>}
         {kind === "input" && (
           <input
             ref={inputRef}
@@ -53,10 +75,10 @@ export function InputDialog({
         )}
         <div className="settings-actions">
           <span style={{ flex: 1 }} />
-          <button className="btn-secondary" onClick={onCancel}>
+          <button ref={cancelRef} className="btn-secondary" onClick={onCancel}>
             Annulla
           </button>
-          <button className="btn-primary" onClick={submit}>
+          <button ref={confirmRef} className="btn-primary" onClick={submit}>
             {kind === "confirm" ? "Conferma" : "OK"}
           </button>
         </div>

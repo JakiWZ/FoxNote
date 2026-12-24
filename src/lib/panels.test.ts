@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_LAYOUT,
   PANELS,
+  loadLayout,
   movePanel,
   normalize,
+  saveLayout,
   togglePanel,
   sideOf,
   visibleLayout,
@@ -127,5 +129,17 @@ describe("visibleLayout", () => {
     visibleLayout(layout, noGit);
     expect(layout.right).toContain("git");
     expect(layout.activeRight).toBe("git");
+  });
+});
+
+describe("loadLayout", () => {
+  it("restores the left panel and the right order but starts with the right panel closed", () => {
+    const saved = movePanel(movePanel(DEFAULT_LAYOUT, "tags", "right"), "git", "right");
+    saveLayout({ ...saved, activeLeft: "files", activeRight: "tags" });
+    const loaded = loadLayout();
+    expect(loaded.activeRight).toBeNull();
+    expect(loaded.activeLeft).toBe("files");
+    expect(loaded.right).toEqual(saved.right);
+    localStorage.clear();
   });
 });

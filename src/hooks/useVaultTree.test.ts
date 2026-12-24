@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useVaultTree } from "./useVaultTree";
 import { scanVault, type FileNode } from "../lib/api";
+import { listen } from "@tauri-apps/api/event";
 
 vi.mock("../lib/api", () => ({
   scanVault: vi.fn(),
@@ -60,10 +61,45 @@ describe("useVaultTree — nuova scansione", () => {
     expect(result.current.tree[0].children[0].name).toBe("A2.md");
   });
 
+  it("a scan that ends after a newer one is dropped", async () => {
+    const { result } = await setup();
+    let endOld = (_: ReturnType<typeof scan>) => {};
+    vi.mocked(scanVault).mockReturnValueOnce(new Promise((r) => (endOld = r)));
+    vi.mocked(scanVault).mockResolvedValueOnce(scan(["/v/C.md"]));
+    const old = result.current.refresh("/v");
+    await act(() => result.current.refresh("/v"));
+    await act(async () => {
+      endOld(scan());
+      await old;
+    });
+    expect(result.current.mdFiles).toHaveLength(3);
+  });
+
   it("a newly encrypted note replaces the encrypted set", async () => {
     const { result } = await setup();
     vi.mocked(scanVault).mockResolvedValue({ ...scan(), encrypted: ["/v/B.md"] });
     await act(() => result.current.refresh("/v"));
     expect(result.current.encrypted.has("/v/B.md")).toBe(true);
+  });
+});
+
+describe("useVaultTree — eventi dal watcher", () => {
+  it("a change is read even while events never stop", async () => {
+    let changed = () => {};
+    vi.mocked(listen).mockImplementationOnce(async (_, handler) => {
+      changed = () => handler({ event: "vault_changed", id: 0, payload: null });
+      return () => {};
+    });
+    const { result } = await setup();
+    vi.useFakeTimers();
+    try {
+      for (let i = 0; i < 8; i++) {
+        changed();
+        await act(() => vi.advanceTimersByTimeAsync(350));
+      }
+      expect(result.current.refreshKey).toBeGreaterThan(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

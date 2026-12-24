@@ -12,7 +12,7 @@ import {
 } from "@codemirror/view";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { frameSandbox, resolveEmbed } from "../../lib/embeds";
+import { EMBED_FENCE, frameSandbox, lastFenceEnd, resolveEmbed } from "../../lib/embeds";
 import { browserLink, loadGist, loadLinkCard, loadPdf, loadPost, loadVideoCard } from "./embedCards";
 import { syntaxTree, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
@@ -59,11 +59,16 @@ const hrLine = Decoration.line({ class: "cm-hr" });
 const hideMarksPlugin = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
+    tree: ReturnType<typeof syntaxTree>;
     constructor(view: EditorView) {
+      this.tree = syntaxTree(view.state);
       this.decorations = this.build(view);
     }
     update(u: ViewUpdate) {
-      if (u.docChanged || u.selectionSet || u.viewportChanged) {
+      const tree = syntaxTree(u.state);
+      // The tree also arrives on its own, after a far jump: as CodeMirror's own highlighter, look again.
+      if (u.docChanged || u.selectionSet || u.viewportChanged || tree !== this.tree) {
+        this.tree = tree;
         this.decorations = this.build(u.view);
       }
     }
@@ -187,9 +192,6 @@ function embedPlaceholder(provider: string, url: string, onLoad: () => void) {
   return box;
 }
 
-/** Match a whole ```embed fence and capture its first non-empty line. */
-const EMBED_FENCE = /^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm;
-
 interface EmbedBlock {
   from: number;
   to: number;
@@ -199,7 +201,8 @@ interface EmbedBlock {
 
 function scanEmbeds(state: EditorState): EmbedBlock[] {
   const blocks: EmbedBlock[] = [];
-  const text = state.doc.toString();
+  const doc = state.doc.toString();
+  const text = doc.slice(0, lastFenceEnd(doc));
   EMBED_FENCE.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = EMBED_FENCE.exec(text))) {
@@ -283,7 +286,9 @@ class TableWidget extends WidgetType {
   toDOM(view: EditorView) {
     const wrap = document.createElement("div");
     wrap.className = "cm-md-table";
-    wrap.innerHTML = DOMPurify.sanitize(marked.parse(this.src, { async: false }) as string);
+    wrap.innerHTML = DOMPurify.sanitize(marked.parse(this.src, { async: false }) as string, {
+      FORBID_TAGS: ["style", "form"], // as in Preview
+    });
     // A click puts the cursor in the clicked cell's source, which makes the
     // table show its Markdown for editing.
     wrap.addEventListener("mousedown", (event) => {

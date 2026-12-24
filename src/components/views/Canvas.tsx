@@ -29,10 +29,10 @@ interface Props {
   data: CanvasData;
   dark: boolean;
   noteNames: [string, string][]; // [name, path]
-  onSave: (data: CanvasData) => void | Promise<void>;
+  onSave: (data: CanvasData) => unknown;
   onOpenNote: (path: string) => void;
   /** Set to a function that writes the edit still waiting, e.g. before the app quits. */
-  flushRef?: MutableRefObject<(() => void | Promise<void>) | null>;
+  flushRef?: MutableRefObject<(() => unknown) | null>;
 }
 
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -66,12 +66,17 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote, flushRef }
   onSaveRef.current = onSave;
   // The edit not yet written: closing the board or quitting writes it at once.
   const pending = useRef<CanvasData | null>(null);
-  const flush = useRef(() => {
+  // Resolves to false when the write failed; the edit then stays pending.
+  const flush = useRef(async () => {
     const d = pending.current;
-    if (!d) return;
+    if (!d) return true;
     pending.current = null;
+    const before = savedSig.current;
     savedSig.current = signature(d);
-    return onSaveRef.current(d);
+    if ((await onSaveRef.current(d)) !== false) return true;
+    pending.current ??= d;
+    savedSig.current = before;
+    return false;
   });
   useEffect(() => {
     if (signature({ nodes, edges }) === savedSig.current) {
@@ -147,7 +152,7 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote, flushRef }
     const node: CanvasNode = {
       id: uid(),
       type: "text",
-      text: "Nuova nota",
+      text: "",
       x: Math.round(c.x - 110),
       y: Math.round(c.y - 40),
       width: 220,
@@ -280,7 +285,7 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote, flushRef }
         <span className="canvas-hint">
           {connectFrom
             ? "Clicca la scheda di destinazione (Esc per annullare)"
-            : "Trascina lo sfondo per spostarti · ⌘+rotella per zoom"}
+            : "Per collegare: seleziona una scheda e premi la catena · ⌘+rotella per zoom"}
         </span>
         <span style={{ flex: 1 }} />
         <button onClick={() => setZoom((z) => Math.min(2.5, z * 1.1))}>+</button>
@@ -365,12 +370,13 @@ export default function Canvas({ data, noteNames, onSave, onOpenNote, flushRef }
                 autoFocus
                 className="canvas-text-edit"
                 value={node.text}
+                placeholder="Scrivi qui"
                 onMouseDown={(e) => e.stopPropagation()}
                 onChange={(e) => updateNode(node.id, { text: e.target.value })}
                 onBlur={() => setEditing(null)}
               />
             ) : (
-              <div className="canvas-text">{node.text}</div>
+              <div className="canvas-text">{node.text || <span className="canvas-placeholder">Scrivi qui</span>}</div>
             )}
 
             {sel === node.id && (

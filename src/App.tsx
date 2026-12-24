@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import {
   createFile as apiCreateFile,
   createFolder as apiCreateFolder,
   writeFile as apiWriteFile,
-  quitApp,
 } from "./lib/api";
 import type { EditorHandle } from "./components/editor/Editor";
 import Welcome from "./components/shell/Welcome";
@@ -19,7 +17,11 @@ import {
 } from "./lib/panels";
 import { EMBED_EVENT } from "./components/editor/slashComplete";
 import { buildCommands } from "./lib/commands";
-import { featureOn, gateCommands, shownView, toggleModule } from "./lib/modules";
+import { barViews } from "./lib/sidebar";
+import { useModuleSwitchOn } from "./hooks/useModuleSwitchOn";
+import BarCustomize from "./components/shell/BarCustomize";
+import { enableFeature, featureOn, gateCommands, shownView } from "./lib/modules";
+import type { ToolDeps } from "./lib/aiTools";
 import {
   useSettings,
   useToast,
@@ -27,8 +29,11 @@ import {
 } from "./state";
 import { useVaultTree } from "./hooks/useVaultTree";
 import { useCryptoSession } from "./hooks/useCryptoSession";
+import { useAiUnload } from "./hooks/useAiUnload";
 import { useGitAutomation } from "./hooks/useGitAutomation";
-import { useTabs } from "./hooks/useTabs";
+import { useTabs, noteName } from "./hooks/useTabs";
+import { useQuitGuard } from "./hooks/useQuitGuard";
+import { usePanes } from "./hooks/usePanes";
 import { useGraph } from "./hooks/useGraph";
 import { useBacklinks } from "./hooks/useBacklinks";
 import { useUnlinked } from "./hooks/useUnlinked";
@@ -44,7 +49,11 @@ import { useVaultSession } from "./hooks/useVaultSession";
 import { useNoteIndex } from "./hooks/useNoteIndex";
 import { useSearch } from "./hooks/useSearch";
 import { useGlobalHotkeys } from "./hooks/useGlobalHotkeys";
+import { saveUnder } from "./lib/saveUnder";
 import { useDiskReconcile } from "./hooks/useDiskReconcile";
+import { useFoxChat } from "./hooks/useFoxChat";
+import { useFoxShell } from "./hooks/useFoxShell";
+import type { AiAction } from "./lib/aiPrompts";
 import "./styles.css";
 
 type CenterView = "editor" | "graph" | "canvas" | "base" | "kanban" | "dashboard" | "repos";
@@ -54,6 +63,7 @@ type EditorMode = "live" | "source" | "preview" | "split";
 export default function App() {
   // ---- Cross-cutting context (settings, notifications, dialogs) ----
   const { settings, setSettings, dark, toggleTheme } = useSettings();
+  const [barMenu, setBarMenu] = useState<{ x: number; y: number } | null>(null);
   const { toast, notify, dismiss: dismissToast } = useToast();
   const { askInput, askConfirm, state: dialog, close: closeDialog } = useDialog();
 
@@ -67,7 +77,10 @@ export default function App() {
     // These come from hooks below that need `vault`; the session calls them later, through a ref.
     saveAll: () => flushAll(),
     askConfirm,
-    onLeave: () => saveBeforeLeave(),
+    onLeave: () => {
+      saveBeforeLeave();
+      panes.leave();
+    },
     onNeedsUnlock: (needed) => setNeedsUnlock(needed),
   });
 
@@ -156,17 +169,12 @@ export default function App() {
     activeTab,
     pinned,
     setPinned,
-    rightTab,
-    closeRight,
     openFile: openTab,
     closeTab,
     saveAll,
     followPath,
     updateContent,
     saveTab,
-    saveRight,
-    updateRight,
-    openInRightPane,
     canGoBack,
     canGoForward,
     navBack,
@@ -174,10 +182,13 @@ export default function App() {
     reset: resetTabs,
     reloadFromDisk,
     forceReload,
+    releaseDisk,
+    noteChangedOutside,
     sealTabs,
   } = useTabs(vault, {
     notify,
     encrypted,
+    askConfirm,
     onCorrupted: async (path) => {
       void path;
       return askConfirm(
@@ -186,11 +197,48 @@ export default function App() {
           "verrà salvato finché non lo salvi tu."
       );
     },
-    onDraftFound: async () =>
+    onDraftFound: async (path) =>
       askConfirm(
-        "È stata trovata una bozza non salvata di questa nota (probabile chiusura anomala). Ripristinarla?"
+        `È stata trovata una bozza non salvata di «${noteName(path)}» (probabile chiusura anomala). Ripristinarla?`,
+        undefined,
+        { mustAnswer: true }
       ),
   });
+
+  // ---- Fox AI chat: one conversation for the whole session ----
+  const [foxOpen, setFoxOpen] = useState(false);
+  // Filled in below, once the commands exist; read when the fox acts.
+  const toolDepsRef = useRef<() => ToolDeps | null>(() => null);
+  const fox = useFoxChat({
+    settings,
+    getNote: useCallback(
+      () => (activeTab ? { path: activeTab.path, name: activeTab.name, text: activeTab.content } : null),
+      [activeTab]
+    ),
+    getTarget: useCallback(() => editorRef.current?.getAiTarget() ?? null, []),
+    applyAi: useCallback((t, result, mode) => editorRef.current?.applyAi(t, result, mode) ?? null, []),
+    notify,
+    getToolDeps: useCallback(() => toolDepsRef.current(), []),
+  });
+  // ---- Local AI: free the model's memory when FoxNote is not in use ----
+  useAiUnload(settings, fox.busy);
+  const closeFox = useCallback(() => setFoxOpen(false), []);
+  const closeSettingsModal = useCallback(() => setShowSettings(false), []);
+  const { closeSettings } = useFoxShell({
+    recheck: fox.recheck,
+    open: foxOpen,
+    onCloseChat: closeFox,
+    onCloseSettings: closeSettingsModal,
+  });
+  const openFox = useCallback(() => setFoxOpen(true), []);
+  const { runAction: foxRunAction } = fox;
+  const runAiAction = useCallback(
+    (action: AiAction) => {
+      setFoxOpen(true);
+      foxRunAction(action);
+    },
+    [foxRunAction]
+  );
 
   // Reset tabs and history when the vault changes.
   useEffect(() => {
@@ -199,8 +247,7 @@ export default function App() {
   }, [vault]);
 
   // The view actually drawn: the reconcile must see the switch back to the editor.
-  const view = shownView(settings.modules, center);
-  useDiskReconcile({ vault, activePath, refreshKey, view, reloadFromDisk, forceReload, askConfirm });
+  const view = shownView(settings.modules, center, settings.featuresOff);
 
   // ---- Git automation (auto-commit, idle commit, pull on startup) ----
   // With the Git module off nothing runs: no timers, no pull on opening.
@@ -230,7 +277,7 @@ export default function App() {
     [inVault]
   );
   const writeFile = useCallback(
-    (path: string, content: string) => apiWriteFile(inVault(), path, content),
+    (path: string, content: string, expected?: string[]) => apiWriteFile(inVault(), path, content, expected),
     [inVault]
   );
   const createFile = useCallback(
@@ -241,23 +288,11 @@ export default function App() {
     (path: string) => apiCreateFolder(inVault(), path),
     [inVault]
   );
-  const { canvasPath, canvasData, canvasKey, openCanvas, followCanvas, reloadCanvas } = useCanvas(readFile, setCenter, notify);
+  const { canvasPath, canvasData, canvasKey, canvasFlush, openCanvas, followCanvas, reloadCanvas } = useCanvas(readFile, setCenter, notify);
   useEffect(() => {
     void reloadCanvas();
   }, [refreshKey, reloadCanvas]);
-  // The open board follows its file too: its autosave would write the old path back.
-  // Stars and recents follow it so they do not point at a file that is gone.
-  const followAll = useCallback(
-    (from: string, to: string | null) => {
-      followPath(from, to);
-      followCanvas(from, to);
-      followStar(from, to);
-      followRecent(from, to);
-    },
-    [followPath, followCanvas, followStar, followRecent]
-  );
-
-  const { knownNotes, resolveNotePath } = useNoteIndex(mdFiles);
+  const { knownNotes, resolveNotePath } = useNoteIndex(mdFiles, vault);
 
 
   // ---- Open a note (md or canvas) by path ----
@@ -276,6 +311,22 @@ export default function App() {
   const openFile = useCallback(
     async (path: string, fromHistory = false) => void (await openNote(path, fromHistory)),
     [openNote]
+  );
+  const panes = usePanes({ vault, tabs, setTabs, activePath, setActivePath, openFile: openNote, closeTab });
+  const followPanes = panes.followPath;
+  useDiskReconcile({ vault, activePath, shown: panes.paths, refreshKey, view, reloadFromDisk, forceReload, releaseDisk, askConfirm });
+  // The open board follows its file too: its autosave would write the old path back.
+  // Stars and recents follow it so they do not point at a file that is gone.
+  // Split panes keep showing it in place.
+  const followAll = useCallback(
+    (from: string, to: string | null) => {
+      followPath(from, to);
+      followPanes(from, to);
+      followCanvas(from, to);
+      followStar(from, to);
+      followRecent(from, to);
+    },
+    [followPath, followPanes, followCanvas, followStar, followRecent]
   );
 
   // Once locked, rescan: search hits, tags and mentions must drop the text
@@ -298,39 +349,33 @@ export default function App() {
     if (p) openFile(p, true);
   };
 
-  const canvasFlush = useRef<(() => void | Promise<void>) | null>(null);
+  const saveBeforeFileOp = useCallback(
+    (path: string) => saveUnder(path, canvasFlush.current, saveAll),
+    [canvasFlush, saveAll]
+  );
   /** Writes the open board and every edited note now, before leaving the vault or quitting. */
+  const { flushLayout } = panes;
   const flushAll = useCallback(async () => {
-    await canvasFlush.current?.();
-    return saveAll();
-  }, [saveAll]);
-  // Quitting (Cmd+Q, closing the window) waits for this: the autosave may not
-  // have written the last typing yet, and encrypted notes keep no draft.
-  useEffect(() => {
-    let off: (() => void) | undefined;
-    let gone = false;
-    listen("quit-requested", async () => {
-      await flushAll();
-      await quitApp();
-    }).then((u) => (gone ? u() : (off = u)));
-    return () => {
-      gone = true;
-      off?.();
-    };
-  }, [flushAll]);
+    flushLayout();
+    const board = await canvasFlush.current?.();
+    return (await saveAll()) + (board === false ? 1 : 0);
+  }, [canvasFlush, saveAll, flushLayout]);
+  useQuitGuard(flushAll, askConfirm);
 
   // ---- Per-vault tab persistence (save on leave, restore on enter) ----
-  const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openNote, setActivePath);
+  const { saveBeforeLeave } = useVaultTabs(vault, tabs, activePath, openNote, setActivePath, panes.restore);
 
 
   // ---- File operations (daily note, canvas, templates, export, ...) ----
   const fileOps = useFileOps({
+    changedOutside: noteChangedOutside,
     vault,
     settings: { dailyFolder: settings.dailyFolder, templateFolder: settings.templateFolder },
     resolveNotePath,
     activePath,
     tabs,
     setTabs,
+    saveUnder: saveBeforeFileOp,
     followPath: followAll,
     setMode,
     refreshTree,
@@ -340,6 +385,7 @@ export default function App() {
     writeFile,
     createFile,
     openFile,
+    openBeside: (path) => panes.openToRight(path, "beside"),
   });
   const {
     openDay, openDailyNote, saveCanvas, createCanvas, createNoteRoot,
@@ -355,8 +401,11 @@ export default function App() {
     askConfirm,
     closeTab,
     saveTab,
+    saveUnder: saveBeforeFileOp,
+    isRecovered: (path) => tabs.some((t) => t.path === path && !!t.recovered),
     followPath: followAll,
     openFile,
+    openToRight: panes.openToRight,
     createFile,
     createFolder,
     toggleStar,
@@ -468,7 +517,7 @@ export default function App() {
       setPaletteCmd(false);
       setPalette((p) => !p);
     },
-    terminal: () => featureOn(settings.modules, "terminal") && setShowTerminal((s) => !s),
+    terminal: () => featureOn(settings.modules, "terminal", settings.featuresOff) && setShowTerminal((s) => !s),
     daily: openDailyNote,
     settings: () => setShowSettings(true),
   });
@@ -503,22 +552,67 @@ export default function App() {
         refreshTree,
         notify,
         setGitRefresh,
-      }), settings.modules, (id) =>
-        setSettings({ ...settings, modules: toggleModule(settings.modules, id, true) })
-      ),
+        openFox,
+        runAiAction,
+        splitActive: panes.splitActive,
+      }), settings.modules, (key) =>
+        setSettings({ ...settings, ...enableFeature(settings.modules, settings.featuresOff, key) }),
+      settings.featuresOff),
     [
       vault, workspaces, activeTab,
       createNoteRoot, createFolder, createCanvas, openDailyNote, openGraph,
       setCenter, openPanel, saveWorkspace, loadWorkspace, setShowTerminal,
       toggleTheme, settings, setSettings, exportNote, saveTab, setShowTrash, setShowSettings,
       openVault, gitAutoCommit, resetTabs, askInput, refreshTree, notify,
-      setGitRefresh,
+      setGitRefresh, openFox, runAiAction, panes.splitActive,
     ]
+  );
+
+  // What the fox may act on. Settings are read live, so two changes in one reply build on each other.
+  const settingsRef = useRef(settings);
+  // Same live-settings path as the fox tools, so a menu change never overwrites a newer write.
+  const saveBarSettings = useCallback(
+    (patch: Partial<typeof settings>) => {
+      settingsRef.current = { ...settingsRef.current, ...patch };
+      setSettings(settingsRef.current);
+    },
+    [setSettings],
+  );
+  useEffect(() => {
+    settingsRef.current = settings;
+    toolDepsRef.current = () =>
+      vault
+        ? {
+            vault,
+            get settings() {
+              return settingsRef.current;
+            },
+            setSettings: (patch) => {
+              settingsRef.current = { ...settingsRef.current, ...patch };
+              setSettings(settingsRef.current);
+            },
+            commands,
+            openFile,
+            refreshTree: () => refreshTree(vault),
+            followPath: followAll,
+            saveUnder: saveBeforeFileOp,
+          }
+        : null;
+  });
+  // After the settingsRef sync above, so the un-hide save builds on this render's modules.
+  const flashKey = useModuleSwitchOn(
+    settings.modules,
+    settings.featuresOff,
+    () => settingsRef.current.barHidden,
+    (barHidden) => saveBarSettings({ barHidden }),
+    notify,
   );
 
   // Asked once, on top of whatever screen is showing.
   const modulePicker = settings.modules === null && (
-    <ModulePicker onPick={(modules) => setSettings({ ...settings, modules })} />
+    <ModulePicker
+      onPick={(modules, ai) => setSettings({ ...settings, modules, aiEnabled: ai })}
+    />
   );
 
   if (!vault) {
@@ -545,12 +639,20 @@ export default function App() {
   /** Common props for both sidebars' panel host. */
   /** Common props for both sidebars' panel host (id is added per-sidebar). */
   const panelHostProps: Omit<import("./components/panels/PanelHost").PanelHostProps, "id"> = {
-    vault, tree, activePath, openFile, setMenu, moveNode, encrypted,
+    vault, tree, activePath, openFile, openToRight: panes.openToRight, setMenu, moveNode, encrypted,
     askInput, createFile, createFolder, refreshTree, notify,
     templateFiles, setTemplatePicker, starred, toggleStar, search,
     setSearch, hits, outline, mode, setMode, tags, openPanel,
     dailyDates, openDay, gitRefresh, setGitRefresh,
   };
+
+  const viewItems = barViews(settings.modules, settings.featuresOff, settings.barHidden).map((v) => {
+    const run = v.key === "graph" ? openGraph : v.key === "new-canvas" ? createCanvas : () => setCenter(v.key as CenterView);
+    // Kanban shows the open note's board, so without one it only explains why it is off.
+    return v.key === "kanban" && !activeTab
+      ? { ...v, run, disabled: true, title: "Kanban — apri prima una nota", short: "Kanban" }
+      : { ...v, run };
+  });
 
   return (
     <>
@@ -569,6 +671,10 @@ export default function App() {
         setShowSettings={setShowSettings}
         setShowHelp={setShowHelp}
         onHome={onHome}
+        fox={fox}
+        foxOpen={foxOpen}
+        setFoxOpen={setFoxOpen}
+        askConfirm={askConfirm}
         vaults={vaults}
         onSwitchVault={onSwitchVault}
         onOpenPalette={() => setPalette(true)}
@@ -586,6 +692,10 @@ export default function App() {
         canvasData={canvasData}
         saveCanvas={saveCanvas}
         canvasFlush={canvasFlush}
+        barLabels={settings.barLabels}
+        barViews={viewItems}
+        flashKey={flashKey}
+        onCustomizeBar={(x, y) => setBarMenu({ x, y })}
         mdFiles={mdFiles}
         vault={vault}
         tabs={tabs}
@@ -599,6 +709,9 @@ export default function App() {
         closeTab={closeTab}
         onNavBack={navBackClick}
         onNavForward={navForwardClick}
+        onNewTab={() => { setPaletteCmd(false); setPalette(true); }}
+        onSplit={panes.startSplit}
+        panes={panes}
         openFile={openFile}
         recent={recent}
         openDailyNote={openDailyNote}
@@ -608,7 +721,6 @@ export default function App() {
         toolbarMenu={toolbarMenu}
         setToolbarMenu={setToolbarMenu}
         setCenter={setCenter}
-        openInRightPane={openInRightPane}
         exportNote={exportNote}
         saveTab={saveTab}
         settings={settings}
@@ -622,10 +734,6 @@ export default function App() {
         toggleTask={toggleTask}
         backlinks={backlinks}
         unlinked={unlinked}
-        rightTab={rightTab}
-        closeRight={closeRight}
-        saveRight={saveRight}
-        updateRight={updateRight}
         showTerminal={showTerminal}
         termH={termH}
         setTermH={setTermH}
@@ -649,7 +757,7 @@ export default function App() {
         settings={settings}
         vault={vault}
         onSettingsSave={(s) => setSettings(s)}
-        onSettingsClose={() => setShowSettings(false)}
+        onSettingsClose={closeSettings}
         onCryptoChanged={() => { setNeedsUnlock(false); void refreshTree(vault); }}
         onBeforeLock={() => sealOnLock.current()}
         menu={menu}
@@ -681,6 +789,17 @@ export default function App() {
         askConfirm={askConfirm}
       />
       {modulePicker}
+      {barMenu && (
+        <BarCustomize
+          {...barMenu}
+          views={barViews(settings.modules, settings.featuresOff, [])}
+          hidden={settings.barHidden}
+          labels={settings.barLabels}
+          onHidden={(barHidden) => saveBarSettings({ barHidden })}
+          onLabels={(barLabels) => saveBarSettings({ barLabels })}
+          onClose={() => setBarMenu(null)}
+        />
+      )}
     </>
   );
 }

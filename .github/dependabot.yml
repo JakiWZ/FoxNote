@@ -16,6 +16,8 @@ updates:
 
   # Dipendenze Rust del backend.
   - package-ecosystem: "cargo"
-    directory: "/src-tauri"
+    directories:
+      - "/src-tauri"
+      - "/src-tauri/fuzz"
     schedule:
       interval: "weekly"

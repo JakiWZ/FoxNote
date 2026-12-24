@@ -5,6 +5,7 @@ export type IconName =
   | "files"
   | "search"
   | "graph"
+  | "board"
   | "sun"
   | "moon"
   | "terminal"
@@ -24,6 +25,7 @@ export type IconName =
   | "trash"
   | "link"
   | "fox"
+  | "foxFace"
   | "command"
   | "list"
   | "hash"
@@ -42,14 +44,47 @@ export type IconName =
   | "undo"
   | "redo"
   | "settings"
-  | "lock";
+  | "lock"
+  | "dashboard"
+  | "table"
+  | "kanban";
 
 const paths: Record<IconName, JSX.Element> = {
-  files: <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z" />,
+  files: (
+    <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z" />
+  ),
   search: (
     <>
       <circle cx="11" cy="11" r="7" />
       <path d="m21 21-4.3-4.3" />
+    </>
+  ),
+  dashboard: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    </>
+  ),
+  table: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 10h18M3 15h18M9 4v16" />
+    </>
+  ),
+  kanban: (
+    <>
+      <rect x="3" y="4" width="5" height="16" rx="1.5" />
+      <rect x="9.5" y="4" width="5" height="10" rx="1.5" />
+      <rect x="16" y="4" width="5" height="13" rx="1.5" />
+    </>
+  ),
+  board: (
+    <>
+      <rect x="3" y="3" width="8" height="7" rx="1.5" />
+      <rect x="13" y="14" width="8" height="7" rx="1.5" />
+      <path d="M11 6.5h6V14" />
     </>
   ),
   graph: (
@@ -68,8 +103,12 @@ const paths: Record<IconName, JSX.Element> = {
   ),
   moon: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
   terminal: <path d="m5 8 4 4-4 4M13 16h6" />,
-  folder: <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z" />,
-  folderOpen: <path d="M4 20h13.5a2 2 0 0 0 1.9-1.4L22 11H7.3a2 2 0 0 0-1.9 1.4L3 20V6a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v2" />,
+  folder: (
+    <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2Z" />
+  ),
+  folderOpen: (
+    <path d="M4 20h13.5a2 2 0 0 0 1.9-1.4L22 11H7.3a2 2 0 0 0-1.9 1.4L3 20V6a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v2" />
+  ),
   file: (
     <>
       <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" />
@@ -97,12 +136,18 @@ const paths: Record<IconName, JSX.Element> = {
       <circle cx="12" cy="12" r="3" />
     </>
   ),
-  sparkles: <path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3Z" />,
+  sparkles: (
+    <path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3Z" />
+  ),
   chevronRight: <path d="m9 6 6 6-6 6" />,
   chevronDown: <path d="m6 9 6 6 6-6" />,
   x: <path d="M18 6 6 18M6 6l12 12" />,
-  trash: <path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M10 11v6M14 11v6" />,
-  link: <path d="M9 15l6-6M10.5 5.5 12 4a4 4 0 0 1 6 6l-1.5 1.5M13.5 18.5 12 20a4 4 0 0 1-6-6l1.5-1.5" />,
+  trash: (
+    <path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M10 11v6M14 11v6" />
+  ),
+  link: (
+    <path d="M9 15l6-6M10.5 5.5 12 4a4 4 0 0 1 6 6l-1.5 1.5M13.5 18.5 12 20a4 4 0 0 1-6-6l1.5-1.5" />
+  ),
   // The app icon's fox tail drawing a line, as a line icon.
   fox: (
     <>
@@ -111,7 +156,15 @@ const paths: Record<IconName, JSX.Element> = {
       <path d="M4 21c3.5.4 8-.8 13.5 0" />
     </>
   ),
-  command: <path d="M15 6a3 3 0 1 1 3 3h-3V6ZM9 6a3 3 0 1 0-3 3h3V6ZM15 18a3 3 0 1 0 3-3h-3v3ZM9 18a3 3 0 1 1-3-3h3v3ZM9 9h6v6H9z" />,
+  foxFace: (
+    <>
+      <path d="M4 3l4.5 5h7L20 3v8c0 4-3.5 7.5-8 10-4.5-2.5-8-6-8-10V3Z" />
+      <path d="M9 12h.01M15 12h.01M11 16h2" />
+    </>
+  ),
+  command: (
+    <path d="M15 6a3 3 0 1 1 3 3h-3V6ZM9 6a3 3 0 1 0-3 3h3V6ZM15 18a3 3 0 1 0 3-3h-3v3ZM9 18a3 3 0 1 1-3-3h3v3ZM9 9h6v6H9z" />
+  ),
   list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,
   hash: <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />,
   calendar: (

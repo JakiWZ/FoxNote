@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { ALL_MODULES, PRESETS, featureOn, gateCommands, isOn, parseModules, shownView, toggleModule } from "./modules";
+import {
+  ALL_MODULES, FEATURES, PRESETS, enableFeature, featureOn, gateCommands, isOn, newlyOn, parseFeaturesOff, parseModules,
+  shownView, toggleFeature, toggleModule,
+} from "./modules";
 
 describe("isOn", () => {
   it("keeps every module on until the user has chosen", () => {
@@ -27,6 +30,16 @@ describe("featureOn", () => {
     expect(featureOn(["git"], "git-commit")).toBe(true);
     expect(featureOn(["dev"], "terminal")).toBe(true);
     expect(featureOn(["lavoro"], "kanban")).toBe(true);
+  });
+
+  it("hides a feature switched off on its own, leaving the rest of its module", () => {
+    expect(featureOn(["dev"], "terminal", ["terminal"])).toBe(false);
+    expect(featureOn(["dev"], "repos", ["terminal"])).toBe(true);
+    expect(featureOn(null, "kanban", ["kanban"])).toBe(false);
+  });
+
+  it("keeps a module that is off hidden even if its feature is not in the list", () => {
+    expect(featureOn(["git"], "terminal", [])).toBe(false);
   });
 
   it("always shows the core features", () => {
@@ -86,9 +99,18 @@ describe("gateCommands", () => {
   it("turns the module on, then runs the command", () => {
     const order: string[] = [];
     const term = { id: "terminal", label: "Terminale", run: () => order.push("run") };
-    const [gated] = gateCommands([term], [], (id) => order.push(`enable ${id}`));
+    const [gated] = gateCommands([term], [], (key) => order.push(`enable ${key}`));
     gated.run();
-    expect(order).toEqual(["enable dev", "run"]);
+    expect(order).toEqual(["enable terminal", "run"]);
+  });
+
+  it("keeps a command whose feature is off findable, and turns that feature on", () => {
+    const order: string[] = [];
+    const term = { id: "terminal", label: "Terminale", run: () => order.push("run") };
+    const [gated] = gateCommands([term], ["dev"], (key) => order.push(`enable ${key}`), ["terminal"]);
+    expect(gated.label).toBe("Terminale (attiva Terminale)");
+    gated.run();
+    expect(order).toEqual(["enable terminal", "run"]);
   });
 
   it("leaves core commands and those of modules that are on untouched", () => {
@@ -104,8 +126,101 @@ describe("shownView", () => {
   // The view drawn must also be the one the disk reconcile sees: a Base left
   // open while its module is switched off would otherwise keep a stale note.
   it("falls back to the editor when the view's module is off", () => {
+    expect(shownView(["lavoro"], "kanban", ["kanban"])).toBe("editor");
     expect(shownView(["git"], "base")).toBe("editor");
     expect(shownView(["git"], "graph")).toBe("graph");
     expect(shownView(null, "kanban")).toBe("kanban");
+  });
+});
+
+describe("FEATURES", () => {
+  it("lists sub-items only of real modules, with keys that belong to them", () => {
+    for (const f of FEATURES) {
+      expect(ALL_MODULES).toContain(f.module);
+      expect(featureOn([f.module], f.key)).toBe(true);
+      expect(featureOn([], f.key)).toBe(false);
+    }
+  });
+});
+
+describe("parseFeaturesOff", () => {
+  it("treats a missing or malformed value as nothing switched off", () => {
+    expect(parseFeaturesOff(undefined)).toEqual([]);
+    expect(parseFeaturesOff("terminal")).toEqual([]);
+    expect(parseFeaturesOff({ terminal: true })).toEqual([]);
+  });
+
+  it("drops unknown keys, core features and repeats", () => {
+    expect(parseFeaturesOff(["terminal", "terminal", "files", "git", 3, "kanban"])).toEqual(["terminal", "kanban"]);
+  });
+});
+
+describe("toggleFeature", () => {
+  it("switches one feature off and back on", () => {
+    const off = toggleFeature([], "terminal", false);
+    expect(off).toEqual(["terminal"]);
+    expect(toggleFeature(off, "terminal", true)).toEqual([]);
+  });
+
+  it("does nothing odd when clicked twice", () => {
+    expect(toggleFeature(["terminal"], "terminal", false)).toEqual(["terminal"]);
+    expect(toggleFeature([], "repos", true)).toEqual([]);
+  });
+});
+
+describe("enableFeature", () => {
+  it("turns on the feature and, when needed, its module", () => {
+    expect(enableFeature(["git"], ["terminal", "kanban"], "terminal")).toEqual({
+      modules: ["git", "dev"],
+      featuresOff: ["kanban"],
+    });
+  });
+
+  it("turns on a whole module for a key without its own switch", () => {
+    expect(enableFeature([], [], "git-push")).toEqual({ modules: ["git"], featuresOff: [] });
+  });
+
+  it("leaves a core key as it is", () => {
+    expect(enableFeature(["vita"], ["repos"], "new-note")).toEqual({ modules: ["vita"], featuresOff: ["repos"] });
+  });
+});
+
+describe("newlyOn", () => {
+  it("does not treat the first pick as a switch-on", () => {
+    expect(newlyOn(null, [], ["vita"], [])).toEqual([]);
+  });
+
+  it("says where a module just switched on lives", () => {
+    expect(newlyOn([], [], ["vita"], [])).toEqual([
+      { key: "dashboard", message: "Acceso: Diario e abitudini. Nella Dashboard, pulsante nella barra di sinistra." },
+    ]);
+  });
+
+  it("reports a part switched on inside a module that was already on", () => {
+    const r = newlyOn(["dev"], ["terminal"], ["dev"], []);
+    expect(r).toHaveLength(1);
+    expect(r[0].key).toBe("");
+    expect(r[0].message.startsWith("Acceso: Terminale.")).toBe(true);
+  });
+
+  it("stays silent when something is switched off", () => {
+    expect(newlyOn(["vita"], [], [], [])).toEqual([]);
+    expect(newlyOn(["dev"], [], ["dev"], ["kanban"])).toEqual([]);
+  });
+
+  it("gives one message for a module, not one per part", () => {
+    const r = newlyOn(["dev"], [], ["dev", "lavoro"], []);
+    expect(r).toHaveLength(1);
+    expect(r[0].key).toBe("base");
+  });
+
+  it("says nothing about a part that stays off in a module just switched on", () => {
+    const r = newlyOn([], ["kanban"], ["lavoro"], ["kanban"]);
+    expect(r).toHaveLength(1);
+    expect(r[0].message.startsWith("Acceso: Database e bacheche.")).toBe(true);
+  });
+
+  it("is silent when nothing changed", () => {
+    expect(newlyOn(["git"], [], ["git"], [])).toEqual([]);
   });
 });

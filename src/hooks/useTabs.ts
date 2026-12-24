@@ -32,7 +32,7 @@ export interface Tab {
 }
 
 export const draftKey = (path: string) => `foxnote.draft.${path}`;
-const noteName = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
+export const noteName = (path: string) => path.split("/").pop()!.replace(/\.md$/, "");
 
 interface OpenOptions {
   /** Show the recovery prompt for a corrupted note instead of failing silently. */
@@ -48,6 +48,8 @@ interface OpenOptions {
    * encrypting the note in the first place (bug fix).
    */
   encrypted?: Set<string>;
+  /** Asked before closing a tab that cannot be saved; without it the tab stays. */
+  askConfirm?: (title: string, message?: string, options?: { destructive?: boolean }) => Promise<boolean>;
 }
 
 export function useTabs(
@@ -57,13 +59,10 @@ export function useTabs(
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activePath, setActivePath] = useState<string | null>(null);
   const [pinned, setPinned] = useState<Set<string>>(new Set());
-  const [rightTab, setRightTab] = useState<Tab | null>(null);
   const vaultRef = useRef<string | null>(vault);
   vaultRef.current = vault;
 
   const readFile = (path: string) => apiReadFile(vaultRef.current ?? "", path);
-  const writeFile = (path: string, content: string) =>
-    apiWriteFile(vaultRef.current ?? "", path, content);
 
   // One-time cleanup: purge any plaintext draft left over from before this
   // fix for a note that's actually encrypted (bug fix — see OpenOptions.encrypted).
@@ -215,24 +214,70 @@ export function useTabs(
     tabsRef.current = next;
     setTabs(next);
     setActivePath((cur) => (cur === null ? null : moved(cur) ?? next.at(-1)?.path ?? null));
-    setRightTab((r) => {
-      const path = r && moved(r.path);
-      return r && path ? (path === r.path ? r : { ...r, path, name: noteName(path) }) : null;
-    });
     setPinned((ps) => new Set([...ps].flatMap((p) => moved(p) ?? [])));
     historyRef.current = historyRef.current.map((p) => moved(p) ?? p);
   }, []);
 
+  const askingClose = useRef(false);
+  /** True if the user accepts losing what `path` holds; without a way to ask, no. */
+  // The disk as the app knows it: what it last wrote, and what a pending question saw.
+  const wrote = useRef(new Map<string, string>());
+  const seen = useRef(new Map<string, string>());
+  /** Another program changed the file and the watcher has not said so yet. */
+  const changedOutside = useCallback(async (tab: Tab) => {
+    const disk = await readFile(tab.path).catch(() => null);
+    // Unreadable or missing: the write itself reports what is wrong.
+    return disk != null && disk !== tab.saved && disk !== tab.content && disk !== wrote.current.get(tab.path);
+  }, []);
+
+  /** Writes a tab's text over what the tab knows is on disk, and over nothing else. */
+  const writeTab = useCallback((tab: Tab, content = tab.content) => {
+    const known = [tab.saved, wrote.current.get(tab.path)].filter((t): t is string => t !== undefined);
+    wrote.current.set(tab.path, content);
+    return apiWriteFile(vaultRef.current ?? "", tab.path, content, known);
+  }, []);
+
+  const noteChangedOutside = useCallback(async (path: string) => {
+    const tab = tabsRef.current.find((t) => t.path === path);
+    return !!tab && changedOutside(tab);
+  }, [changedOutside]);
+
+  const confirmLoss = useCallback(async (why: string, question: string) => {
+    // One question at a time: a double click must not stack two.
+    if (!opts.askConfirm || askingClose.current) {
+      opts.notify(why);
+      return false;
+    }
+    askingClose.current = true;
+    const discard = await opts.askConfirm("Chiudere senza salvare?", question, { destructive: true });
+    askingClose.current = false;
+    return discard;
+  }, [opts]);
+
   const closeTab = useCallback(async (path: string) => {
     // Typing not yet autosaved goes to disk first; if that fails the tab stays
     // open, with its draft. A recovered note is never saved on its own.
-    const tab = tabsRef.current.find((t) => t.path === path);
-    if (tab?.dirty && !tab.recovered) {
-      try {
-        await apiWriteFile(vaultRef.current ?? "", path, tab.content);
-      } catch (e) {
-        opts.notify(`Errore nel salvataggio: ${String(e)}`);
-        return;
+    const find = () => tabsRef.current.find((t) => t.path === path);
+    let tab = find();
+    if (tab?.dirty && (tab.recovered || heldRef.current.has(path))) {
+      // Neither is written on its own: one has holes, the other would replace an external change.
+      const why = "La nota ha modifiche che non si salvano da sole: premi Salva prima di chiuderla.";
+      if (!(await confirmLoss(why, "La nota non viene salvata da sola: le tue modifiche andranno perse."))) return false;
+    } else {
+      // Again while the text keeps changing: typing during a write is unsaved.
+      while (tab?.dirty) {
+        try {
+          if (await changedOutside(tab)) throw new Error("il file è stato modificato da un altro programma");
+          await writeTab(tab);
+        } catch (e) {
+          const why = `Errore nel salvataggio: ${String(e)}`;
+          const question = `Il salvataggio non riesce: ${String(e)}. Le modifiche non salvate andranno perse.`;
+          if (!(await confirmLoss(why, question))) return false;
+          break;
+        }
+        const now = find();
+        if (now?.content === tab.content) break;
+        tab = now;
       }
     }
     // Bug fix: setActivePath was previously queued from inside the setTabs
@@ -251,7 +296,8 @@ export function useTabs(
     } catch {
       /* best-effort */
     }
-  }, [opts]);
+    return true;
+  }, [confirmLoss, changedOutside, writeTab]);
 
   const updateContent = useCallback((path: string, content: string) => {
     setTabs((ts) =>
@@ -268,43 +314,48 @@ export function useTabs(
   const saveTab = useCallback(
     async (path?: string) => {
       const p = path ?? activePath;
-      if (!p) return;
+      if (!p) return true;
       const tab = tabs.find((t) => t.path === p);
-      if (!tab) return;
+      if (!tab) return true;
       try {
-        await writeFile(p, tab.content);
+        // Not written: the watcher follows, and the user is asked which text wins.
+        if (await changedOutside(tab)) {
+          opts.notify(`«${tab.name}» non salvata: è stata modificata da un altro programma.`);
+          return false;
+        }
+        await writeTab(tab);
         // Text typed while the write was in flight is still unsaved.
         setTabs((ts) =>
           ts.map((t) =>
-            t.path !== p ? t : { ...t, saved: tab.content, dirty: t.content !== tab.content }
+            // Once saved by hand, a recovered note has replaced the original.
+            t.path !== p ? t : { ...t, saved: tab.content, dirty: t.content !== tab.content, recovered: false }
           )
         );
         if (localStorage.getItem(draftKey(p)) === tab.content) localStorage.removeItem(draftKey(p));
+        return true;
       } catch (e) {
         opts.notify(`Errore nel salvataggio: ${String(e)}`);
+        return false;
       }
     },
-    [activePath, tabs, opts]
+    [activePath, tabs, opts, changedOutside, writeTab]
   );
 
-  // Read by sealTabs, which runs from a timer: it must see the pane as it is now.
-  const rightRef = useRef(rightTab);
-  rightRef.current = rightTab;
-
   /**
-   * Writes every edited tab and the right pane now, before leaving the vault or
-   * quitting. Returns how many notes are still unsaved (failed or recovered).
+   * Writes every edited tab now, before leaving the vault or quitting; with
+   * `under`, only that note or that folder's notes. Returns how many notes are still unsaved (failed or recovered).
    */
-  const saveAll = useCallback(async () => {
-    const root = vaultRef.current ?? "";
-    const r = rightRef.current;
-    const tabs = tabsRef.current;
-    const edited = [...tabs, ...(r ? [r] : [])].filter((t) => t.dirty && !t.recovered);
+  const saveAll = useCallback(async (under?: string) => {
+    const inScope = (t: Tab) => !under || t.path === under || t.path.startsWith(`${under}/`);
+    const edited = tabsRef.current.filter(
+      (t) => inScope(t) && t.dirty && !t.recovered && !heldRef.current.has(t.path)
+    );
     const written: Tab[] = [];
-    // One at a time, left pane first: the right one holds the later typing of a shared note.
+    // One at a time.
     for (const t of edited) {
       try {
-        await apiWriteFile(root, t.path, t.content);
+        if (await changedOutside(t)) continue;
+        await writeTab(t);
         written.push(t);
       } catch {
         /* the draft is still there; quitting must not wait on a failed write */
@@ -316,9 +367,11 @@ export function useTabs(
         ? { ...t, saved: t.content, dirty: false }
         : t;
     setTabs((ts) => ts.map(clean));
-    setRightTab((p) => p && clean(p));
-    return tabs.filter((t) => t.dirty && !written.includes(t)).length;
-  }, []);
+    // Looked up again: a tab typed into meanwhile is not saved yet.
+    return tabsRef.current.filter(
+      (t) => inScope(t) && t.dirty && !written.some((w) => w.path === t.path && w.content === t.content)
+    ).length;
+  }, [changedOutside, writeTab]);
 
   /**
    * Before the vault locks: save the open notes among `encrypted` (the key is
@@ -333,17 +386,9 @@ export function useTabs(
       // A recovered note is never saved on its own: keep its repairs open instead.
       if (t.dirty && t.recovered) continue;
       try {
-        if (t.dirty) await writeFile(t.path, t.content);
-        closed.push(t.path);
-      } catch (e) {
-        opts.notify(`Errore nel salvataggio: ${String(e)}`);
-      }
-    }
-    const right = rightRef.current;
-    if (right && encrypted.has(right.path)) {
-      try {
-        if (right.dirty) await writeFile(right.path, right.content);
-        setRightTab(null);
+        if (t.dirty) await writeTab(t);
+        // Typed into during the write: still unsaved, so it stays.
+        if (tabsRef.current.find((x) => x.path === t.path)?.content === t.content) closed.push(t.path);
       } catch (e) {
         opts.notify(`Errore nel salvataggio: ${String(e)}`);
       }
@@ -362,6 +407,17 @@ export function useTabs(
   // Skipped for recovered tabs: their content has holes and must not replace
   // the original until the user explicitly asks.
   const autosaveTimer = useRef<number | undefined>(undefined);
+  // Notes changed outside while edited here: the user has yet to say which wins.
+  const [held, setHeld] = useState<Set<string>>(new Set());
+  const heldRef = useRef(held);
+  heldRef.current = held;
+  const releaseDisk = useCallback((path: string) => {
+    // The user kept their text: the version they saw may now be written over.
+    const disk = seen.current.get(path);
+    seen.current.delete(path);
+    if (disk !== undefined) setTabs((ts) => ts.map((t) => (t.path === path ? { ...t, saved: disk } : t)));
+    setHeld((h) => new Set([...h].filter((p) => p !== path)));
+  }, []);
   const activeTab = tabs.find((t) => t.path === activePath) ?? null;
   // saveTab changes on every render (callers pass fresh options): read it from
   // a ref, or any re-render restarts the wait and the note is not saved.
@@ -369,7 +425,7 @@ export function useTabs(
   saveTabRef.current = saveTab;
   // Every edited tab, not only the active one: switching tabs within the wait
   // used to cancel the save of the one just left.
-  const unsaved = tabs.filter((t) => t.dirty && !t.recovered).map((t) => t.path).join("\n");
+  const unsaved = tabs.filter((t) => t.dirty && !t.recovered && !held.has(t.path)).map((t) => t.path).join("\n");
   useEffect(() => {
     if (!unsaved) return;
     clearTimeout(autosaveTimer.current);
@@ -378,82 +434,6 @@ export function useTabs(
     }, 1800);
     return () => clearTimeout(autosaveTimer.current);
   }, [unsaved, activeTab?.content]);
-
-  // Right pane (split view) — independent autosave.
-  const rightAutosaveTimer = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (!rightTab?.dirty) return;
-    clearTimeout(rightAutosaveTimer.current);
-    rightAutosaveTimer.current = window.setTimeout(() => {
-      void saveRight();
-    }, 1800);
-    return () => clearTimeout(rightAutosaveTimer.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rightTab?.content, rightTab?.dirty, rightTab?.path]);
-
-  /** True when the pane's text is on disk (or there is no pane). */
-  const writeRight = useCallback(async () => {
-    if (!rightTab) return true;
-    try {
-      await writeFile(rightTab.path, rightTab.content);
-      setRightTab((r) =>
-        r && r.path === rightTab.path && r.content === rightTab.content
-          ? { ...r, dirty: false }
-          : r
-      );
-      if (localStorage.getItem(draftKey(rightTab.path)) === rightTab.content) {
-        localStorage.removeItem(draftKey(rightTab.path));
-      }
-      // Reflect the change in the left pane if the same note is open there,
-      // unless it has unsaved edits of its own: those stay, still unsaved.
-      setTabs((ts) =>
-        ts.map((t) =>
-          t.path !== rightTab.path
-            ? t
-            : t.dirty
-              ? { ...t, saved: rightTab.content }
-              : { ...t, content: rightTab.content, saved: rightTab.content, dirty: false }
-        )
-      );
-      return true;
-    } catch (e) {
-      opts.notify(`Errore nel salvataggio: ${String(e)}`);
-      return false;
-    }
-  }, [rightTab, opts]);
-
-  const saveRight = useCallback(async () => {
-    await writeRight();
-  }, [writeRight]);
-
-  // Closing or replacing the pane first writes what the autosave has not;
-  // if that fails, the pane stays as it is.
-  const writeRightRef = useRef(writeRight);
-  writeRightRef.current = writeRight;
-  // Synchronous when there is nothing to write.
-  const leaveRight = useCallback((then: () => void) => {
-    const r = rightRef.current;
-    if (!r?.dirty || r.recovered) return then();
-    return writeRightRef.current().then((ok) => {
-      if (ok) then();
-    });
-  }, []);
-  const openInRightPane = useCallback(
-    (source: Tab) => leaveRight(() => setRightTab({ ...source })),
-    [leaveRight]
-  );
-  const closeRight = useCallback(() => leaveRight(() => setRightTab(null)), [leaveRight]);
-
-  const updateRight = useCallback((content: string) => {
-    setRightTab((r) => (r ? { ...r, content, dirty: true } : r));
-    if (rightTab && !opts.encrypted?.has(rightTab.path)) {
-      try {
-        localStorage.setItem(draftKey(rightTab.path), content);
-      } catch {
-        /* best-effort */
-      }
-    }
-  }, [rightTab, opts.encrypted]);
 
   const navBack = useCallback(() => {
     if (histIdxRef.current > 0) {
@@ -476,9 +456,9 @@ export function useTabs(
   const reset = useCallback(() => {
     // An open in the same tick must not find the old tabs before the next render.
     tabsRef.current = [];
+    setHeld(new Set());
     setTabs([]);
     setActivePath(null);
-    setRightTab(null);
     historyRef.current = [];
     histIdxRef.current = -1;
     setHistVer((v) => v + 1);
@@ -503,17 +483,23 @@ export function useTabs(
     async (
       path: string
     ): Promise<"no-change" | "clean-reloaded" | "dirty" | "gone" | "absent"> => {
-      const tab = tabsRef.current.find((t) => t.path === path);
-      if (!tab) return "absent";
+      if (!tabsRef.current.some((t) => t.path === path)) return "absent";
       let disk: string;
       try {
         disk = await readFile(path);
       } catch {
         return "gone";
       }
+      // Looked up after the read: the user may have typed or closed meanwhile.
+      const tab = tabsRef.current.find((t) => t.path === path);
+      if (!tab) return "absent";
       // Unsaved typing alone is no external change: the disk still holds what the tab saw.
       if (disk === tab.content || disk === tab.saved) return "no-change";
-      if (tab.dirty) return "dirty";
+      if (tab.dirty) {
+        seen.current.set(path, disk);
+        setHeld((h) => new Set(h).add(path));
+        return "dirty";
+      }
       setTabs((ts) =>
         ts.map((t) => (t.path === path ? { ...t, content: disk, saved: disk } : t))
       );
@@ -531,6 +517,7 @@ export function useTabs(
     } catch {
       return;
     }
+    seen.current.delete(path);
     setTabs((ts) =>
       ts.map((t) => (t.path === path ? { ...t, content: disk, saved: disk, dirty: false } : t))
     );
@@ -549,18 +536,12 @@ export function useTabs(
     activeTab,
     pinned,
     setPinned,
-    rightTab,
-    setRightTab,
     openFile,
     closeTab,
     saveAll,
     followPath,
     updateContent,
     saveTab,
-    saveRight,
-    closeRight,
-    updateRight,
-    openInRightPane,
     canGoBack,
     canGoForward,
     navBack,
@@ -568,6 +549,8 @@ export function useTabs(
     reset,
     reloadFromDisk,
     forceReload,
+    releaseDisk,
+    noteChangedOutside,
     sealTabs,
   };
 }

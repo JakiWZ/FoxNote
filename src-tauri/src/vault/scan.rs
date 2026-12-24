@@ -31,11 +31,40 @@ pub struct SearchHit {
     pub text: String,
 }
 
+/// Which linked folders `build_tree` opens. Without a limit, links pointing at
+/// each other multiply the vault until the scan never ends.
+struct Links {
+    /// The vault's real path: what is outside cannot be opened (`assert_within`).
+    root: PathBuf,
+    /// Walking a linked folder: the links in it stay closed.
+    inside: bool,
+    /// Real paths already opened through a link. They never overlap, so links
+    /// at most double the tree.
+    opened: Vec<PathBuf>,
+}
+
+impl Links {
+    fn follow(&mut self, link: &Path) -> bool {
+        if self.inside {
+            return false;
+        }
+        let Ok(target) = link.canonicalize() else {
+            return false;
+        };
+        let overlaps = |o: &PathBuf| target.starts_with(o) || o.starts_with(&target);
+        if !target.starts_with(&self.root) || self.opened.iter().any(overlaps) {
+            return false;
+        }
+        self.opened.push(target);
+        true
+    }
+}
+
 /// The tree under `dir`, collecting on the way its notes as (name, path) into
 /// `notes`: one walk where the tree, the note list and the encrypted list used
 /// to walk the vault three times. Notes behind a symlinked folder show in the
 /// tree but are not collected, as `list_markdown_files` never followed links.
-fn build_tree(dir: &Path, notes: &mut Vec<(String, String)>, linked: bool) -> Vec<FileNode> {
+fn build_tree(dir: &Path, notes: &mut Vec<(String, String)>, links: &mut Links) -> Vec<FileNode> {
     let Ok(read) = fs::read_dir(dir) else {
         return vec![];
     };
@@ -60,22 +89,31 @@ fn build_tree(dir: &Path, notes: &mut Vec<(String, String)>, linked: bool) -> Ve
 
     let mut nodes = Vec::new();
     for (name, path, is_dir, link) in entries {
-        let children = if is_dir {
-            build_tree(&path, notes, linked || link)
+        let children = if is_dir && link {
+            if links.follow(&path) {
+                links.inside = true;
+                let children = build_tree(&path, notes, links);
+                links.inside = false;
+                children
+            } else {
+                vec![]
+            }
+        } else if is_dir {
+            build_tree(&path, notes, links)
         } else {
             vec![]
         };
-        if !is_dir && !linked && path.extension().and_then(|e| e.to_str()) == Some("md") {
+        if !is_dir && !links.inside && path.extension().and_then(|e| e.to_str()) == Some("md") {
             let stem = path
                 .file_stem()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_string();
-            notes.push((stem, path.to_string_lossy().to_string()));
+            notes.push((stem, super::path_str(&path)));
         }
         nodes.push(FileNode {
             name,
-            path: path.to_string_lossy().to_string(),
+            path: super::path_str(&path),
             is_dir,
             children,
         });
@@ -166,14 +204,19 @@ pub struct VaultScan {
     pub encrypted: Vec<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn scan_vault(root: String) -> Result<VaultScan, String> {
     let dir = PathBuf::from(&root);
     if !dir.is_dir() {
         return Err(format!("Non è una cartella: {root}"));
     }
     let mut notes = Vec::new();
-    let tree = build_tree(&dir, &mut notes, false);
+    let mut links = Links {
+        root: dir.canonicalize().map_err(|e| e.to_string())?,
+        inside: false,
+        opened: Vec::new(),
+    };
+    let tree = build_tree(&dir, &mut notes, &mut links);
     let encrypted = match index::encrypted_paths(&root) {
         Some(paths) => paths,
         None => list_encrypted_notes(root)?,
@@ -187,7 +230,7 @@ pub fn scan_vault(root: String) -> Result<VaultScan, String> {
 
 /// All Markdown files as (name-without-ext, full-path) pairs — used for the
 /// graph view and [[wikilink]] resolution.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_markdown_files(root: String) -> Result<Vec<(String, String)>, String> {
     let mut files = Vec::new();
     for path in super::notes_under(&root) {
@@ -196,7 +239,7 @@ pub fn list_markdown_files(root: String) -> Result<Vec<(String, String)>, String
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
-        files.push((stem, path.to_string_lossy().to_string()));
+        files.push((stem, super::path_str(&path)));
     }
     Ok(files)
 }
@@ -214,7 +257,7 @@ pub fn list_encrypted_notes(root: String) -> Result<Vec<String>, String> {
         let mut head = [0u8; 7];
         if let Ok(mut f) = fs::File::open(&path) {
             if f.read_exact(&mut head).is_ok() && crypto::is_encrypted(&head) {
-                out.push(path.to_string_lossy().to_string());
+                out.push(super::path_str(&path));
             }
         }
     }
@@ -249,7 +292,7 @@ pub fn search_vault_keyed(
             for (i, line) in content.lines().enumerate() {
                 if line.to_lowercase().contains(&query_lc) {
                     hits.push(SearchHit {
-                        path: path.to_string_lossy().to_string(),
+                        path: super::path_str(path),
                         name: path
                             .file_name()
                             .unwrap_or_default()
@@ -306,9 +349,11 @@ pub fn collect_tags_keyed(root: &str, keys: &KeySet) -> Result<Vec<(String, usiz
     Ok(tags)
 }
 
-/// The note a `[[link]]` names, lowercase: `[[Fox.md]]` names Fox, as the editor opens it.
+/// The note a `[[link]]` names, lowercase: `[[Fox.md]]` and `[[Animali/Fox]]` name
+/// Fox. Graph and backlinks go by note name, so the folders are not checked, as
+/// two notes with one name already share a node.
 fn link_target(raw: &str) -> String {
-    let name = raw.trim().to_lowercase();
+    let name = raw.rsplit('/').next().unwrap_or(raw).trim().to_lowercase();
     match name.strip_suffix(".md") {
         Some(stem) => stem.to_string(),
         None => name,
@@ -318,7 +363,7 @@ fn link_target(raw: &str) -> String {
 /// Every `[[link]]` between notes of the vault as (from, to) lowercase note
 /// names: links to missing notes and to the note itself are left out, and
 /// each pair appears once. One call instead of the frontend reading every note.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn graph_links(root: String, state: State<'_, CryptoState>) -> Vec<(String, String)> {
     graph_links_keyed(&root, &state.keys())
 }
@@ -373,7 +418,7 @@ pub(crate) fn backlinks_keyed(
     let target = name.trim().to_lowercase();
     let mut found = Vec::new();
     for path in index::candidates(root, &target, !keys.is_empty()) {
-        let path = path.to_string_lossy().to_string();
+        let path = super::path_str(&path);
         if path == exclude {
             continue;
         }
@@ -562,7 +607,7 @@ pub fn code_notes(root: String) -> Result<Vec<CodeNote>, String> {
             read_note(p, &KeySet::new())
                 .is_some_and(|(c, _)| c.lines().any(|l| l.trim_start().starts_with("```")))
         })
-        .map(|p| p.to_string_lossy().to_string())
+        .map(|p| super::path_str(&p))
         .collect();
     Ok(notes
         .into_iter()
@@ -603,7 +648,7 @@ pub(crate) fn open_tasks_keyed(root: &str, keys: &KeySet) -> Result<Vec<SearchHi
             for (i, line) in content.lines().enumerate() {
                 if let Some(c) = task_re.captures(line) {
                     hits.push(SearchHit {
-                        path: path.to_string_lossy().to_string(),
+                        path: super::path_str(&path),
                         name: path
                             .file_stem()
                             .unwrap_or_default()
@@ -646,14 +691,14 @@ pub(crate) fn unlinked_mentions_keyed(
     let mut hits = Vec::new();
     for path in index::candidates(root, &name.to_lowercase(), !keys.is_empty()) {
         let path = path.as_path();
-        if path.to_string_lossy() == exclude {
+        if super::path_str(path) == exclude {
             continue;
         }
         if let Some((content, _)) = read_note(path, keys) {
             for (i, line) in content.lines().enumerate() {
                 if word_re.is_match(line) && !link_re.is_match(line) {
                     hits.push(SearchHit {
-                        path: path.to_string_lossy().to_string(),
+                        path: super::path_str(path),
                         name: path
                             .file_name()
                             .unwrap_or_default()

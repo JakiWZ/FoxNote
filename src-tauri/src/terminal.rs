@@ -118,6 +118,12 @@ pub fn terminal_create(
         }
     }
     cmd.env("TERM", "xterm-256color");
+    for (key, value) in crate::git::without_appimage() {
+        match value {
+            Some(v) => cmd.env(key, v),
+            None => cmd.env_remove(key),
+        }
+    }
 
     let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     let killer = child.clone_killer();

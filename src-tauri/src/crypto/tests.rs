@@ -164,3 +164,10 @@ fn exporting_the_keyfile_writes_an_identical_copy() {
         fs::read(keyfile_path(&r)).unwrap()
     );
 }
+
+#[test]
+fn a_folder_with_a_note_left_behind_is_not_reported_as_done() {
+    assert_eq!(super::folder_outcome(3, 0, "restano in chiaro"), Ok(3));
+    let err = super::folder_outcome(2, 1, "restano in chiaro").unwrap_err();
+    assert!(err.contains("1 restano in chiaro"), "{err}");
+}

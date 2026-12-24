@@ -6,6 +6,7 @@ use std::sync::mpsc;
 use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
+use std::time::Instant;
 use std::time::SystemTime;
 
 use crate::crypto::lock_or_recover;
@@ -24,6 +25,29 @@ pub struct WatcherState {
 /// each one triggered its own full vault rescan on the frontend (bug fix).
 const DEBOUNCE: Duration = Duration::from_millis(300);
 
+/// A burst that never goes quiet (a log, a sync tool) is reported this often.
+const MAX_WAIT: Duration = Duration::from_secs(2);
+
+/// Calls `emit` once per burst of events, until the sender is dropped.
+fn debounce(rx: mpsc::Receiver<()>, mut emit: impl FnMut()) {
+    while rx.recv().is_ok() {
+        let start = Instant::now();
+        while start.elapsed() < MAX_WAIT && rx.recv_timeout(DEBOUNCE).is_ok() {}
+        emit();
+    }
+}
+
+/// Changes only. By default Linux also reports files being opened: our own scan of
+/// the vault would then look like a change and start another scan, forever.
+/// Links stay closed: on Linux each one is walked, and links at each other never
+/// end. A linked folder of the vault is still watched at its real path.
+fn vault_watcher(handler: impl notify::EventHandler) -> notify::Result<RecommendedWatcher> {
+    let config = notify::Config::default()
+        .with_event_kinds(notify::EventKindMask::CORE)
+        .with_follow_symlinks(false);
+    RecommendedWatcher::new(handler, config)
+}
+
 /// Start (or restart) watching `path`. Emits `vault_changed` once per burst
 /// of filesystem activity (debounced), not once per raw event.
 #[tauri::command]
@@ -40,15 +64,14 @@ pub fn watch_vault(
     // is dropped, e.g. when this command replaces the stored watcher.
     let app_handle = app.clone();
     thread::spawn(move || {
-        while rx.recv().is_ok() {
-            while rx.recv_timeout(DEBOUNCE).is_ok() {}
+        debounce(rx, || {
             let _ = app_handle.emit("vault_changed", ());
-        }
+        })
     });
 
     crate::vault::index::watch(&path);
     let root = path.clone();
-    let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+    let mut watcher = vault_watcher(move |res: notify::Result<notify::Event>| {
         let paths = res
             .as_ref()
             .ok()
@@ -114,6 +137,46 @@ fn is_own(paths: &[PathBuf]) -> bool {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn a_writer_that_never_stops_does_not_hold_the_change_back() {
+        let (tx, rx) = mpsc::channel();
+        let (seen_tx, seen) = mpsc::channel();
+        thread::spawn(move || debounce(rx, || seen_tx.send(()).unwrap_or(())));
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(5) {
+            tx.send(()).unwrap();
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(
+            seen.try_recv().is_ok(),
+            "held back until the writes stopped"
+        );
+    }
+
+    /// Linux can report every file opened: each rescan would then start the next one.
+    #[test]
+    fn reading_a_note_is_not_a_change() {
+        let dir = crate::test_dir::TestDir::new("foxnote_test_read");
+        let note = dir.join("Nota 🦊.md");
+        fs::write(&note, "text").unwrap();
+        // macOS reports a write that came just before the watch started.
+        std::thread::sleep(Duration::from_millis(500));
+        let (tx, rx) = mpsc::channel();
+        let mut watcher = vault_watcher(tx).unwrap();
+        watcher.watch(&dir, RecursiveMode::Recursive).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        while rx.try_recv().is_ok() {}
+        fs::read(&note).unwrap();
+        fs::read_dir(&*dir).unwrap().count();
+        let read = rx.recv_timeout(Duration::from_millis(500));
+        assert!(read.is_err(), "reading was reported: {read:?}");
+        fs::write(&note, "changed").unwrap();
+        assert!(
+            rx.recv_timeout(Duration::from_secs(5)).is_ok(),
+            "a write was missed"
+        );
+    }
 
     #[test]
     fn own_saves_are_ignored_and_external_edits_are_not() {

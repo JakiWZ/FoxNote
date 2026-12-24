@@ -6,6 +6,7 @@ import {
   gitPush,
 } from "./api";
 import type { Command } from "../components/panels/CommandPalette";
+import { ACTION_LABELS, type AiAction } from "./aiPrompts";
 
 export interface CommandDeps {
   vault: string | null;
@@ -35,6 +36,10 @@ export interface CommandDeps {
   refreshTree: (root: string) => Promise<void>;
   notify: (msg: string) => void;
   setGitRefresh: (updater: (n: number) => number) => void;
+  openFox: () => void;
+  runAiAction: (action: AiAction) => void;
+  /** Splits the focused note's pane; false when there is no room. */
+  splitActive: (dir: "right" | "below") => boolean;
 }
 
 export function buildCommands(deps: CommandDeps): Command[] {
@@ -43,8 +48,14 @@ export function buildCommands(deps: CommandDeps): Command[] {
     openDailyNote, openGraph, setCenter, openPanel, saveWorkspace, loadWorkspace,
     setShowTerminal, toggleTheme, memorySaver, setMemorySaver, exportNote, saveTab, setShowTrash,
     setShowSettings, openVault, gitAutoCommit, resetTabs, askInput,
-    refreshTree, notify, setGitRefresh,
+    refreshTree, notify, setGitRefresh, openFox, runAiAction, splitActive,
   } = deps;
+  const split = (dir: "right" | "below", where: string) => () => {
+    if (!activeTab) return;
+    if (!splitActive(dir)) return notify(`Non c'è spazio per dividere ${where}`);
+    // From Grafo or Lavagna the new pane would stay out of sight.
+    setCenter("editor");
+  };
 
   return [
     { id: "new-note", label: "Nuova nota", hint: "⌘N", run: createNoteRoot },
@@ -91,9 +102,17 @@ export function buildCommands(deps: CommandDeps): Command[] {
     { id: "export-html", label: "Esporta nota in HTML", run: () => exportNote("html", activeTab) },
     { id: "export-pdf", label: "Esporta nota in PDF", run: () => exportNote("pdf", activeTab) },
     { id: "save", label: "Salva la nota attiva", hint: "⌘S", run: () => saveTab() },
+    { id: "split-right", label: "Dividi a destra", run: split("right", "a destra") },
+    { id: "split-below", label: "Dividi sotto", run: split("below", "sotto") },
     { id: "trash", label: "Apri il cestino", run: () => setShowTrash(true) },
     { id: "settings", label: "Apri le impostazioni", run: () => setShowSettings(true) },
     { id: "vault", label: "Apri un altro vault", run: openVault },
+    { id: "ai-chat", label: "IA: Apri chat", run: openFox },
+    ...(Object.keys(ACTION_LABELS) as AiAction[]).map((action) => ({
+      id: "ai-" + action,
+      label: `IA: ${ACTION_LABELS[action]}`,
+      run: () => runAiAction(action),
+    })),
     { id: "git-panel", label: "Git: apri il pannello", run: () => openPanel("git") },
     {
       id: "git-commit",

@@ -7,7 +7,7 @@ import { useFileOps, type FileOpsDeps } from "./useFileOps";
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => {}) }));
 
-function setup() {
+function setup(found?: string) {
   const created = new Set<string>();
   const createFile = vi.fn(async (p: string) => {
     await Promise.resolve();
@@ -17,13 +17,15 @@ function setup() {
   const deps = {
     vault: "/v",
     settings: { dailyFolder: "", templateFolder: "" },
-    resolveNotePath: () => undefined,
+    resolveNotePath: () => found,
     activePath: null,
     createFile,
     writeFile: vi.fn(async () => {}),
     refreshTree: vi.fn(async () => {}),
     notify: vi.fn(),
     openFile: vi.fn(),
+    openBeside: vi.fn(),
+    changedOutside: vi.fn(async () => false),
     askInput: vi.fn(async () => "Nota"),
     readFile: vi.fn(async () => "{{date}} {{title}}"),
     setMode: vi.fn(),
@@ -126,6 +128,7 @@ describe("toggleTask", () => {
       writeFile: vi.fn(async () => {}),
       notify: vi.fn(),
       setTabs: (f: (t: typeof tabs) => typeof tabs) => (tabs = f(tabs)),
+      changedOutside: async () => false,
     } as unknown as FileOpsDeps;
     const { result } = renderHook(() => useFileOps(deps));
     await result.current.toggleTask("/v/n.md", index);
@@ -135,7 +138,7 @@ describe("toggleTask", () => {
   it("flips the n-th task and saves the note", async () => {
     const { content, deps } = await toggle("- [ ] uno\n- [x] due\n", 1);
     expect(content).toBe("- [ ] uno\n- [ ] due\n");
-    expect(deps.writeFile).toHaveBeenCalledWith("/v/n.md", "- [ ] uno\n- [ ] due\n");
+    expect(deps.writeFile).toHaveBeenCalledWith("/v/n.md", "- [ ] uno\n- [ ] due\n", expect.any(Array));
   });
 
   it("skips `- [ ]` inside a code block, which Preview shows as code", async () => {
@@ -182,4 +185,110 @@ describe("exportNote", () => {
       expect.objectContaining({ dest: "/Users/me/Desktop/P1.html", html: expect.stringMatching(/<title>P1 &amp; &lt;b&gt;<\/title>.*<p>ciao<\/p>/) })
     );
   });
+});
+
+describe("openWiki", () => {
+  it("opens the linked note in place, or beside the focused pane when asked", async () => {
+    const { ops, deps } = setup("/v/P1.md");
+    await ops.openWiki("P1");
+    expect(deps.openFile).toHaveBeenCalledWith("/v/P1.md");
+    await ops.openWiki("P1", true);
+    expect(deps.openBeside).toHaveBeenCalledWith("/v/P1.md");
+    expect(deps.openFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates a missing linked note, then opens it beside when asked", async () => {
+    const { ops, deps, createFile } = setup();
+    await ops.openWiki("Nuova", true);
+    expect(createFile).toHaveBeenCalledWith("/v/Nuova.md");
+    expect(deps.openBeside).toHaveBeenCalledWith("/v/Nuova.md");
+    expect(deps.openFile).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("saveCanvas", () => {
+  it("says whether the board was written", async () => {
+    const { ops, deps } = setup();
+    const data = { nodes: [], edges: [] };
+    expect(await ops.saveCanvas(data, "/v/a.canvas")).toBe(true);
+    vi.mocked(deps.writeFile).mockRejectedValueOnce(new Error("read only"));
+    expect(await ops.saveCanvas(data, "/v/a.canvas")).toBe(false);
+  });
+});
+
+describe("toggleTask", () => {
+  function withTab(extra: object, write = async () => {}) {
+    const { deps } = setup();
+    let tabs = [{ path: "/v/a.md", name: "a", content: "- [ ] uno\ntesto", dirty: true, saved: "- [ ] uno", ...extra }];
+    Object.assign(deps, {
+      setTabs: (update: (ts: typeof tabs) => typeof tabs) => (tabs = update(tabs)),
+      writeFile: vi.fn(write),
+    });
+    const { result } = renderHook(() => useFileOps(deps));
+    return { run: () => result.current.toggleTask("/v/a.md", 0), tab: () => tabs[0], deps };
+  }
+
+  it("writes the ticked box and the note is saved", async () => {
+    const { run, tab } = withTab({});
+    await run();
+    expect(tab()).toMatchObject({ content: "- [x] uno\ntesto", dirty: false, saved: "- [x] uno\ntesto" });
+  });
+
+  it("stays unsaved when the write fails", async () => {
+    const { run, tab } = withTab({}, async () => Promise.reject(new Error("read only")));
+    await run();
+    expect(tab()).toMatchObject({ content: "- [x] uno\ntesto", dirty: true, saved: "- [ ] uno" });
+  });
+
+  it("never writes a recovered note on its own", async () => {
+    const { run, tab, deps } = withTab({ recovered: true });
+    await run();
+    expect(deps.writeFile).not.toHaveBeenCalled();
+    expect(tab()).toMatchObject({ content: "- [x] uno\ntesto", dirty: true });
+  });
+});
+
+describe("note mancanti e modelli", () => {
+  it("a link written with .md creates that note, not one ending in .md.md", async () => {
+    const { ops, createFile } = setup();
+    await ops.openWiki("Idee.md");
+    expect(createFile).toHaveBeenCalledWith("/v/Idee.md");
+  });
+
+  it("an unreadable template says so instead of failing silently", async () => {
+    const { ops, deps, createFile } = setup();
+    vi.mocked(deps.readFile).mockRejectedValueOnce("modello cifrato");
+    await ops.newFromTemplate("/v/t.md").catch(() => {});
+    expect(deps.notify).toHaveBeenCalledWith(expect.stringContaining("modello cifrato"));
+    expect(createFile).not.toHaveBeenCalled();
+  });
+});
+
+// An autosave firing during the move would recreate the note at its old path.
+it("writes the unsaved text before moving a dragged note", async () => {
+  const order: string[] = [];
+  const { deps } = setup();
+  Object.assign(deps, {
+    saveUnder: vi.fn(async (p: string) => (order.push(`save ${p}`), 0)),
+    followPath: vi.fn(),
+  });
+  vi.mocked(invoke).mockImplementationOnce(async () => (order.push("move"), "/v/D/a.md"));
+  const { result } = renderHook(() => useFileOps(deps));
+  await result.current.moveNode("/v/a.md", "/v/D");
+  expect(order).toEqual(["save /v/a.md", "move"]);
+});
+
+it("does not write a ticked box over a note another program changed", async () => {
+  const { deps } = setup();
+  let tabs = [{ path: "/v/a.md", name: "a", content: "- [ ] uno", dirty: false, saved: "- [ ] uno" }];
+  Object.assign(deps, {
+    setTabs: (update: (ts: typeof tabs) => typeof tabs) => (tabs = update(tabs)),
+    writeFile: vi.fn(async () => {}),
+    changedOutside: async () => true,
+  });
+  const { result } = renderHook(() => useFileOps(deps));
+  await result.current.toggleTask("/v/a.md", 0);
+  expect(deps.writeFile).not.toHaveBeenCalled();
+  expect(tabs[0]).toMatchObject({ content: "- [x] uno", dirty: true });
 });

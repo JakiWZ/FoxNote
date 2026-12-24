@@ -36,6 +36,9 @@ describe("FoxNote — percorso minimo", () => {
 
     await $("//*[contains(text(),'Nessuna nota aperta')]").waitForExist({ timeout: 10_000 });
 
+    // First launch: the app asks what it is for, on top of everything else.
+    await $("//button[contains(., 'Solo note')]").click();
+
     // Create a note through the UI, type into it, save with the real shortcut.
     await $("[title='Nuova nota']").click();
     await $(".dialog-input").setValue("nota-e2e");

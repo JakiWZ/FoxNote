@@ -1,18 +1,19 @@
 // Daily dashboard: developer, today and projects, and life at a glance.
 import { useEffect, useState } from "react";
 import {
-  codeNotes, gitBranch, gitIsRepo, gitStatus, localRepos, openTasks, repoStates, projects as loadProjects,
+  codeNotes, gitBranch, gitIsRepo, gitStatus, gitTrusted, localRepos, openTasks, repoStates, projects as loadProjects,
   type CodeNote, type GitBranch, type Project, type SearchHit,
 } from "../../lib/api";
 import { describeGit, summarizeRepos } from "../../lib/repos";
 import LifeTile from "./LifeTile";
-import { isOn, type ModuleId } from "../../lib/modules";
+import { featureOn, isOn, type ModuleId } from "../../lib/modules";
 
-/** Vault git state: null while loading, "none" when the vault is not a repository. */
-type VaultGit = { branch: GitBranch; changed: number } | "none" | null;
+/** Vault git state: null while loading, "none" when the vault is not a repository, "untrusted" until the user lets git run there. */
+type VaultGit = { branch: GitBranch; changed: number } | "none" | "untrusted" | null;
 
 async function loadGit(vault: string): Promise<VaultGit> {
   if (!(await gitIsRepo(vault))) return "none";
+  if (!(await gitTrusted(vault))) return "untrusted";
   const [branch, files] = await Promise.all([gitBranch(vault), gitStatus(vault)]);
   return { branch, changed: files.length };
 }
@@ -35,10 +36,14 @@ interface Props {
   lifeDays: number;
   /** Tiles of switched-off modules are left out, and so is their loading. */
   modules?: ModuleId[] | null;
+  /** Parts of modules switched off on their own: their links leave the tile. */
+  featuresOff?: string[];
 }
 
-export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyNote, openTerminal, repoFolders, openRepos, lifeProps, lifeDays, modules = null }: Props) {
+export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyNote, openTerminal, repoFolders, openRepos, lifeProps, lifeDays, modules = null, featuresOff = [] }: Props) {
   const dev = isOn(modules, "dev");
+  const terminal = featureOn(modules, "terminal", featuresOff);
+  const reposOn = featureOn(modules, "repos", featuresOff);
   const git = dev && isOn(modules, "git");
   // Recent paths can point to deleted notes or another vault: keep only notes of this vault.
   const names = new Map(mdFiles.map(([name, path]) => [path, name]));
@@ -49,14 +54,14 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
   const [repos, setRepos] = useState<string | null>(null);
   const folders = repoFolders.join("\n");
   useEffect(() => {
-    if (!dev) return;
+    if (!reposOn) return;
     let cancelled = false;
     localRepos(folders ? folders.split("\n") : [])
       .then((l) => repoStates(l.map((r) => r.path)))
       .then((s) => { if (!cancelled) setRepos(summarizeRepos(s)); })
       .catch(() => { if (!cancelled) setRepos("Stato dei repo non disponibile"); });
     return () => { cancelled = true; };
-  }, [folders, dev]);
+  }, [folders, reposOn]);
   useEffect(() => {
     let cancelled = false;
     openTasks(vault)
@@ -83,12 +88,12 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
       {/* Instant data first: lists that load later only push down what is below them. */}
       {dev && <section className="dashboard-tile" aria-label="Developer">
         <h2 className="dashboard-title">Developer</h2>
-        <button className="dashboard-link" onClick={openTerminal}>Apri terminale</button>
-        <div>
+        {terminal && <button className="dashboard-link" onClick={openTerminal}>Apri terminale</button>}
+        {reposOn && <div>
           <button className="dashboard-link" onClick={openRepos}>
             Repository<span className="dashboard-muted"> — {repos ?? "Caricamento…"}</span>
           </button>
-        </div>
+        </div>}
         {git && (
           <>
             <h3 className="dashboard-subtitle">Git del vault</h3>
@@ -96,6 +101,8 @@ export default function Dashboard({ vault, mdFiles, recent, openFile, openDailyN
               <p className="dashboard-empty">Caricamento…</p>
             ) : vaultGit === "none" ? (
               <p className="dashboard-empty">Il vault non è un repository git</p>
+            ) : vaultGit === "untrusted" ? (
+              <p className="dashboard-empty">Apri il pannello Git per autorizzare questa cartella</p>
             ) : (
               <p className="dashboard-git">{describeGit(vaultGit.branch, vaultGit.changed)}</p>
             )}

@@ -3,20 +3,27 @@
 // area centrale (CenterView o editor + tabbar), terminale opzionale,
 // sidepanel destro, ActivityBar di deistra. App.tsx passa le props già
 // preparate; MainShell non possiede stato.
-import { Suspense, lazy, useDeferredValue, useMemo, useState, type MutableRefObject } from "react";
+import { Suspense, lazy, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from "react";
 import type { TerminalRequest } from "../terminal/TerminalPanel";
 import ActivityBar from "../panels/ActivityBar";
 import PanelHost, { type PanelHostProps } from "../panels/PanelHost";
 import VaultSwitcher from "../panels/VaultSwitcher";
-import TabBar from "./TabBar";
+import PaneTabs from "./PaneTabs";
 import CenterView from "../views/CenterView";
 import EditorArea from "../editor/EditorArea";
+import PaneNote, { PaneContext, type PaneCtx } from "../editor/PaneNote";
 import Icon from "./Icon";
 import { countWords } from "../../lib/noteStats";
+import FoxButton from "../ai/FoxButton";
+import ViewButtons, { type ViewItem } from "./ViewButtons";
+import BarButton from "./BarButton";
+import type { FoxChatState } from "../ai/FoxChat";
 import type { PanelLayout } from "../../lib/panels";
 import { movePanel, togglePanel, visibleLayout } from "../../lib/panels";
+import { canSplit } from "../../lib/panes";
 import { featureOn } from "../../lib/modules";
 import type { Tab } from "../../hooks/useTabs";
+import type { usePanes } from "../../hooks/usePanes";
 import type { EditorHandle } from "../editor/Editor";
 import type { GraphNode, GraphLink } from "../views/GraphView";
 import type { CanvasData } from "../views/Canvas";
@@ -26,6 +33,8 @@ import type { Settings } from "../../lib/settings";
 import type { RecentVault } from "../../lib/vaults";
 
 const TerminalPanel = lazy(() => import("../terminal/TerminalPanel"));
+const SplitView = lazy(() => import("../editor/SplitView"));
+const renderNote = (id: string) => <PaneNote id={id} />;
 
 function Lazy({ children }: { children: React.ReactNode }) {
   return (
@@ -58,6 +67,11 @@ export interface MainShellProps {
   setShowHelp: (v: boolean) => void;
   // Home button (ActivityBar left, fondo)
   onHome: () => void;
+  // Fox AI chat (state lives in App so it survives note switches)
+  fox: FoxChatState;
+  foxOpen: boolean;
+  setFoxOpen: (open: boolean) => void;
+  askConfirm: (title: string, message?: string) => Promise<boolean>;
   // Status bar (in fondo alla finestra)
   vaults: RecentVault[];
   onSwitchVault: (path: string) => void;
@@ -75,8 +89,8 @@ export interface MainShellProps {
   canvasPath: string | null;
   canvasKey: number;
   canvasData: CanvasData;
-  saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<void>;
-  canvasFlush: MutableRefObject<(() => void | Promise<void>) | null>;
+  saveCanvas: (data: CanvasData, canvasPath: string | null) => Promise<boolean>;
+  canvasFlush: MutableRefObject<(() => unknown) | null>;
   mdFiles: [string, string][];
   vault: string;
   // Tabs / editor
@@ -89,6 +103,9 @@ export interface MainShellProps {
   setActivePath: (p: string) => void;
   setPinned: (updater: (p: Set<string>) => Set<string>) => void;
   closeTab: (path: string) => void;
+  onNewTab: () => void;
+  onSplit: (path: string, dir: "right" | "below") => void;
+  panes: ReturnType<typeof usePanes>;
   onNavBack: () => void;
   onNavForward: () => void;
   openFile: (path: string) => void | Promise<void>;
@@ -100,28 +117,27 @@ export interface MainShellProps {
   toolbarMenu: boolean;
   setToolbarMenu: (updater: (v: boolean) => boolean) => void;
   setCenter: (v: CenterViewKind) => void;
-  openInRightPane: (tab: Tab) => void;
   exportNote: (fmt: "html" | "pdf", activeTab: Tab) => Promise<void>;
-  saveTab: (path?: string) => Promise<void>;
+  saveTab: (path?: string) => Promise<unknown>;
   settings: Settings;
   updateContent: (path: string, content: string) => void;
   notify: (msg: string) => void;
   knownNotes: Set<string>;
   resolveNote: (name: string) => Promise<string | null>;
-  openWiki: (name: string) => Promise<void>;
+  openWiki: (name: string, beside?: boolean) => Promise<void>;
   openPanel: (id: import("../../lib/panels").PanelId) => void;
   setSearch: (s: string) => void;
   toggleTask: (path: string, index: number) => Promise<void>;
   backlinks: Backlink[];
   unlinked: SearchHit[];
-  rightTab: Tab | null;
-  closeRight: () => void | Promise<void>;
-  saveRight: () => Promise<void>;
-  updateRight: (content: string) => void;
   // Terminal
   showTerminal: boolean;
   termH: number;
   setTermH: (n: number) => void;
+  barLabels: boolean;
+  barViews: ViewItem[];
+  flashKey: string | null;
+  onCustomizeBar: (x: number, y: number) => void;
 }
 
 // Deferred: the count scans the whole note, and typing must not wait for it.
@@ -160,23 +176,49 @@ export default function MainShell(props: MainShellProps) {
     layout, applyLayout, panelHostProps,
     sidebarW, setSidebarW, rightSidebarW, setRightSidebarW,
     dark, toggleTheme, setShowTerminal, setShowTrash, setShowSettings, setShowHelp,
-    onHome, vaults, onSwitchVault, onOpenPalette,
+    onHome, fox, foxOpen, setFoxOpen, askConfirm, vaults, onSwitchVault, onOpenPalette,
     center, graph, graphMode, graphScope, setGraphMode, buildGraph, buildLocalGraph,
     onFitReady, onFit, canvasPath, canvasKey, canvasData, saveCanvas, canvasFlush,
     mdFiles, vault,
     tabs, activePath, activeTab, pinned, canGoBack, canGoForward,
-    setActivePath, setPinned, closeTab, onNavBack, onNavForward, openFile,
+    setActivePath, setPinned, closeTab, onNewTab, onSplit, panes, onNavBack, onNavForward, openFile,
     recent, openDailyNote,
     mode, setMode, editorRef, toolbarMenu, setToolbarMenu, setCenter,
-    openInRightPane, exportNote, saveTab, settings, updateContent, notify,
+    exportNote, saveTab, settings, updateContent, notify,
     knownNotes, resolveNote, openWiki, openPanel, setSearch, toggleTask,
-    backlinks, unlinked, rightTab, closeRight, saveRight, updateRight,
+    backlinks, unlinked,
     showTerminal: terminalOpen, termH, setTermH,
+    barLabels, barViews, flashKey, onCustomizeBar,
   } = props;
-  const on = (key: string) => featureOn(settings.modules, key);
+  const barW = barLabels ? 64 : 46;
+  const on = (key: string) => featureOn(settings.modules, key, settings.featuresOff);
   const shown = visibleLayout(layout, on);
   const terminalOn = on("terminal");
   const showTerminal = terminalOpen && terminalOn;
+  // The editor area's size decides whether a right split still leaves two
+  // panes wide enough.
+  const mainRef = useRef<HTMLDivElement>(null);
+  const [canRight, setCanRight] = useState(true);
+  const [canBelow, setCanBelow] = useState(true);
+  const { setRoom } = panes;
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => {
+      const room = { right: canSplit("right", e.contentRect), below: canSplit("below", e.contentRect) };
+      setCanRight(room.right);
+      setCanBelow(room.below);
+      setRoom(room);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [setRoom]);
+  const area: PaneCtx["area"] = {
+    mode, setMode, editorRef, toolbarMenu, setToolbarMenu, setCenter, exportNote, saveTab,
+    vault, dark, settings, mdFiles, updateContent, notify, knownNotes, resolveNote, openWiki,
+    openPanel, setSearch, toggleTask, backlinks, unlinked, openFile,
+  };
+  const editorShown = center === "editor" || (center === "kanban" && !activeTab);
   const [terminalAt, setTerminalAt] = useState<TerminalRequest | null>(null);
   const openTerminalAt = (dir: string) => {
     setTerminalAt((prev) => ({ dir, seq: (prev?.seq ?? 0) + 1 }));
@@ -191,35 +233,19 @@ export default function MainShell(props: MainShellProps) {
           layout={shown}
           onToggle={(id) => applyLayout(togglePanel(layout, id))}
           onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
+          labels={barLabels}
+          onCustomize={onCustomizeBar}
           extras={
             <>
+              <ViewButtons items={barViews} labels={barLabels} flash={flashKey} />
               <div className="spacer" />
-              <button title="Cambia tema" onClick={toggleTheme}>
-                <Icon name={dark ? "sun" : "moon"} />
-              </button>
+              <BarButton label="Cambia tema" short="Tema" icon={dark ? "sun" : "moon"} showLabel={barLabels} onClick={toggleTheme} />
               {terminalOn && (
-                <button onClick={() => setShowTerminal((v) => !v)} title="Terminale">
-                  <Icon name="terminal" />
-                </button>
+                <BarButton label="Terminale" icon="terminal" showLabel={barLabels} onClick={() => setShowTerminal((v) => !v)} />
               )}
-              <button onClick={() => setShowTrash(true)} title="Cestino">
-                <Icon name="trash" />
-              </button>
-              <button onClick={() => setShowSettings(true)} title="Impostazioni">
-                <Icon name="settings" />
-              </button>
-              <button onClick={() => setShowHelp(true)} title="Aiuto">
-                <Icon name="command" />
-              </button>
-              {/* Home in fondo assoluto: secondo spacer + bottone volpe. */}
-              <div className="spacer" />
-              <button
-                className="home-btn"
-                onClick={onHome}
-                title="Torna al menu principale"
-              >
-                <Icon name="fox" />
-              </button>
+              <BarButton label="Cestino" icon="trash" showLabel={barLabels} onClick={() => setShowTrash(true)} />
+              <BarButton label="Opzioni" icon="settings" showLabel={barLabels} onClick={() => setShowSettings(true)} />
+              <BarButton label="Aiuto" icon="command" showLabel={barLabels} onClick={() => setShowHelp(true)} />
             </>
           }
         />
@@ -231,14 +257,14 @@ export default function MainShell(props: MainShellProps) {
             <div
               className="resizer-v"
               onMouseDown={(e) =>
-                startDrag(e, "x", (v) => setSidebarW(Math.max(160, Math.min(500, v - 46))))
+                startDrag(e, "x", (v) => setSidebarW(Math.max(160, Math.min(500, v - barW))))
               }
             />
           </>
         )}
 
         {/* Main area */}
-        <div className="main">
+        <div className="main" ref={mainRef}>
           <Lazy>
             <CenterView
               center={center}
@@ -266,6 +292,7 @@ export default function MainShell(props: MainShellProps) {
               lifeProps={settings.lifeProps}
               lifeDays={settings.lifeDays}
               modules={settings.modules}
+              featuresOff={settings.featuresOff}
               openTerminalAt={openTerminalAt}
               setCenter={setCenter}
               updateContent={updateContent}
@@ -276,9 +303,30 @@ export default function MainShell(props: MainShellProps) {
               notify={notify}
               dark={dark}
             />
-            {(center === "editor" || (center === "kanban" && !activeTab)) && (
+            {/* While split, centre views only hide the panes: their layout and editors stay. */}
+            {panes.start ? (
+              <PaneContext.Provider
+                value={{
+                  tabs, pinned, setPinned, focusedId: panes.focusedId, activePath,
+                  canGoBack, canGoForward, onNavBack, onNavForward, onNew: onNewTab, area,
+                }}
+              >
+                <SplitView
+                  hidden={!editorShown}
+                  start={panes.start}
+                  onLayout={panes.onLayout}
+                  onCollapse={panes.collapse}
+                  onRestored={panes.onRestored}
+                  onClosePanel={panes.closePanel}
+                  registerOpen={panes.registerOpen}
+                  registerSplit={panes.registerSplit}
+                  registerFollow={panes.registerFollow}
+                  renderNote={renderNote}
+                />
+              </PaneContext.Provider>
+            ) : editorShown && (
               <>
-                <TabBar
+                <PaneTabs
                   tabs={tabs}
                   activePath={activePath}
                   pinned={pinned}
@@ -289,46 +337,13 @@ export default function MainShell(props: MainShellProps) {
                   closeTab={closeTab}
                   onNavBack={onNavBack}
                   onNavForward={onNavForward}
+                  onNew={onNewTab}
+                  onSplit={onSplit}
+                  canRight={canRight}
+                  canBelow={canBelow}
                 />
 
-                {activeTab ? (
-                  <EditorArea
-                    activeTab={activeTab}
-                    mode={mode}
-                    setMode={setMode}
-                    editorRef={editorRef}
-                    toolbarMenu={toolbarMenu}
-                    setToolbarMenu={setToolbarMenu}
-                    setCenter={setCenter}
-                    openInRightPane={openInRightPane}
-                    exportNote={exportNote}
-                    saveTab={saveTab}
-                    vault={vault}
-                    dark={dark}
-                    settings={settings}
-                    mdFiles={mdFiles}
-                    updateContent={updateContent}
-                    notify={notify}
-                    knownNotes={knownNotes}
-                    resolveNote={resolveNote}
-                    openWiki={openWiki}
-                    openPanel={openPanel}
-                    setSearch={setSearch}
-                    toggleTask={toggleTask}
-                    backlinks={backlinks}
-                    unlinked={unlinked}
-                    openFile={openFile}
-                    rightTab={rightTab}
-                    closeRight={closeRight}
-                    saveRight={saveRight}
-                    updateRight={updateRight}
-                  />
-                ) : (
-                  <div className="empty-state">
-                    <h2>Nessuna nota aperta</h2>
-                    <p>Seleziona una nota dalla barra laterale.</p>
-                  </div>
-                )}
+                <EditorArea activeTab={activeTab} {...area} />
               </>
             )}
           </Lazy>
@@ -351,6 +366,22 @@ export default function MainShell(props: MainShellProps) {
               </div>
             </Lazy>
           )}
+          {/* Floats over the note, above the terminal when it is open. */}
+          <div
+            className="fox-float"
+            style={{ "--fox-lift": `${showTerminal ? termH + 4 : 0}px` } as CSSProperties}
+          >
+            <FoxButton
+              chat={fox}
+              open={foxOpen}
+              setOpen={setFoxOpen}
+              openSettings={() => setShowSettings(true)}
+              showFox={settings.aiShowFox}
+              aiEnabled={settings.aiEnabled}
+              focusFallback={() => editorRef.current?.focus()}
+              askConfirm={askConfirm}
+            />
+          </div>
         </div>
         {shown.activeRight && (
           <>
@@ -359,7 +390,7 @@ export default function MainShell(props: MainShellProps) {
               onMouseDown={(e) =>
                 startDrag(e, "x", (v) =>
                   setRightSidebarW(
-                    Math.max(180, Math.min(560, window.innerWidth - v - 46))
+                    Math.max(180, Math.min(560, window.innerWidth - v - barW))
                   )
                 )
               }
@@ -375,11 +406,13 @@ export default function MainShell(props: MainShellProps) {
           layout={shown}
           onToggle={(id) => applyLayout(togglePanel(layout, id))}
           onMove={(id, to) => applyLayout(movePanel(layout, id, to))}
+          labels={barLabels}
+          onCustomize={onCustomizeBar}
         />
       </div>
       <div className="statusbar">
         <VaultSwitcher current={vault} vaults={vaults} onSwitch={onSwitchVault} onManage={onHome} />
-        <span>{mdFiles.length} note</span>
+        <span>{mdFiles.length} {mdFiles.length === 1 ? "nota" : "note"}</span>
         {activeTab && <NoteStats content={activeTab.content} />}
         <span className="spacer" style={{ flex: 1 }} />
         <span className="clickable statusitem" onClick={onOpenPalette}>

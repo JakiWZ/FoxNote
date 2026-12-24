@@ -60,3 +60,19 @@ describe("useOutline — stessa struttura dopo una modifica", () => {
     expect(hook.result.current).not.toBe(before);
   });
 });
+
+describe("useOutline — codice e titoli uguali", () => {
+  it("comments inside a code block are not headings", () => {
+    const md = "# Uno\n```sh\n# no\n~~~\n# no\n```\n## Due\n- voce\n  ~~~~\n# no\n~~~\n# no\n  ~~~~\n# Tre\n````\n# aperto";
+    expect(outline(md).map((h) => h.text)).toEqual(["Uno", "Due", "Tre"]);
+  });
+
+  it("inline code with three backticks opens no block", () => {
+    expect(outline("```x``` testo\n# Uno")).toHaveLength(1);
+  });
+
+  it("each heading has a slug of its own, accents included", () => {
+    const slugs = outline("# Note\n# Città\n# Citt\n# Note\n# È").map((h) => h.slug);
+    expect(slugs).toEqual(["note", "città", "citt", "note--2", "è"]);
+  });
+});

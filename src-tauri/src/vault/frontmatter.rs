@@ -127,10 +127,16 @@ fn line_key(line: &str) -> Option<&str> {
     Some(k.trim().trim_matches(['"', '\'']))
 }
 
-/// Una riga che continua il valore della chiave precedente: indentata, o un
-/// elemento di lista allo stesso livello (`- a`).
+/// Una riga che continua il valore della chiave precedente: indentata, un
+/// elemento di lista allo stesso livello (`- a`, anche vuoto) o la chiusura di
+/// una lista `[` su più righe.
 fn continues(line: &str) -> bool {
-    line.starts_with([' ', '\t']) || line.starts_with("- ")
+    line.starts_with([' ', '\t', ']', '}']) || line.starts_with("- ") || line.trim_end() == "-"
+}
+
+/// Una riga vuota o un commento: da sola non dice a quale chiave appartiene.
+fn is_filler(line: &str) -> bool {
+    line.trim().is_empty() || line.starts_with('#')
 }
 
 /// Imposta `key` a `value` nel frontmatter di `text`. Il frontmatter si crea se
@@ -156,16 +162,16 @@ pub(crate) fn set(text: &str, key: &str, value: &Value) -> Result<String, String
             i += 1;
             continue;
         }
-        // La chiave e le righe che ne continuano il valore. Una riga vuota ne
-        // fa parte solo se più avanti il valore continua (blocchi `|`).
+        // La chiave e le righe che ne continuano il valore. Una riga vuota o un
+        // commento ne fanno parte solo se più avanti il valore continua.
         i += 1;
         while let Some(next) = lines.get(i) {
-            let blank_inside = next.trim().is_empty()
+            let filler_inside = is_filler(next)
                 && lines[i..]
                     .iter()
-                    .find(|l| !l.trim().is_empty())
+                    .find(|l| !is_filler(l))
                     .is_some_and(|l| continues(l));
-            if !(continues(next) || blank_inside) {
+            if !(continues(next) || filler_inside) {
                 break;
             }
             i += 1;
@@ -185,6 +191,13 @@ pub(crate) fn set(text: &str, key: &str, value: &Value) -> Result<String, String
             }
             out.push_str(lines);
         }
+    }
+    // Un modo di scrivere il valore che qui non si riconosce: meglio non
+    // toccare la nota che perdere tutte le sue proprietà.
+    if from_yaml::<Value>(&text[start..end]).is_ok() && from_yaml::<Value>(&out).is_err() {
+        return Err(format!(
+            "La proprietà «{key}» è scritta in un modo che FoxNote non sa modificare: cambiala nella nota"
+        ));
     }
     Ok(format!("{}{}{}", &text[..start], out, &text[end..]))
 }

@@ -28,7 +28,7 @@ describe("GitPanel — git non disponibile", () => {
     mockGit({ git_available: { available: false, version: "", path: "" } });
     render(<GitPanel vault="/v" onNotify={() => {}} />);
     expect(await screen.findByText(/git non trovato/i)).toBeTruthy();
-    expect(screen.getByText(/brew install git/)).toBeTruthy();
+    expect(screen.getByText(/git-scm.com/)).toBeTruthy();
   });
 });
 
@@ -54,12 +54,74 @@ describe("GitPanel — cartella senza repository", () => {
     await waitFor(() => expect(calls.some((c) => c.cmd === "git_init")).toBe(true));
     expect(calls.find((c) => c.cmd === "git_init")!.args.root).toBe("/mio/vault");
   });
+
+  // `git remote add` fails outside a repository, and this button is shown only there.
+  it("setting a remote creates the repository first", async () => {
+    const calls = mockGit({ git_available: AVAILABLE, git_is_repo: false, git_init: "ok" });
+    render(<GitPanel vault="/mio/vault" onNotify={() => {}} />);
+    const url = "git@github.com:ada/note.git";
+    fireEvent.change(await screen.findByPlaceholderText(/utente\/repo/), { target: { value: url } });
+    fireEvent.click(screen.getByRole("button", { name: /imposta remote/i }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "git_set_remote")).toBe(true));
+    const order = calls.map((c) => c.cmd).filter((c) => c === "git_init" || c === "git_set_remote");
+    expect(order).toEqual(["git_init", "git_set_remote"]);
+  });
+});
+
+describe("GitPanel — cambio di vault", () => {
+  it("drops the changes of the old vault when they arrive last", async () => {
+    let endOld = (_: unknown) => {};
+    const file = (path: string) => [{ path, staged: " ", unstaged: "M", untracked: false, original: null }];
+    mockIPC((cmd, args) => {
+      if (cmd === "git_available") return AVAILABLE;
+      if (cmd === "git_is_repo" || cmd === "git_trusted") return true;
+      if (cmd === "git_branch") return BRANCH;
+      if (cmd !== "git_status") return null;
+      return (args as { root: string }).root === "/a" ? new Promise((r) => (endOld = r)) : file("nuovo.md");
+    });
+    const onNotify = () => {};
+    const { rerender } = render(<GitPanel vault="/a" onNotify={onNotify} />);
+    await waitFor(() => expect(endOld.length).toBe(1));
+    await new Promise((r) => setTimeout(r, 20));
+    rerender(<GitPanel vault="/b" onNotify={onNotify} />);
+    await screen.findByText("nuovo.md");
+    endOld(file("vecchio.md"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("vecchio.md")).toBeNull();
+    expect(screen.getByText("nuovo.md")).toBeTruthy();
+  });
+});
+
+describe("GitPanel — cartella non ancora autorizzata", () => {
+  it("asks before running git, then works as usual", async () => {
+    const handlers: Record<string, unknown> = {
+      git_available: AVAILABLE, git_is_repo: true, git_trusted: false, git_branch: BRANCH, git_status: [],
+    };
+    const calls = mockGit(handlers);
+    render(<GitPanel vault="/ricevuto" onNotify={() => {}} />);
+    const button = await screen.findByRole("button", { name: /mi fido/i });
+    expect(calls.some((c) => c.cmd === "git_status" || c.cmd === "git_branch")).toBe(false);
+    handlers.git_trusted = true;
+    fireEvent.click(button);
+    expect(await screen.findByText("Nessuna modifica.")).toBeTruthy();
+    expect(calls.find((c) => c.cmd === "git_trust")!.args.paths).toEqual(["/ricevuto"]);
+  });
+
+  it("keeps asking and says why when the choice cannot be saved", async () => {
+    const onNotify = vi.fn();
+    mockGit({ git_available: AVAILABLE, git_is_repo: true, git_trusted: false, git_trust: new Error("disco pieno") });
+    render(<GitPanel vault="/v" onNotify={onNotify} />);
+    fireEvent.click(await screen.findByRole("button", { name: /mi fido/i }));
+    await waitFor(() => expect(onNotify).toHaveBeenCalledWith(expect.stringContaining("disco pieno")));
+    expect(screen.getByText("Ti fidi di questa cartella?")).toBeTruthy();
+  });
 });
 
 describe("GitPanel — repository con modifiche", () => {
   const withChanges = (files: unknown[]) => ({
     git_available: AVAILABLE,
     git_is_repo: true,
+    git_trusted: true,
     git_branch: BRANCH,
     git_status: files,
   });
@@ -117,6 +179,20 @@ describe("GitPanel — repository con modifiche", () => {
     expect(calls.some((c) => c.cmd === "git_push")).toBe(false);
   });
 
+  it("after a commit whose push failed, shows what is left to commit", async () => {
+    const handlers: Record<string, unknown> = {
+      ...withChanges([file("a.md", "M", " ")]),
+      git_commit: "ok",
+      git_push: new Error("nessun remote"),
+    };
+    mockGit(handlers);
+    render(<GitPanel vault="/v" onNotify={() => {}} />);
+    fireEvent.change(await screen.findByPlaceholderText(/messaggio di commit/i), { target: { value: "prova" } });
+    handlers.git_status = [];
+    fireEvent.click(screen.getByRole("button", { name: "Commit e push" }));
+    expect(await screen.findByText("Nessuna modifica.")).toBeTruthy();
+  });
+
   it("reports a failure instead of swallowing it", async () => {
     const notify = vi.fn();
     mockGit({
@@ -129,5 +205,22 @@ describe("GitPanel — repository con modifiche", () => {
     render(<GitPanel vault="/v" onNotify={notify} />);
     fireEvent.click(await screen.findByTitle("Pull"));
     await waitFor(() => expect(notify).toHaveBeenCalled());
+  });
+});
+
+describe("GitPanel — conflitto dopo un pull", () => {
+  it("shows the conflict among the changes, to add once solved, and out of «aggiungi tutto»", async () => {
+    const calls = mockGit({
+      git_available: AVAILABLE, git_is_repo: true, git_trusted: true, git_branch: BRANCH,
+      git_status: [
+        { path: "conflitto.md", staged: "A", unstaged: "A", untracked: false, original: null },
+        { path: "altra.md", staged: " ", unstaged: "M", untracked: false, original: null },
+      ],
+    });
+    render(<GitPanel vault="/v" onNotify={() => {}} />);
+    await screen.findByText("conflitto.md");
+    expect(screen.queryByText(/In stage/)).toBeNull();
+    fireEvent.click(screen.getByText("aggiungi tutto"));
+    await waitFor(() => expect(calls.find((c) => c.cmd === "git_stage")?.args.paths).toEqual(["altra.md"]));
   });
 });

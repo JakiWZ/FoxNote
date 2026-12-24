@@ -370,6 +370,13 @@ describe("livePreview: tabelle", () => {
     view.destroy();
   });
 
+  it("drops a <style> written in a cell", () => {
+    const view = mountMd(TABLE.replace("Cosa fa", "<style>.git-panel{display:none}</style>Cosa fa"), 0);
+    expect(table(view)).not.toBeNull();
+    expect(view.contentDOM.querySelector("style")).toBeNull();
+    view.destroy();
+  });
+
   it("shows the raw pipes while the cursor is inside the table", () => {
     const view = mountMd(TABLE, TABLE.indexOf("Cosa fa"));
     expect(table(view)).toBeNull();
@@ -614,5 +621,41 @@ describe("livePreview: embed dopo modifiche e spostamenti del cursore", () => {
     expect(embeds(view)).toHaveLength(1);
     expect(read).not.toHaveBeenCalled();
     view.destroy();
+  });
+});
+
+describe("livePreview con i titoli", () => {
+  // Bug: after a far jump (a split that restores the scroll, the outline) the
+  // marks of the headings showed. The plugin had built its decorations before
+  // the parser reached that part of the note, and did not look again when the
+  // tree arrived, on a transaction of its own.
+  it("hides the marks of a heading the parser reaches after the editor is shown", async () => {
+    // jsdom has no layout: CodeMirror's measure cycle throws without the first,
+    // and sees no line without the second.
+    Object.defineProperty(Range.prototype, "getClientRects", { configurable: true, value: () => [] });
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.classList.contains("cm-content") ? new DOMRect(0, 0, 500, 300) : new DOMRect();
+    });
+    // Long lines, so that the heading is in view and past the first 3000 characters.
+    const doc = ["# Nota", ...Array.from({ length: 10 }, () => "x".repeat(310)), "## In ritardo", "testo", "fine"].join("\n");
+    const parent = document.createElement("div");
+    document.body.appendChild(parent);
+    const view = new EditorView({
+      state: EditorState.create({ doc, extensions: [noteLanguage(), ...livePreview(() => "")] }),
+      parent,
+    });
+    const heading = () =>
+      [...view.dom.querySelectorAll(".cm-line")].map((l) => l.textContent).find((t) => t?.includes("In ritardo"));
+    try {
+      // CodeMirror parses only the first 3000 characters before showing
+      // anything: the heading is in view, but its mark still shows.
+      expect(heading()).toContain("##");
+      await vi.waitFor(() => expect(syntaxTree(view.state).length).toBe(doc.length), { timeout: 3000 });
+      expect(heading()).not.toContain("##");
+    } finally {
+      view.destroy();
+      delete (Range.prototype as unknown as Record<string, unknown>).getClientRects;
+      rect.mockRestore();
+    }
   });
 });

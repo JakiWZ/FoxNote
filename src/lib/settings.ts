@@ -1,5 +1,6 @@
 // User settings, persisted to localStorage.
-import { parseModules, type ModuleId } from "./modules";
+import { parseFeaturesOff, parseModules, type ModuleId } from "./modules";
+import { parseBarHidden } from "./sidebar";
 
 export interface Hotkeys {
   palette: string;
@@ -82,6 +83,22 @@ export interface Settings {
   lifeDays: number;
   /** Optional modules switched on; null until the user picks them on first launch. */
   modules: ModuleId[] | null;
+  /** Parts of switched-on modules turned off on their own (keys of FEATURES). */
+  featuresOff: string[];
+  barHidden: string[];
+  barLabels: boolean;
+  /** Mode switch and formatting buttons above each note. */
+  paneToolbar: boolean;
+  // --- Local AI through the bundled engine. Off by default: it needs a model download.
+  aiEnabled: boolean;
+  /** Show the floating fox that opens the AI chat. */
+  aiShowFox: boolean;
+  /** Chat model of the fox (chat, selection commands, «Prova»); actions keep the agent model. */
+  aiChatModel: "fast" | "light";
+  /** The engine frees the model after this many idle minutes. */
+  aiIdleMinutes: number;
+  /** Free the model after the app has been in the background this long. */
+  aiBackgroundSeconds: number;
   hotkeys: Hotkeys;
 }
 
@@ -113,6 +130,15 @@ export const DEFAULT_SETTINGS: Settings = {
   lifeProps: ["umore", "abitudini"],
   lifeDays: 30,
   modules: null,
+  featuresOff: [],
+  barHidden: [],
+  barLabels: true,
+  paneToolbar: true,
+  aiEnabled: false,
+  aiShowFox: true,
+  aiChatModel: "fast",
+  aiIdleMinutes: 2,
+  aiBackgroundSeconds: 60,
   hotkeys: {
     palette: "mod+p",
     save: "mod+s",
@@ -146,9 +172,20 @@ export function loadSettings(): Settings {
       if (legacy === "dark" || legacy === "light") merged.theme = legacy;
     }
     if (!Array.isArray(merged.repoFolders)) merged.repoFolders = [];
-    if (!Array.isArray(merged.lifeProps)) merged.lifeProps = DEFAULT_SETTINGS.lifeProps;
+    if (!Array.isArray(merged.lifeProps))
+      merged.lifeProps = DEFAULT_SETTINGS.lifeProps;
+    // The first AI branch stored the chat model as `aiModel`.
+    if (parsed.aiChatModel === undefined && parsed.aiModel === "light")
+      merged.aiChatModel = "light";
+    if (merged.aiChatModel !== "light") merged.aiChatModel = "fast";
     merged.lifeDays = parseDays(String(merged.lifeDays));
     merged.modules = parseModules(merged.modules);
+    merged.featuresOff = parseFeaturesOff(merged.featuresOff);
+    merged.barHidden = parseBarHidden(merged.barHidden);
+    if (typeof merged.barLabels !== "boolean") merged.barLabels = true;
+    if (typeof merged.paneToolbar !== "boolean") merged.paneToolbar = true;
+    // Replaced by aiChatModel: do not carry it along or save it back.
+    delete (merged as { aiModel?: unknown }).aiModel;
     return merged;
   } catch {
     return DEFAULT_SETTINGS;
@@ -157,7 +194,14 @@ export function loadSettings(): Settings {
 
 /** One folder per line, as typed or pasted: trimmed, without blanks or repeats. */
 export function parseFolders(text: string): string[] {
-  return [...new Set(text.split("\n").map((l) => l.trim()).filter(Boolean))];
+  return [
+    ...new Set(
+      text
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean),
+    ),
+  ];
 }
 
 /** A whole number of days between 1 and 3650; anything else gives the default 30. */

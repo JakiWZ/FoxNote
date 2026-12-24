@@ -5,6 +5,8 @@ import Icon from "./Icon";
 import type { MenuNode } from "../../hooks/useMenuActions";
 
 const ACTIONS = [
+  ["open-tab", "file", "Apri in nuova scheda"],
+  ["open-right", "split", "Apri a destra"],
   ["new-note", "plus", "Nuova nota"],
   ["new-folder", "folder", "Nuova cartella"],
   ["star", "pin", "starred-toggle"],
@@ -18,14 +20,18 @@ export default function ContextMenu({
   x,
   y,
   starred,
+  root = false,
   onAction,
 }: {
   node: MenuNode;
   x: number;
   y: number;
   starred: string[];
+  /** The vault itself: only new notes and folders, never rename or delete. */
+  root?: boolean;
   onAction: (action: string) => void;
 }) {
+  const isNote = !node.is_dir && node.path.endsWith(".md");
   return (
     <div
       style={{
@@ -43,7 +49,11 @@ export default function ContextMenu({
       onClick={(e) => e.stopPropagation()}
     >
       {/* The starred panel opens a star as a note: a folder cannot be one. */}
-      {ACTIONS.filter(([action]) => !(action === "star" && node.is_dir)).map(([action, icon, labelKey]) => {
+      {ACTIONS.filter(([action]) =>
+        root
+          ? action.startsWith("new-")
+          : !(action === "star" && node.is_dir) && (!action.startsWith("open-") || isNote)
+      ).map(([action, icon, labelKey]) => {
         const label =
           labelKey === "starred-toggle"
             ? starred.includes(node.path)

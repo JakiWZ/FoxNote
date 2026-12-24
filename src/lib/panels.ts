@@ -16,6 +16,8 @@ export type Side = "left" | "right";
 export interface PanelDef {
   id: PanelId;
   title: string;
+  /** Name under the icon when the full title is too long for the bar. */
+  short?: string;
   icon: IconName;
   /** Pinned panels can never leave the left sidebar. */
   pinnedLeft: boolean;
@@ -28,7 +30,7 @@ export const PANELS: PanelDef[] = [
   { id: "outline", title: "Struttura", icon: "list", pinnedLeft: false },
   { id: "tags", title: "Tag", icon: "hash", pinnedLeft: false },
   { id: "calendar", title: "Calendario", icon: "calendar", pinnedLeft: false },
-  { id: "git", title: "Controllo versione", icon: "branch", pinnedLeft: false },
+  { id: "git", title: "Controllo versione", short: "Versione", icon: "branch", pinnedLeft: false },
 ];
 
 export const panelDef = (id: PanelId) => PANELS.find((p) => p.id === id)!;
@@ -91,7 +93,8 @@ export function loadLayout(): PanelLayout {
   try {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return DEFAULT_LAYOUT;
-    return normalize(JSON.parse(raw));
+    // The right panel always starts closed; its icons and order are kept.
+    return { ...normalize(JSON.parse(raw)), activeRight: null };
   } catch {
     return DEFAULT_LAYOUT;
   }

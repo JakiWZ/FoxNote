@@ -48,6 +48,9 @@ export interface GitCommit {
 
 export const gitAvailable = () => invoke<GitAvailability>("git_available");
 export const gitIsRepo = (root: string) => invoke<boolean>("git_is_repo", { root });
+/** Whether the user lets git run in this folder: a repository can name commands that git runs. */
+export const gitTrusted = (root: string) => invoke<boolean>("git_trusted", { root });
+export const gitTrust = (paths: string[]) => invoke<void>("git_trust", { paths });
 export const gitStatus = (root: string) => invoke<GitFile[]>("git_status", { root });
 export const gitBranch = (root: string) => invoke<GitBranch>("git_branch", { root });
 export const gitStage = (root: string, paths: string[]) =>
@@ -92,8 +95,9 @@ export const scanVault = (root: string) =>
 // which every parser looks for on line 1. Saving then drops it: UTF-8 needs none.
 export const readFile = (root: string, path: string) =>
   invoke<string>("read_file", { root, path }).then((t) => t.replace(/^\uFEFF/, ""));
-export const writeFile = (root: string, path: string, content: string) =>
-  invoke<void>("write_file", { root, path, content });
+/** With `expected`, Rust replaces the note only if it holds one of those texts. */
+export const writeFile = (root: string, path: string, content: string, expected?: string[]) =>
+  invoke<void>("write_file", { root, path, content, expected });
 /** Writes an exported note anywhere the user chose; Rust accepts only `.html`/`.htm`. */
 export const exportHtml = (dest: string, html: string) =>
   invoke<void>("export_html", { dest, html });
@@ -170,6 +174,7 @@ export const deletePath = (root: string, path: string) =>
 export const watchVault = (path: string) => invoke<void>("watch_vault", { path });
 /** Ends the app, once the open notes are saved (see `quit-requested`). */
 export const quitApp = () => invoke<void>("quit");
+export const holdQuit = () => invoke<void>("hold_quit");
 export const searchVault = (root: string, query: string) =>
   invoke<SearchHit[]>("search_vault", { root, query });
 export const listMarkdownFiles = (root: string) =>
@@ -329,6 +334,44 @@ export const terminalResize = (id: string, cols: number, rows: number) =>
   invoke<void>("terminal_resize", { id, cols, rows });
 export const terminalClose = (id: string) => invoke<void>("terminal_close", { id });
 
+// ---- Local AI (bundled llama-server on 127.0.0.1, started on demand from Rust) ----
+export interface ChatMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  /** Assistant turn that asked for tools: the calls in OpenAI form. */
+  tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[];
+  /** Tool turn: the call it answers. */
+  tool_call_id?: string;
+}
+/** A tool call the model asked for; `arguments` is unchecked JSON text. */
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+export interface AiStatus {
+  running: boolean;
+  model: string | null;
+}
+export interface AiModel {
+  id: string;
+  size: number;
+  downloaded: boolean;
+}
+export const aiStatus = () => invoke<AiStatus>("ai_status");
+export const aiChat = (
+  id: string,
+  modelId: string,
+  messages: ChatMessage[],
+  idleMinutes: number,
+  tools?: unknown[]
+) => invoke<void>("ai_chat", { id, modelId, messages, idleMinutes, tools: tools ?? null });
+export const aiCancel = (id: string) => invoke<void>("ai_cancel", { id });
+export const aiUnload = () => invoke<void>("ai_unload");
+export const aiModels = () => invoke<AiModel[]>("ai_models");
+export const aiDownload = (id: string) => invoke<void>("ai_download", { id });
+export const aiDownloadCancel = (id: string) => invoke<void>("ai_download_cancel", { id });
+
 // ---- Repositories (GitHub/GitLab through gh and glab; local clones) ----
 export interface RemoteRepo {
   provider: "github" | "gitlab";
@@ -363,6 +406,8 @@ export interface RepoState {
   branch: GitBranch | null;
   changed: number;
   error: string | null;
+  /** The user has not let git run in this folder yet. */
+  untrusted?: boolean;
 }
 export const repoStates = (paths: string[]) => invoke<RepoState[]>("repo_states", { paths });
 export const repoFetch = (path: string) => invoke<RepoState>("repo_fetch", { path });

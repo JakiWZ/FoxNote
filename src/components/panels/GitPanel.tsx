@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   gitAvailable,
   gitIsRepo,
@@ -13,12 +13,14 @@ import {
   gitDiff,
   gitInit,
   gitSetRemote,
+  gitTrust,
+  gitTrusted,
   type GitAvailability,
   type GitBranch,
   type GitCommit,
   type GitFile,
 } from "../../lib/api";
-import { diffLineClass } from "../../lib/gitGraph";
+import { diffLineClass, isConflict } from "../../lib/gitGraph";
 import Icon from "../shell/Icon";
 
 interface Props {
@@ -33,6 +35,7 @@ type Tab = "changes" | "history";
 /** Single-letter git status → human label. */
 function describe(f: GitFile): string {
   if (f.untracked) return "Nuovo";
+  if (isConflict(f)) return "Conflitto";
   const code = f.staged !== " " ? f.staged : f.unstaged;
   switch (code) {
     case "M": return "Modificato";
@@ -40,7 +43,6 @@ function describe(f: GitFile): string {
     case "D": return "Eliminato";
     case "R": return "Rinominato";
     case "C": return "Copiato";
-    case "U": return "Conflitto";
     default: return code;
   }
 }
@@ -50,6 +52,7 @@ const shortName = (p: string) => p.split("/").pop() || p;
 export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
   const [avail, setAvail] = useState<GitAvailability | null>(null);
   const [isRepo, setIsRepo] = useState<boolean | null>(null);
+  const [trusted, setTrusted] = useState<boolean | null>(null);
   const [files, setFiles] = useState<GitFile[]>([]);
   const [branch, setBranch] = useState<GitBranch | null>(null);
   const [log, setLog] = useState<GitCommit[]>([]);
@@ -59,15 +62,27 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
   const [tab, setTab] = useState<Tab>("changes");
   const [diff, setDiff] = useState<{ path: string; text: string } | null>(null);
 
+  // The last refresh asked for: answers of an older one (another vault) are dropped.
+  const turnRef = useRef(0);
+
   const refresh = useCallback(async () => {
+    const turn = ++turnRef.current;
+    const old = () => turn !== turnRef.current;
     const a = await gitAvailable();
+    if (old()) return;
     setAvail(a);
     if (!a.available) return;
     const repo = await gitIsRepo(vault);
+    if (old()) return;
     setIsRepo(repo);
     if (!repo) return;
+    const ok = await gitTrusted(vault);
+    if (old()) return;
+    setTrusted(ok);
+    if (!ok) return;
     try {
       const [s, b] = await Promise.all([gitStatus(vault), gitBranch(vault)]);
+      if (old()) return;
       setFiles(s);
       setBranch(b);
     } catch (e) {
@@ -80,10 +95,10 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
   }, [refresh, refreshKey]);
 
   useEffect(() => {
-    if (tab === "history" && isRepo) {
+    if (tab === "history" && isRepo && trusted) {
       gitLog(vault).then(setLog).catch((e) => onNotify(String(e)));
     }
-  }, [tab, isRepo, vault, onNotify]);
+  }, [tab, isRepo, trusted, vault, onNotify]);
 
   /** Wrap an action with the busy flag and a refresh, reporting failures. */
   const act = async (fn: () => Promise<unknown>, done?: string) => {
@@ -91,16 +106,17 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
     try {
       await fn();
       if (done) onNotify(done);
-      await refresh();
     } catch (e) {
       onNotify(String(e));
     } finally {
+      // Also after a failure: a commit stays even when its push does not go through.
+      await refresh().catch(() => {});
       setBusy(false);
     }
   };
 
-  const staged = files.filter((f) => f.staged !== " " && f.staged !== "?");
-  const unstaged = files.filter((f) => f.staged === " " || f.untracked);
+  const staged = files.filter((f) => f.staged !== " " && f.staged !== "?" && !isConflict(f));
+  const unstaged = files.filter((f) => f.staged === " " || f.untracked || isConflict(f));
 
   const showDiff = async (f: GitFile) => {
     if (diff?.path === f.path) return setDiff(null);
@@ -119,7 +135,7 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
           <strong>git non trovato</strong>
         </p>
         <p>
-          Installalo (per esempio <code>brew install git</code>) e riapri FoxNote.
+          Installalo da <code>git-scm.com</code> e riapri FoxNote.
         </p>
       </div>
     );
@@ -148,9 +164,31 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
         <button
           className="btn-secondary"
           disabled={busy || !remoteUrl.trim()}
-          onClick={() => act(() => gitSetRemote(vault, remoteUrl), "Remote impostato")}
+          onClick={() =>
+            act(async () => {
+              await gitInit(vault); // a remote needs a repository
+              await gitSetRemote(vault, remoteUrl);
+            }, "Repository inizializzato con il remote")
+          }
         >
           Imposta remote
+        </button>
+      </div>
+    );
+  }
+
+  if (isRepo && trusted === false) {
+    return (
+      <div className="git-empty">
+        <p>
+          <strong>Ti fidi di questa cartella?</strong>
+        </p>
+        <p>
+          Un repository può contenere comandi che Git esegue da solo sul tuo computer.
+          Continua solo se la cartella è tua o di una persona di cui ti fidi.
+        </p>
+        <button className="btn-primary" disabled={busy} onClick={() => act(() => gitTrust([vault]))}>
+          Mi fido, usa Git
         </button>
       </div>
     );
@@ -240,7 +278,8 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
                 <button
                   className="git-section-act"
                   disabled={busy}
-                  onClick={() => act(() => gitStage(vault, unstaged.map((f) => f.path)))}
+                  // A conflict is added on its own, once solved: adding it tells git it is.
+                  onClick={() => act(() => gitStage(vault, unstaged.filter((f) => !isConflict(f)).map((f) => f.path)))}
                 >
                   aggiungi tutto
                 </button>

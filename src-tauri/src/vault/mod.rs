@@ -176,24 +176,47 @@ pub(crate) fn tmp_path(path: &Path) -> Result<PathBuf, String> {
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
 
+    // The rename below only needs a writable folder, so it would replace a protected file.
+    let kept = fs::metadata(path).ok().map(|m| m.permissions());
+    if kept.as_ref().is_some_and(|p| p.readonly()) {
+        return Err("il file è in sola lettura".into());
+    }
     let tmp = tmp_path(path)?;
 
     let write = || -> std::io::Result<()> {
         let mut f = fs::File::create(&tmp)?;
+        // Before the bytes go in: a private file must not be readable even for a moment.
+        if let Some(p) = &kept {
+            f.set_permissions(p.clone())?;
+        }
         f.write_all(bytes)?;
         f.sync_all()?;
         Ok(())
     };
     if let Err(e) = write() {
         let _ = fs::remove_file(&tmp);
-        return Err(e.to_string());
+        return Err(save_error(e));
     }
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        e.to_string()
+        save_error(e)
     })?;
     index::mark(path);
     Ok(())
+}
+
+/// What the user reads; the system's own words only go to the log.
+fn save_error(e: std::io::Error) -> String {
+    use std::io::ErrorKind;
+    eprintln!("write_atomic: {e}");
+    match e.kind() {
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => {
+            "permesso negato: controlla che la cartella non sia in sola lettura"
+        }
+        ErrorKind::StorageFull => "il disco è pieno",
+        _ => "scrittura non riuscita",
+    }
+    .into()
 }
 
 // ---- Controlli sui percorsi ----
@@ -217,6 +240,17 @@ pub(crate) fn safe_name(name: &str) -> Result<(), String> {
         return Err("Nome non valido".into());
     }
     Ok(())
+}
+
+/// A path as the frontend handles it: `/` between folders on Windows too, where
+/// the file APIs accept both.
+pub(crate) fn path_str(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    if cfg!(windows) {
+        s.replace('\\', "/")
+    } else {
+        s.into_owned()
+    }
 }
 
 /// Verify that `child` resolves inside `base` (defends against traversal).

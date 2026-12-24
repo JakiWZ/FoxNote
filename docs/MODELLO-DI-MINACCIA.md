@@ -13,7 +13,10 @@ Aggiornato al 27/07/2026.
 
 Un'app di note **locale**, opensource, senza server, senza account, senza
 sessioni e senza ruoli. Le note sono file markdown in una cartella dell'utente.
-La sola comunicazione di rete è il controllo aggiornamenti verso GitHub.
+L'app va in rete solo per: il controllo aggiornamenti (GitHub), il download dei
+modelli IA scelti dall'utente (Hugging Face, verificati con SHA-256), le
+anteprime e gli embed dei link nelle note, e Git con `gh`/`glab` quando si
+usano. L'IA gira sul computer: il testo delle note non esce.
 
 Questo determina tutto il resto.
 
@@ -35,6 +38,7 @@ Questo determina tutto il resto.
 | **Chi legge il disco a freddo** — backup, cartella condivisa, sincronizzazione, portatile rubato o venduto | leggere i file, copiarli | cifratura opzionale per singola nota: Argon2id → master key → XChaCha20-Poly1305. È lo scenario principale. |
 | **Chi manomette il disco** | modificare o corrompere i file del vault | AEAD su ogni nota: una nota alterata viene rifiutata, non mostrata alterata. Blocchi legati fra loro contro riordino e troncamento. |
 | **Una nota ostile** ricevuta da terzi o sincronizzata | markdown, embed o wikilink costruiti per fare danno | contenuto sanificato (DOMPurify), niente iframe dal markup, elenco chiuso di provider per gli embed, CSP restrittiva, protocollo asset limitato alla cartella del vault |
+| **Un vault ostile con dentro un `.git`** | nominare comandi che git esegue da solo (`core.fsmonitor`, filtri, hook) | git non parte finché l'utente non autorizza quella cartella; l'elenco sta fuori dai vault |
 | **Chi manomette un aggiornamento** in transito o sul mirror | servire un binario falso | firma minisign verificata prima dell'installazione; da questo giro anche i checksum pubblicati per chi scarica a mano |
 | **Una dipendenza compromessa** | eseguire codice nostro tramite una libreria | `npm audit`, `cargo audit`, Dependabot su tre ecosistemi, permessi Tauri ridotti al minimo |
 | **La webview stessa**, se un difetto la compromette | invocare i comandi Rust con parametri arbitrari | il backend **non si fida della webview**: ogni comando che tocca il filesystem verifica che il percorso resti dentro il vault |

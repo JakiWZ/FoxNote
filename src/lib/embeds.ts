@@ -3,6 +3,19 @@
 // from the address bar (X-Frame-Options / frame-ancestors), so each provider
 // maps its share URL onto its documented embed endpoint.
 
+/** A whole ```embed fence, its body captured. Run it on the text up to `lastFenceEnd`. */
+export const EMBED_FENCE = /^```embed[ \t]*\n([\s\S]*?)^```[ \t]*$/gm;
+
+/**
+ * Where the last closing fence of `src` ends. Past it EMBED_FENCE cannot match,
+ * and each opening would read to the end of the note: thousands took seconds.
+ */
+export function lastFenceEnd(src: string): number {
+  let end = 0;
+  for (const m of src.matchAll(/^```[ \t]*$/gm)) end = m.index + m[0].length;
+  return end;
+}
+
 type EmbedKind =
   | "iframe" // framed remote content
   | "pdf" // PDF viewer (local file or remote URL)

@@ -4,8 +4,11 @@
 // GPG signing — the app never handles credentials itself.
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::Mutex;
 
 use serde::Serialize;
+
+use crate::crypto::lock_or_recover;
 
 /// A GUI app launched from the Dock does NOT inherit the shell's PATH, so a bare
 /// `Command::new("git")` can miss a Homebrew-only install. Look in the usual
@@ -14,14 +17,71 @@ fn git_binary() -> Option<PathBuf> {
     tool_binary("git")
 }
 
+/// Sets up a program that is not ours: no console window flashing on Windows, and
+/// none of the folders an AppImage adds to the environment for its own libraries.
+pub(crate) fn external(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    for (key, value) in without_appimage() {
+        match value {
+            Some(v) => cmd.env(key, v),
+            None => cmd.env_remove(key),
+        };
+    }
+    cmd
+}
+
+/// The variables to change for a program started from inside an AppImage: with its
+/// libraries, the system's git or shell may not start. None means remove it.
+pub(crate) fn without_appimage() -> Vec<(String, Option<String>)> {
+    match std::env::var("APPDIR") {
+        Ok(dir) if cfg!(target_os = "linux") => strip_dir(
+            std::env::vars_os()
+                .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))),
+            &dir,
+        ),
+        _ => Vec::new(),
+    }
+}
+
+/// Drops the `:`-separated parts inside `dir` from each variable that has any.
+fn strip_dir(
+    vars: impl Iterator<Item = (String, String)>,
+    dir: &str,
+) -> Vec<(String, Option<String>)> {
+    let dir = std::path::Path::new(dir);
+    if !dir.is_absolute() || dir.parent().is_none() {
+        return Vec::new();
+    }
+    vars.filter_map(|(key, value)| {
+        let kept: Vec<&str> = value
+            .split(':')
+            .filter(|part| !std::path::Path::new(part).starts_with(dir))
+            .collect();
+        let kept = kept.join(":");
+        // An empty part would mean the current folder: a list left empty is removed.
+        (kept != value).then(|| (key, Some(kept).filter(|k| !k.trim_matches(':').is_empty())))
+    })
+    .collect()
+}
+
 /// Finds a command-line tool (`git`, `gh`, `glab`) the same way for all of them.
 pub(crate) fn tool_binary(name: &str) -> Option<PathBuf> {
-    let dirs = [
-        "/opt/homebrew/bin", // Apple Silicon Homebrew
-        "/usr/local/bin",    // Intel Homebrew
-        "/usr/bin",          // macOS / most Linux
-        "/bin",
-    ];
+    // On Windows these would be folders of the current drive that any user can create.
+    let dirs: &[&str] = if cfg!(windows) {
+        &[]
+    } else {
+        &[
+            "/opt/homebrew/bin", // Apple Silicon Homebrew
+            "/usr/local/bin",    // Intel Homebrew
+            "/usr/bin",          // macOS / most Linux
+            "/bin",
+        ]
+    };
     for dir in dirs {
         let p = PathBuf::from(dir).join(name);
         if p.is_file() {
@@ -29,13 +89,17 @@ pub(crate) fn tool_binary(name: &str) -> Option<PathBuf> {
         }
     }
     // Last resort: let the OS resolve it from whatever PATH exists.
-    Command::new(name)
+    external(&mut Command::new(name))
         .arg("--version")
         .output()
         .ok()
         .filter(|o| o.status.success())
         .map(|_| PathBuf::from(name))
 }
+
+/// One command that changes a repository at a time: they run off the main thread,
+/// and two together fail on git's `index.lock` (an automatic commit during a click).
+static WRITING: Mutex<()> = Mutex::new(());
 
 /// Variables that point git at another repository (`git rev-parse --local-env-vars`).
 /// Inherited from a parent git process (a hook, a terminal inside one), they made
@@ -67,15 +131,34 @@ pub(crate) fn command(bin: impl AsRef<std::ffi::OsStr>) -> Command {
     }
     // A GUI app has no terminal to answer a login prompt: fail instead of hanging.
     cmd.env("GIT_TERMINAL_PROMPT", "0");
+    // `status` refreshes the index when it can: the lock it takes would make a commit fail.
+    cmd.env("GIT_OPTIONAL_LOCKS", "0");
+    external(&mut cmd);
     cmd
 }
 
-/// Run a git subcommand inside `root`, returning stdout on success.
+pub(crate) fn not_found(tool: &str) -> String {
+    let how = if cfg!(target_os = "macos") {
+        format!(" (per esempio con `brew install {tool}`)")
+    } else {
+        String::new()
+    };
+    format!("{tool} non trovato. Installalo{how} e riapri FoxNote.")
+}
+
+/// Run a git subcommand inside `root`, returning stdout on success. Only in a
+/// folder the user trusts: see `git_trust`.
 pub(crate) fn run(root: &str, args: &[&str]) -> Result<String, String> {
-    let bin = git_binary().ok_or_else(|| {
-        "git non trovato. Installalo (per esempio con `brew install git`) e riapri FoxNote."
-            .to_string()
-    })?;
+    if !crate::git_trust::is_trusted(root) {
+        return Err(crate::git_trust::UNTRUSTED.into());
+    }
+    run_unchecked(root, args)
+}
+
+/// `run` for the subcommands that start none of the repository's own commands:
+/// `init`, and those that only read its config.
+pub(crate) fn run_unchecked(root: &str, args: &[&str]) -> Result<String, String> {
+    let bin = git_binary().ok_or_else(|| not_found("git"))?;
     let out = command(bin)
         .args(args)
         .current_dir(root)
@@ -100,11 +183,11 @@ pub struct GitAvailability {
     pub path: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_available() -> GitAvailability {
     match git_binary() {
         Some(bin) => {
-            let version = Command::new(&bin)
+            let version = external(&mut Command::new(&bin))
                 .arg("--version")
                 .output()
                 .ok()
@@ -124,9 +207,9 @@ pub fn git_available() -> GitAvailability {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_is_repo(root: String) -> bool {
-    run(&root, &["rev-parse", "--is-inside-work-tree"])
+    run_unchecked(&root, &["rev-parse", "--is-inside-work-tree"])
         .map(|s| s.trim() == "true")
         .unwrap_or(false)
 }
@@ -181,9 +264,16 @@ pub fn parse_status(raw: &str) -> Vec<GitFile> {
     files
 }
 
-#[tauri::command]
+/// A path as git prints it (from the top of the repository), to give back to git
+/// from a vault in a subfolder. `literal`: the `[1]` of a name is not a pattern.
+fn from_top(path: &str) -> String {
+    format!(":(top,literal){path}")
+}
+
+/// The vault's own changes: in a bigger repository the rest is not ours to commit.
+#[tauri::command(async)]
 pub fn git_status(root: String) -> Result<Vec<GitFile>, String> {
-    let raw = run(&root, &["status", "--porcelain=v1", "-z"])?;
+    let raw = run(&root, &["status", "--porcelain=v1", "-z", "--", "."])?;
     Ok(parse_status(&raw))
 }
 
@@ -195,9 +285,11 @@ pub struct GitBranch {
     pub upstream: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_branch(root: String) -> Result<GitBranch, String> {
-    let mut name = run(&root, &["rev-parse", "--abbrev-ref", "HEAD"])?
+    // Before the first commit HEAD names a branch that does not exist yet.
+    let mut name = run(&root, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .or_else(|_| run(&root, &["symbolic-ref", "--short", "HEAD"]))?
         .trim()
         .to_string();
     // `--abbrev-ref HEAD` returns the literal string "HEAD" for a detached
@@ -231,42 +323,55 @@ pub fn git_branch(root: String) -> Result<GitBranch, String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_stage(root: String, paths: Vec<String>) -> Result<(), String> {
+    let _turn = lock_or_recover(&WRITING);
     if paths.is_empty() {
         return Ok(());
     }
+    let paths: Vec<String> = paths.iter().map(|p| from_top(p)).collect();
     let mut args = vec!["add", "--"];
     args.extend(paths.iter().map(|s| s.as_str()));
     run(&root, &args).map(|_| ())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_unstage(root: String, paths: Vec<String>) -> Result<(), String> {
+    let _turn = lock_or_recover(&WRITING);
     if paths.is_empty() {
         return Ok(());
     }
-    let mut args = vec!["restore", "--staged", "--"];
+    // Not `restore --staged`: it fails before the first commit.
+    let paths: Vec<String> = paths.iter().map(|p| from_top(p)).collect();
+    let mut args = vec!["reset", "--quiet", "--"];
     args.extend(paths.iter().map(|s| s.as_str()));
     run(&root, &args).map(|_| ())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_commit(root: String, message: String) -> Result<String, String> {
+    let _turn = lock_or_recover(&WRITING);
     if message.trim().is_empty() {
         return Err("Il messaggio di commit non può essere vuoto.".into());
     }
     run(&root, &["commit", "-m", &message])
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_pull(root: String) -> Result<String, String> {
+    let _turn = lock_or_recover(&WRITING);
     run(&root, &["pull", "--rebase=false"])
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_push(root: String) -> Result<String, String> {
+    let _turn = lock_or_recover(&WRITING);
     // Never force-push: that can destroy history on the remote.
+    let has_upstream = run(&root, &["rev-parse", "--abbrev-ref", "@{upstream}"]).is_ok();
+    let has_origin = run(&root, &["remote", "get-url", "--", "origin"]).is_ok();
+    if !has_upstream && has_origin {
+        return run(&root, &["push", "--set-upstream", "origin", "HEAD"]);
+    }
     run(&root, &["push"])
 }
 
@@ -299,8 +404,11 @@ pub fn parse_log(raw: &str) -> Vec<GitCommit> {
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_log(root: String, limit: u32) -> Result<Vec<GitCommit>, String> {
+    if run(&root, &["rev-parse", "--verify", "HEAD"]).is_err() {
+        return Ok(Vec::new()); // no commits yet
+    }
     let fmt = "--pretty=format:%h\u{1f}%an\u{1f}%ar\u{1f}%s\u{1e}";
     let n = format!("-{limit}");
     let raw = run(&root, &["log", &n, fmt])?;
@@ -468,31 +576,41 @@ pub fn git_commit_diff(
         Some(p) => vec!["diff", "-M", p.as_str(), hash.as_str(), "--"],
         None => vec!["show", "--format=", hash.as_str(), "--"],
     };
-    if let Some(old) = &from {
+    let (old, path) = (from.map(|p| from_top(&p)), from_top(&path));
+    if let Some(old) = &old {
         args.push(old);
     }
     args.push(&path);
     run(&root, &args)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_diff(root: String, path: String, staged: bool) -> Result<String, String> {
     let mut args = vec!["diff"];
     if staged {
         args.push("--staged");
     }
+    let path = from_top(&path);
     args.push("--");
     args.push(&path);
     run(&root, &args)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_init(root: String) -> Result<String, String> {
-    run(&root, &["init"])
+    let _turn = lock_or_recover(&WRITING);
+    // Trusted only if this `.git` is ours: one already here may hold anything.
+    let ours = !std::path::Path::new(&root).join(".git").exists();
+    let out = run_unchecked(&root, &["init"])?;
+    if ours {
+        crate::git_trust::add(&[root])?;
+    }
+    Ok(out)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn git_set_remote(root: String, url: String) -> Result<(), String> {
+    let _turn = lock_or_recover(&WRITING);
     if url.trim().is_empty() {
         return Err("L'URL del remote non può essere vuoto.".into());
     }
@@ -507,6 +625,35 @@ pub fn git_set_remote(root: String, url: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn appimage_folders_leave_the_environment_of_other_programs() {
+        let vars = [
+            ("PATH", "/tmp/.mount_Fox/usr/bin:/usr/bin:/home/ada/bin"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_Fox/usr/lib:"),
+            ("GSETTINGS_SCHEMA_DIR", "/tmp/.mount_Fox/usr/share"),
+            ("XDG_DATA_DIRS", "/usr/share:/tmp/.mount_Foxy/share"),
+            ("HOME", "/home/ada 🦊"),
+            ("EMPTY", ""),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()));
+        let changed = strip_dir(vars.clone().into_iter(), "/tmp/.mount_Fox");
+        assert_eq!(
+            changed,
+            [
+                (
+                    "PATH".to_string(),
+                    Some("/usr/bin:/home/ada/bin".to_string())
+                ),
+                ("LD_LIBRARY_PATH".to_string(), None),
+                ("GSETTINGS_SCHEMA_DIR".to_string(), None),
+            ]
+        );
+        for odd in ["", "/", "relative"] {
+            assert!(strip_dir(vars.clone().into_iter(), odd).is_empty());
+        }
+    }
 
     #[test]
     fn git_commands_drop_variables_that_point_at_another_repository() {
@@ -564,7 +711,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("foxnote_graph_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let root = dir.to_string_lossy().to_string();
-        run(&root, &["init", "-q"]).unwrap();
+        run_unchecked(&root, &["init", "-q"]).unwrap();
+        crate::git_trust::add(std::slice::from_ref(&root)).unwrap();
         let out = dir.join("leak.txt");
         let evil = format!("--output={}", out.display());
         assert!(git_graph(root.clone(), 10, Some(evil)).is_err());
@@ -577,8 +725,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("foxnote_cdiff_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let root = dir.to_string_lossy().to_string();
-        let git = |a: &[&str]| run(&root, a).unwrap();
+        let git = |a: &[&str]| run_unchecked(&root, a).unwrap();
         git(&["init", "-q"]);
+        crate::git_trust::add(std::slice::from_ref(&root)).unwrap();
         std::fs::write(dir.join("a 🦊.txt"), "uno\ndue\ntre\nquattro\n").unwrap();
         git(&["add", "."]);
         git(&[
@@ -702,5 +851,139 @@ mod tests {
         let raw = "abc\u{1f}Jaki\u{1f}ora\u{1f}fix: gestisce | pipe e \"virgolette\"\u{1e}";
         let commits = parse_log(raw);
         assert_eq!(commits[0].message, "fix: gestisce | pipe e \"virgolette\"");
+    }
+
+    /// A new repository whose `origin` is an empty bare one: no upstream yet.
+    #[test]
+    fn the_first_push_of_a_new_branch_sets_its_upstream() {
+        let base = std::env::temp_dir().join(format!("foxnote_push_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (repo, remote) = (base.join("note"), base.join("remote.git"));
+        std::fs::create_dir_all(&repo).unwrap();
+        let root = repo.to_string_lossy().into_owned();
+        let remote = remote.to_string_lossy().into_owned();
+        run_unchecked(&root, &["init", "--bare", &remote]).unwrap();
+        git_init(root.clone()).unwrap();
+        for args in [
+            ["config", "user.name", "Ada"],
+            ["config", "user.email", "ada@example.invalid"],
+            ["config", "commit.gpgsign", "false"],
+            ["config", "push.autoSetupRemote", "false"],
+        ] {
+            run_unchecked(&root, &args).unwrap();
+        }
+        git_set_remote(root.clone(), remote.clone()).unwrap();
+        std::fs::write(repo.join("a.md"), "a").unwrap();
+        run_unchecked(&root, &["add", "a.md"]).unwrap();
+        git_commit(root.clone(), "uno".into()).unwrap();
+
+        let pushed = git_push(root.clone());
+        let log = run_unchecked(&remote, &["log", "--all", "--format=%s"]);
+        let again = git_push(root);
+        std::fs::remove_dir_all(&base).unwrap();
+        pushed.unwrap();
+        assert_eq!(log.unwrap().trim(), "uno");
+        again.unwrap();
+    }
+
+    #[test]
+    fn a_repository_without_commits_can_be_used() {
+        let dir = std::env::temp_dir().join(format!("foxnote_unborn_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        run_unchecked(&root, &["init", "-b", "main"]).unwrap();
+        crate::git_trust::add(std::slice::from_ref(&root)).unwrap();
+        std::fs::write(dir.join("a.md"), "a").unwrap();
+
+        let branch = git_branch(root.clone());
+        git_stage(root.clone(), vec!["a.md".into()]).unwrap();
+        let unstaged = git_unstage(root.clone(), vec!["a.md".into()]);
+        let status = git_status(root.clone()).unwrap();
+        let log = git_log(root, 10);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let branch = branch.expect("branch of a new repository");
+        assert_eq!((branch.name.as_str(), branch.upstream), ("main", None));
+        unstaged.unwrap();
+        assert!(status.len() == 1 && status[0].untracked);
+        assert!(log.unwrap().is_empty());
+    }
+
+    /// Git prints paths from the top of the repository but reads them from the vault.
+    #[test]
+    fn a_vault_in_a_subfolder_stages_diffs_and_commits_its_own_files() {
+        let dir = crate::test_dir::TestDir::new("foxnote_git_sub");
+        let vault = dir.join("Vault 🦊");
+        std::fs::create_dir_all(&vault).unwrap();
+        let root = crate::vault::path_str(&vault);
+        let git = |args: &[&str]| run_unchecked(&root, args).unwrap();
+        run_unchecked(&crate::vault::path_str(&dir), &["init", "-q"]).unwrap();
+        crate::git_trust::add(std::slice::from_ref(&root)).unwrap();
+        git(&["config", "user.name", "Ada"]);
+        git(&["config", "user.email", "ada@example.invalid"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        std::fs::write(dir.join("fuori.md"), "x").unwrap();
+        std::fs::write(vault.join("a [1].md"), "uno\n").unwrap();
+        std::fs::write(vault.join("a 1.md"), "x").unwrap();
+
+        let names = || -> Vec<String> {
+            let files = git_status(root.clone()).unwrap();
+            files.into_iter().map(|f| f.path).collect()
+        };
+        let note = "Vault 🦊/a [1].md".to_string();
+        git_stage(root.clone(), vec![note.clone()]).unwrap();
+        assert_eq!(
+            git(&["diff", "--cached", "--name-only", "-z"]),
+            format!("{note}\0")
+        );
+        assert_eq!(names(), [note.clone(), "Vault 🦊/a 1.md".into()]);
+        assert!(git_diff(root.clone(), note.clone(), true)
+            .unwrap()
+            .contains("+uno"));
+        git_unstage(root.clone(), vec![note.clone()]).unwrap();
+        assert!(git_status(root.clone())
+            .unwrap()
+            .iter()
+            .all(|f| f.untracked));
+
+        git_stage(root.clone(), vec![note.clone()]).unwrap();
+        git_commit(root.clone(), "uno".into()).unwrap();
+        let hash = git(&["rev-parse", "HEAD"]).trim().to_string();
+        let diff = git_commit_diff(root.clone(), hash, None, note, None).unwrap();
+        assert!(diff.contains("+uno"));
+        assert_eq!(names(), ["Vault 🦊/a 1.md"]);
+    }
+
+    /// A vault received from someone else can carry a `.git` whose config names
+    /// commands, and `git status` runs them.
+    #[test]
+    fn a_repository_the_user_does_not_trust_runs_nothing() {
+        let dir = crate::test_dir::TestDir::new("foxnote_hostile 🦊");
+        let root = crate::vault::path_str(&dir);
+        let git = |args: &[&str]| run_unchecked(&root, args).unwrap();
+        git(&["init", "-q"]);
+        std::fs::write(dir.join("a.md"), "a").unwrap();
+        git(&["add", "."]);
+        std::fs::write(dir.join(".gitattributes"), "*.md filter=x").unwrap();
+        git(&["config", "filter.x.clean", "echo x > .git/ran; cat"]);
+        git(&["config", "core.fsmonitor", "echo x > .git/ran; false"]);
+        std::fs::write(dir.join("a.md"), "changed").unwrap();
+
+        let ran = dir.join(".git/ran");
+        assert!(git_is_repo(root.clone()));
+        git_init(root.clone()).unwrap(); // must not authorize a `.git` it did not make
+        assert_eq!(
+            git_status(root.clone()).err().unwrap(),
+            crate::git_trust::UNTRUSTED
+        );
+        assert!(git_diff(root.clone(), "a.md".into(), false).is_err());
+        assert!(crate::repos::repo_states(vec![root.clone()])[0].untrusted);
+        assert!(!ran.exists(), "a command of the repository ran");
+
+        // Once the user agrees git works as usual, the repository's commands included.
+        crate::git_trust::git_trust(vec![root.clone()]).unwrap();
+        git_status(root).unwrap();
+        assert!(ran.exists());
     }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, forwardRef } from "react";
-import { Annotation, EditorState, EditorSelection, type SelectionRange } from "@codemirror/state";
+import { Annotation, EditorState, EditorSelection, Transaction, type SelectionRange } from "@codemirror/state";
 import { EditorView, keymap, highlightActiveLine, lineNumbers } from "@codemirror/view";
 import { autocompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from "@codemirror/commands";
@@ -11,12 +11,17 @@ import { wikilinkField } from "./wikilinkDecorations";
 import { wikilinkComplete } from "./wikilinkComplete";
 import { pasteAs } from "./pasteAs";
 import { slashComplete, slashAddToOptions } from "./slashComplete";
+import { selectionTarget, applyAiResult, type AiTarget, type AiApplyMode } from "./aiApply";
+import { minimalChange } from "../../lib/textDiff";
 import { savePastedImage } from "../../lib/api";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
 
 /** Marks the doc changes that come from the `content` prop, not from typing. */
 const fromOutside = Annotation.define<boolean>();
+/** Cursor and scroll of each note's last editor: one pane ↔ two remounts it. */
+type Place = { anchor: number; head: number; scroll: ReturnType<EditorView["scrollSnapshot"]> | null };
+const lastPlace = new Map<string, Place>();
 interface Props {
   path: string;
   content: string;
@@ -35,9 +40,10 @@ interface Props {
   memorySaver?: boolean;
   /**
    * Follow a `[[wikilink]]` the user ⌘/Ctrl+clicked. If absent, wikilinks are
-   * styled but not navigable.
+   * styled but not navigable. `beside` is true with ⌘/Ctrl held: open it in
+   * the pane beside this one.
    */
-  onWikiClick?: (name: string) => void;
+  onWikiClick?: (name: string, beside: boolean) => void;
   /** Existing note names (lower-case); drives the `.missing` tint on links. */
   getKnownNotes?: () => Set<string>;
 }
@@ -46,6 +52,8 @@ export interface EditorHandle {
   wrapSelection: (before: string, after?: string) => void;
   toggleLinePrefix: (prefix: string) => void;
   insertBlock: (text: string) => void;
+  getAiTarget: () => AiTarget | null;
+  applyAi: (target: AiTarget, result: string, mode: AiApplyMode) => boolean;
   undo: () => void;
   redo: () => void;
   focus: () => void;
@@ -169,6 +177,15 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
     insertBlock: (text) => {
       if (viewRef.current) insertBlock(viewRef.current, text);
     },
+    getAiTarget: () => (viewRef.current ? selectionTarget(viewRef.current.state) : null),
+    applyAi: (target, result, mode) => {
+      const view = viewRef.current;
+      const spec = view && applyAiResult(view.state, target, result, mode);
+      if (!view || !spec) return false;
+      view.dispatch(spec);
+      view.focus();
+      return true;
+    },
     undo: () => {
       if (viewRef.current) undo(viewRef.current);
     },
@@ -198,6 +215,11 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       },
     ]);
 
+    const place = lastPlace.get(path);
+    // Kept as the editor scrolls: React runs the cleanup below once the editor
+    // is off the page, and a browser then reports its scroll as 0.
+    let scroll = place?.scroll ?? null;
+
     const extensions = [
       history(),
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
@@ -223,6 +245,13 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
       wikilinkField(() => getKnownNotesRef.current?.() ?? new Set<string>()),
       pasteAs(),
       EditorView.domEventHandlers({
+        scroll(_event, view) {
+          // No height, no scroll to keep: CodeMirror also calls this when the
+          // editor leaves the screen, by then with a scroll of 0.
+          if (!view.dom.isConnected || !view.scrollDOM.clientHeight) return false;
+          scroll = view.scrollSnapshot();
+          return false;
+        },
         // Obsidian live-preview behaviour:
         //  - Click on a wikilink that is on the SAME line as the editor cursor:
         //    the line is in "raw" editing mode, so a plain click must place the
@@ -245,7 +274,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
             view.state.doc.lineAt(view.state.selection.main.head).number;
           if (sameLine && !(event.metaKey || event.ctrlKey)) return false;
           event.preventDefault();
-          onWikiClickRef.current?.(name);
+          onWikiClickRef.current?.(name, event.metaKey || event.ctrlKey);
           return true;
         },
         paste(event, view) {
@@ -286,11 +315,20 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
     const view = new EditorView({
       state: EditorState.create({ doc: content, extensions }),
       parent: hostRef.current,
+      // CodeMirror applies it once it has measured the lines.
+      scrollTo: scroll ?? undefined,
     });
     viewRef.current = view;
+    if (place) {
+      // The note may have got shorter while no editor showed it.
+      const end = view.state.doc.length;
+      view.dispatch({ selection: { anchor: Math.min(place.anchor, end), head: Math.min(place.head, end) } });
+    }
 
     return () => {
       destroyed = true;
+      const { anchor, head } = view.state.selection.main;
+      lastPlace.set(path, { anchor, head, scroll });
       view.destroy();
       viewRef.current = null;
     };
@@ -304,10 +342,13 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor(
     // Our own edit coming back: the doc already holds it, skip a full read.
     if (!view || content === emittedRef.current) return;
     const current = view.state.doc.toString();
-    if (current !== content) {
+    const change = minimalChange(current, content);
+    if (change) {
+      // A minimal edit, not a full replace, so the cursor survives (the same note can be open in two panes).
       view.dispatch({
-        changes: { from: 0, to: current.length, insert: content },
-        annotations: fromOutside.of(true),
+        changes: change,
+        // Kept out of the undo history: Cmd+Z here must not revert words typed in another pane.
+        annotations: [fromOutside.of(true), Transaction.addToHistory.of(false)],
       });
     }
   }, [content]);

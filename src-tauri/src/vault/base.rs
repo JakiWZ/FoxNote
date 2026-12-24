@@ -88,7 +88,7 @@ fn parse_stmt(s: &str) -> Result<Stmt, String> {
             });
         }
     }
-    // ponytail: solo inFolder, hasTag e confronti ==/!=. Il linguaggio completo
+    // Limite noto: solo inFolder, hasTag e confronti ==/!=. Il linguaggio completo
     // di Obsidian (funzioni, formule) è fuori; meglio dirlo che ignorarlo.
     Err(format!("Filtro non supportato: {s}"))
 }
@@ -488,7 +488,7 @@ pub fn query_base_view_keyed(
     let vdef = &views[view_index];
     let is_board = vdef.ty == "board";
 
-    // ponytail: senza indice (cartella in sola lettura) le tabelle non ci sono;
+    // Limite noto: senza indice (cartella in sola lettura) le tabelle non ci sono;
     // si potrebbe ricadere sulla lettura dei file come per la ricerca.
     let notes = index::notes_with_props(root)
         .ok_or("Indice non disponibile: la cartella del vault è in sola lettura?")?;
@@ -499,7 +499,7 @@ pub fn query_base_view_keyed(
         let rel = Path::new(&n.path)
             .strip_prefix(root)
             .unwrap_or(Path::new(&n.path));
-        let rel_s = rel.to_string_lossy().to_string();
+        let rel_s = super::path_str(rel);
         let mut tags: HashSet<String> = n.tags.iter().map(|t| t.to_lowercase()).collect();
         tags.extend(frontmatter_tags(&n.props));
         let rec = NoteRec {
@@ -598,7 +598,7 @@ pub fn query_base_view_keyed(
                     .to_string(),
                 folder: p
                     .parent()
-                    .map(|d| d.to_string_lossy().to_string())
+                    .map(super::path_str)
                     .filter(|d| !d.is_empty())
                     .unwrap_or_else(|| "/".into()),
                 values: columns
@@ -653,7 +653,7 @@ pub fn query_base_view_keyed(
 pub fn list_bases(root: String) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = super::visible_files(&root)
         .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("base"))
-        .map(|p| p.to_string_lossy().to_string())
+        .map(|p| super::path_str(&p))
         .collect();
     out.sort();
     Ok(out)
@@ -716,7 +716,7 @@ pub fn set_property_keyed(
 
 // ---- Modifiche al file .base ----
 //
-// ponytail: riserializzare il YAML perde i commenti del .base. Obsidian
+// Limite noto: riserializzare il YAML perde i commenti del .base. Obsidian
 // riscrive il file comunque quando lo si cambia dalla sua interfaccia.
 
 fn ymap(pairs: Vec<(&str, Yaml)>) -> Yaml {

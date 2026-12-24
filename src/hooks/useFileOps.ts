@@ -28,16 +28,23 @@ export interface FileOpsDeps {
   notify: (msg: string) => void;
   askInput: (title: string, initial?: string) => Promise<string | null>;
   readFile: (path: string) => Promise<string>;
-  writeFile: (path: string, content: string) => Promise<void>;
+  writeFile: (path: string, content: string, expected?: string[]) => Promise<void>;
   createFile: (path: string) => Promise<void>;
   openFile: (path: string) => Promise<void> | void;
+  /** In the group beside the focused one (see usePanes.openToRight). */
+  openBeside: (path: string) => Promise<void> | void;
+  /** Writes the edited notes at or under `path`. */
+  saveUnder: (path: string) => Promise<number>;
+  /** True when another program changed the open note's file. */
+  changedOutside: (path: string) => Promise<boolean>;
 }
 
 export function useFileOps(deps: FileOpsDeps) {
   const {
     vault, settings, resolveNotePath, activePath, setTabs, followPath,
     setMode, refreshTree, notify,
-    askInput, readFile, writeFile, createFile, openFile,
+    askInput, readFile, writeFile, createFile, openFile, openBeside, saveUnder,
+    changedOutside,
   } = deps;
 
   const ensureExt = (name: string) =>
@@ -80,11 +87,13 @@ export function useFileOps(deps: FileOpsDeps) {
 
   // Persist the current canvas to its .canvas file (JSON Canvas format).
   const saveCanvas = useCallback(async (data: CanvasData, canvasPath: string | null) => {
-    if (!canvasPath) return;
+    if (!canvasPath) return true;
     try {
       await writeFile(canvasPath, JSON.stringify(data, null, 2));
+      return true;
     } catch (e) {
       notify(`Errore nel salvataggio della lavagna: ${String(e)}`);
+      return false;
     }
   }, [writeFile, notify]);
 
@@ -124,7 +133,13 @@ export function useFileOps(deps: FileOpsDeps) {
     if (!vault) return;
     const name = await askInput("Nome della nuova nota:");
     if (!name) return;
-    const tpl = await readFile(templatePath);
+    let tpl: string;
+    try {
+      tpl = await readFile(templatePath);
+    } catch (e) {
+      notify(`Errore nella lettura del modello: ${String(e)}`);
+      return;
+    }
     const today = new Date().toLocaleDateString("sv-SE"); // AAAA-MM-GG, local day
     const file = ensureExt(name);
     const content = tpl
@@ -184,21 +199,22 @@ export function useFileOps(deps: FileOpsDeps) {
   }, [setMode, notify]);
 
   // Resolve a [[wikilink]]: open existing note or create it in the vault root.
-  const openWiki = useCallback(async (name: string) => {
+  const openWiki = useCallback(async (name: string, beside = false) => {
+    const open = beside ? openBeside : openFile;
     const found = resolveNotePath(name, activePath);
     if (found) {
-      openFile(found);
+      open(found);
     } else if (vault) {
-      const path = `${vault}/${name}.md`;
+      const path = `${vault}/${ensureExt(name)}`;
       try {
         await createFile(path);
         await refreshTree(vault);
-        openFile(path);
+        open(path);
       } catch (e) {
         notify(`Errore nella creazione della nota: ${String(e)}`);
       }
     }
-  }, [resolveNotePath, activePath, vault, createFile, refreshTree, notify, openFile]);
+  }, [resolveNotePath, activePath, vault, createFile, refreshTree, notify, openFile, openBeside]);
 
   // Flip the Nth `- [ ]` / `- [x]` checkbox in the active note and save.
   const toggleTask = useCallback(async (path: string, index: number) => {
@@ -206,42 +222,55 @@ export function useFileOps(deps: FileOpsDeps) {
     // on the latest state, not a `tabs` closure that can go stale when two
     // toggles (or a toggle and an autosave) race each other. (Bug fix.)
     let next: string | null = null;
+    let recovered = false;
+    let known: string[] = [];
     // flushSync: React may defer an updater to the next render (it does when
     // other updates are pending, e.g. a keystroke in the same batch). Then
-    // `next` was still null here and the tab showed "saved" with nothing on disk.
+    // `next` was still null here and nothing reached the disk.
     flushSync(() =>
       setTabs((ts) =>
         ts.map((t) => {
           if (t.path !== path) return t;
           const content = toggleTaskAt(t.content, index);
           if (content === null) return t;
+          known = [t.saved, t.content].filter((c): c is string => c !== undefined);
           next = content;
-          // We persist immediately, so clear dirty. The CodeMirror editor is
-          // reconciled by its external-content effect (Editor.tsx) on the new
-          // `content` prop.
-          return { ...t, content, saved: content, dirty: false };
+          recovered = !!t.recovered;
+          // Unsaved until the write succeeds. The CodeMirror editor is
+          // reconciled by its external-content effect (Editor.tsx).
+          return { ...t, content, dirty: true };
         })
       )
     );
-    if (next === null) return;
+    // A recovered note is never saved on its own.
+    if (next === null || recovered) return;
     try {
-      await writeFile(path, next);
-      localStorage.removeItem(draftKey(path));
+      // Left unsaved: the watcher follows, and the user is asked which text wins.
+      if (await changedOutside(path)) return;
+      await writeFile(path, next, known);
     } catch (e) {
       notify(`Errore nel salvataggio: ${String(e)}`);
+      return;
     }
-  }, [setTabs, writeFile, notify]);
+    const written: string = next;
+    setTabs((ts) =>
+      ts.map((t) => (t.path === path ? { ...t, saved: written, dirty: t.content !== written } : t))
+    );
+    localStorage.removeItem(draftKey(path));
+  }, [setTabs, writeFile, notify, changedOutside]);
 
   // Move a file/folder into another directory (drag & drop).
   const moveNode = useCallback(async (from: string, toDir: string) => {
     if (!vault) return;
     try {
+      // An autosave firing during the move would recreate the old path.
+      await saveUnder(from);
       followPath(from, await movePath(vault, from, toDir));
       await refreshTree(vault);
     } catch (e) {
       notify(`Errore: ${String(e)}`);
     }
-  }, [vault, followPath, refreshTree, notify]);
+  }, [vault, saveUnder, followPath, refreshTree, notify]);
 
   return {
     openDay, openDailyNote, saveCanvas, createCanvas, createNoteRoot,

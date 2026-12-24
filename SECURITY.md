@@ -38,6 +38,11 @@ applicano, e il documento spiega la ragione.
 - **Link esterni** aperti nel browser di sistema, mai nella webview.
 - **Comandi Rust** con guardie contro i percorsi che escono dal vault; git è
   invocato con argomenti separati, mai tramite shell.
+- **Git solo nelle cartelle autorizzate**: un repository può nominare comandi che
+  git esegue da solo (`core.fsmonitor`, filtri, hook). Finché non scegli «Mi
+  fido», FoxNote non esegue git in un vault che ne contiene uno. La scelta è
+  salvata fuori dal vault. Il terminale integrato non è coperto: se la tua shell
+  esegue git per disegnare il prompt, lo fa anche lì.
 - **Aggiornamenti firmati** e verificati con chiave pubblica.
 - **Cifratura opzionale delle note**, scelta nota per nota: Argon2id per
   derivare la chiave dalla password, XChaCha20-Poly1305 per le note, master key

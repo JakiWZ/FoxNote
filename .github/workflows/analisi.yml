@@ -31,6 +31,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
           components: clippy
+      # The config lists the llama-server sidecar; an empty stub is enough here.
+      - name: Stub llama-server sidecar
+        shell: bash
+        run: |
+          mkdir -p src-tauri/binaries
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=.exe
+          touch "src-tauri/binaries/llama-server-$(rustc --print host-tuple)$ext"
       # `-D warnings` fa fallire su ogni segnalazione: il codice ci arriva
       # pulito, quindi il cancello si chiude senza rompere nulla.
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -47,7 +54,7 @@ jobs:
           fetch-depth: 0
       - name: gitleaks
         run: |
-          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 \
             detect --source=/repo --redact --verbose --no-banner
 
   sast:
@@ -74,7 +81,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: npm install
+      - run: npm ci
       # Lint fallisce solo sugli errori: i warning sono numerosi e non bloccanti,
       # `-o` li lascia passare.
       - run: npm run lint
@@ -107,10 +114,17 @@ jobs:
         with:
           workspaces: "./src-tauri -> target"
 
-      - run: npm install
+      - run: npm ci
 
       # Compila il frontend (tsc + vite build) e il backend Rust. Non si fanno
       # bundle: ci interessa solo sapere che il progetto compila in CI.
       - run: npm run build
+      # The config lists the llama-server sidecar; an empty stub is enough here.
+      - name: Stub llama-server sidecar
+        shell: bash
+        run: |
+          mkdir -p src-tauri/binaries
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=.exe
+          touch "src-tauri/binaries/llama-server-$(rustc --print host-tuple)$ext"
       - run: cargo build --lib
         working-directory: src-tauri

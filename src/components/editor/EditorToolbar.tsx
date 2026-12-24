@@ -16,7 +16,6 @@ interface Props {
   toolbarMenu: boolean;
   setToolbarMenu: (updater: (v: boolean) => boolean) => void;
   setCenter: (v: CenterView) => void;
-  openInRightPane: (tab: Tab) => void;
   exportNote: (fmt: "html" | "pdf", activeTab: Tab) => Promise<void>;
   saveTab: () => void;
   /** Off when the Lavoro module is switched off. */
@@ -29,15 +28,17 @@ const MODES: ReadonlyArray<[EditorMode, string]> = [
   ["split", "Split"],
   ["preview", "Anteprima"],
 ];
+const isMain = (m: EditorMode) => m === "live" || m === "preview";
 
 export default function EditorToolbar({
   mode, setMode, editorRef, activeTab, toolbarMenu, setToolbarMenu,
-  setCenter, openInRightPane, exportNote, saveTab, kanban = true,
+  setCenter, exportNote, saveTab, kanban = true,
 }: Props) {
   return (
     <div className="editor-toolbar">
       <div className="mode-switch">
-        {MODES.map(([m, label]) => (
+        {/* The two everyday modes, plus whichever is on; the rest live in the menu. */}
+        {MODES.filter(([m]) => isMain(m) || m === mode).map(([m, label]) => (
           <button
             key={m}
             className={mode === m ? "active" : ""}
@@ -100,6 +101,18 @@ export default function EditorToolbar({
         </button>
         {toolbarMenu && (
           <div className="toolbar-menu">
+            {MODES.filter(([m]) => !isMain(m) && m !== mode).map(([m, label]) => (
+              <button
+                key={m}
+                onClick={() => {
+                  setToolbarMenu(() => false);
+                  setMode(m);
+                }}
+              >
+                <Icon name={m === "split" ? "split" : "code"} size={14} /> {label}
+              </button>
+            ))}
+            <span className="menu-divider" />
             {kanban && (
               <button
                 onClick={() => {
@@ -110,14 +123,6 @@ export default function EditorToolbar({
                 <Icon name="list" size={14} /> Vista Kanban
               </button>
             )}
-            <button
-              onClick={() => {
-                setToolbarMenu(() => false);
-                openInRightPane(activeTab);
-              }}
-            >
-              <Icon name="split" size={14} /> Apri a lato
-            </button>
             <span className="menu-divider" />
             <button
               onClick={() => {
