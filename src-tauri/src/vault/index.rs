@@ -239,10 +239,26 @@ fn refresh(conn: &mut Connection, root: &str) -> rusqlite::Result<()> {
     refresh_scope(conn, super::notes_under(root), |_| true)
 }
 
+/// `p` is the name an entry had before a rename that changed only its case: on a
+/// disk that ignores case (macOS, Windows) it still "exists", and the same note
+/// would be indexed under both names.
+fn old_case(p: &Path) -> bool {
+    let Some((now, asked)) = p.canonicalize().ok().and_then(|real| {
+        let name = |p: &Path| Some(p.file_name()?.to_string_lossy().to_string());
+        Some((name(&real)?, name(p)?))
+    }) else {
+        return false;
+    };
+    now != asked && now.to_lowercase() == asked.to_lowercase()
+}
+
 /// As `refresh`, for some files and folders only.
 fn refresh_paths(conn: &mut Connection, paths: &HashSet<PathBuf>) -> rusqlite::Result<()> {
     let mut files = Vec::new();
     for p in paths {
+        if old_case(p) {
+            continue; // still in scope below, so its rows go
+        }
         if p.is_dir() {
             files.extend(super::notes_under(p));
         } else if p.is_file() && is_md(p) {

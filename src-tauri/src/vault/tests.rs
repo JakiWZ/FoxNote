@@ -3589,7 +3589,6 @@ fn renaming_a_note_rewrites_links_with_a_folder_path() {
 }
 
 #[test]
-#[should_panic(expected = "listed once")]
 fn a_note_renamed_only_in_case_is_found_once() {
     let root = tempdir("case_rename_index");
     let r = root.to_string_lossy().to_string();
