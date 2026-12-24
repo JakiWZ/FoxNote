@@ -39,7 +39,7 @@
     "dockview-react": "8.11.1",
     "dompurify": "^3.4.12",
     "highlight.js": "^11.11.1",
-    "katex": "^0.18.1",
+    "katex": "^0.19.1",
     "marked": "^18.0.6",
     "marked-highlight": "^2.2.4",
     "mermaid": "^12.4.1",
