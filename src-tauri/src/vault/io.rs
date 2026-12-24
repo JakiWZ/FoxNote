@@ -408,15 +408,14 @@ pub fn rename_note(
 /// The note a `[[name]]` written in `from` opens, among those sharing the name:
 /// same folder, then shallowest, then alphabetical. Mirrors `resolveNote` in
 /// src/hooks/useNoteIndex.ts; keep the two alike.
-fn link_target<'a>(namesakes: &'a [PathBuf], from: &Path) -> Option<&'a PathBuf> {
-    namesakes
-        .iter()
-        .find(|c| c.parent() == from.parent())
-        .or_else(|| {
-            namesakes
-                .iter()
-                .min_by_key(|c| (c.components().count(), super::path_str(c).to_lowercase()))
-        })
+fn link_target<'a>(
+    namesakes: impl Iterator<Item = &'a PathBuf> + Clone,
+    from: &Path,
+) -> Option<&'a PathBuf> {
+    let same_folder = namesakes.clone().find(|c| c.parent() == from.parent());
+    same_folder.or_else(|| {
+        namesakes.min_by_key(|c| (c.components().count(), super::path_str(c).to_lowercase()))
+    })
 }
 
 pub(crate) fn rename_note_keyed(
@@ -455,15 +454,27 @@ pub(crate) fn rename_note_keyed(
         .iter()
         .find(|p| fs::symlink_metadata(p).is_ok_and(|m| same_entry(p, &m, from_path, &meta)))
         .cloned();
+    // `[[dirs/name]]` names only the notes whose path in the vault ends that way.
+    let target_of = |dirs: &str, linking: &Path| {
+        let end = format!("/{dirs}{old_stem}.md").to_lowercase();
+        let named = namesakes.iter().filter(|p| {
+            format!("/{}", relative_to_root(Path::new(root), p))
+                .to_lowercase()
+                .ends_with(&end)
+        });
+        link_target(named, linking)
+    };
     fs::rename(from_path, &to_path).map_err(|e| e.to_string())?;
     super::index::mark(from_path);
     super::index::mark(&to_path);
 
     // Rewrite links: [[old]], [[old|alias]], [[old#heading]], the ![[..]] embeds,
-    // each also written with `.md` (kept as typed).
+    // each also written with folders before it or `.md` after (kept as typed).
     let escaped = regex::escape(&old_stem);
-    let re = regex::Regex::new(&format!(r"(?i)(!?\[\[){}(\.md)?(\]\]|\||#)", escaped))
-        .map_err(|e| e.to_string())?;
+    let re = regex::Regex::new(&format!(
+        r"(?i)(!?\[\[)([^\[\]|#\n]*/)?{escaped}(\.md)?(\]\]|\||#)"
+    ))
+    .map_err(|e| e.to_string())?;
     // The link rewrite must go through read_note/write_note: writing the result
     // with a plain fs::write would silently decrypt every encrypted note that
     // happens to link to the renamed one.
@@ -471,19 +482,20 @@ pub(crate) fn rename_note_keyed(
     let mut skipped_locked_notes = 0usize;
     for path in super::notes_under(root) {
         let path = path.as_path();
-        if let Some(renamed) = &renamed {
-            // Its links to itself resolve as they did at the old path.
-            let linking = if path == to_path { renamed } else { path };
-            if link_target(&namesakes, linking).is_some_and(|t| t != renamed) {
-                continue;
-            }
-        }
+        // Its links to itself resolve as they did at the old path.
+        let linking = match &renamed {
+            Some(renamed) if path == to_path => renamed,
+            _ => path,
+        };
         match read_note(path, keys) {
             Some((content, state)) => {
-                let replaced = re.replace_all(
-                    &content,
-                    format!("${{1}}{}${{2}}${{3}}", literal(&new_stem)),
-                );
+                let replaced = re.replace_all(&content, |c: &regex::Captures| {
+                    let part = |i| c.get(i).map_or("", |m| m.as_str());
+                    if renamed.is_some() && target_of(part(2), linking) != renamed.as_ref() {
+                        return c[0].to_string();
+                    }
+                    format!("{}{}{new_stem}{}{}", part(1), part(2), part(3), part(4))
+                });
                 if replaced != content {
                     // Bug fix: a failed rewrite used to be discarded with
                     // `let _ =`, so the note kept linking to the old,

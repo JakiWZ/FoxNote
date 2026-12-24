@@ -292,7 +292,7 @@ export default function App() {
   useEffect(() => {
     void reloadCanvas();
   }, [refreshKey, reloadCanvas]);
-  const { knownNotes, resolveNotePath } = useNoteIndex(mdFiles);
+  const { knownNotes, resolveNotePath } = useNoteIndex(mdFiles, vault);
 
 
   // ---- Open a note (md or canvas) by path ----

@@ -349,9 +349,11 @@ pub fn collect_tags_keyed(root: &str, keys: &KeySet) -> Result<Vec<(String, usiz
     Ok(tags)
 }
 
-/// The note a `[[link]]` names, lowercase: `[[Fox.md]]` names Fox, as the editor opens it.
+/// The note a `[[link]]` names, lowercase: `[[Fox.md]]` and `[[Animali/Fox]]` name
+/// Fox. Graph and backlinks go by note name, so the folders are not checked, as
+/// two notes with one name already share a node.
 fn link_target(raw: &str) -> String {
-    let name = raw.trim().to_lowercase();
+    let name = raw.rsplit('/').next().unwrap_or(raw).trim().to_lowercase();
     match name.strip_suffix(".md") {
         Some(stem) => stem.to_string(),
         None => name,

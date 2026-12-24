@@ -2463,7 +2463,6 @@ fn unlinked_mentions_find_a_name_that_ends_in_a_symbol() {
 }
 
 #[test]
-#[should_panic(expected = "path links are links to the note")]
 fn backlinks_count_links_with_a_folder_path() {
     let root = tempdir("backlinks_path");
     let a = root.join("a.md");
@@ -2482,7 +2481,6 @@ fn backlinks_count_links_with_a_folder_path() {
 }
 
 #[test]
-#[should_panic(expected = "path links join the graph")]
 fn graph_links_follow_links_with_a_folder_path() {
     let root = tempdir("graph_links_path");
     fs::create_dir_all(root.join("Progetti")).unwrap();
@@ -3571,7 +3569,6 @@ fn renaming_a_folder_rewrites_links_relative_to_the_note() {
 }
 
 #[test]
-#[should_panic(expected = "a link with its folder follows the note")]
 fn renaming_a_note_rewrites_links_with_a_folder_path() {
     let root = tempdir("rename_path_link");
     for d in ["a", "b"] {
