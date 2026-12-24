@@ -1,5 +1,6 @@
 // Outline: the list of headings in the active note, with a slug for anchor IDs.
 import { useMemo, useRef } from "react";
+import { headingSlugs } from "../lib/headings";
 
 export interface OutlineItem {
   level: number;
@@ -16,13 +17,17 @@ export function useOutline(content: string | undefined): OutlineItem[] {
     const items: OutlineItem[] = [];
     // One multiline scan instead of splitting into lines: this runs on every
     // keystroke, and on a 6.7 MB note it is ~7 ms instead of ~18 ms.
-    for (const m of content.matchAll(/^(#{1,6})[^\S\r\n]+(.*)$/gm)) {
+    const slugOf = headingSlugs();
+    let fence = ""; // the open code block's ``` or ~~~: a "# comment" in it is no heading
+    for (const m of content.matchAll(/^(?:(#{1,6})[^\S\r\n]+(.*)|[^\S\r\n]*(`{3,}(?=[^`\n]*$)|~{3,})(.*))$/gm)) {
+      if (m[3]) {
+        if (!fence) fence = m[3];
+        else if (m[3][0] === fence[0] && m[3].length >= fence.length && !m[4].trim()) fence = "";
+        continue;
+      }
+      if (fence) continue;
       const text = m[2].trim();
-      items.push({
-        level: m[1].length,
-        text,
-        slug: text.toLowerCase().replace(/[^\w]+/g, "-").replace(/^-|-$/g, ""),
-      });
+      items.push({ level: m[1].length, text, slug: slugOf(text) });
     }
     return items;
   }, [content]);

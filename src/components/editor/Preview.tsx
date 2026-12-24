@@ -8,6 +8,8 @@ import "katex/dist/katex.min.css";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { EMBED_FENCE, frameSandbox, lastFenceEnd, resolveEmbed, type ResolvedEmbed } from "../../lib/embeds";
+import { maskCode } from "../../lib/codeMask";
+import { headingSlugs } from "../../lib/headings";
 import { loadGist, loadLinkCard, loadPdf, loadPost, loadVideoCard } from "./embedCards";
 
 interface Props {
@@ -68,7 +70,8 @@ async function extractMath(src: string, store: string[]): Promise<string> {
       return _m;
     }
   });
-  src = src.replace(/(^|[^\\$])\$([^$\n]+?)\$/g, (_m, pre, tex) => {
+  // As in Pandoc, so prices stay text: no space just inside the two $, no digit after.
+  src = src.replace(/(^|[^\\$])\$(?!\s)([^$\n]*[^$\s])\$(?!\d)/g, (_m, pre, tex) => {
     try {
       return pre + push(katex.renderToString(tex, { displayMode: false, throwOnError: false }));
     } catch {
@@ -255,7 +258,8 @@ function replaceWikilinks(src: string): string {
 }
 
 function replaceTags(src: string): string {
-  return src.replace(/(^|\s)#([A-Za-z0-9_][\w/-]*)/g, (_m, pre, tag) => {
+  // The same letters as `note_tags` in the backend, accents included.
+  return src.replace(/(^|\s)#([A-Za-z0-9_][\p{L}\p{M}\p{N}_/-]*)/gu, (_m, pre, tag) => {
     return `${pre}<a class="tag" data-tag="${tag}" href="#">#${tag}</a>`;
   });
 }
@@ -409,8 +413,9 @@ export default function Preview({
     let cancelled = false;
     const build = async () => {
       lastBuild.current = performance.now();
-      const [props, body0] = extractFrontMatter(content);
-      let src = body0;
+      const [props, body] = extractFrontMatter(content);
+      const noteCode = maskCode(body);
+      let src = noteCode.text;
 
       // Resolve note transclusions ![[note]] / ![[note#heading]] (1 level).
       const embedRe = /!\[\[([^[\]|#\n]+)(?:#([^[\]|\n]+))?(?:\|[^[\]\n]+)?\]\]/g;
@@ -440,15 +445,17 @@ export default function Preview({
         if (inner == null) return tok;
         return `<div class="transclusion"><div class="transclusion-title">↪ ${name.trim()}</div>\n\n${inner}\n\n</div>`;
       });
+      src = noteCode.restore(src);
 
       const embeds: Embeds = new Map();
       src = replaceEmbedBlocks(src, vault, newNonce(), embeds);
+      const code = maskCode(src); // again: embedded notes bring their own
       const math: string[] = [];
-      src = await extractMath(src, math);
+      src = await extractMath(code.text, math);
       src = transformCallouts(src);
       src = replaceImageEmbeds(src, vault);
       src = replaceWikilinks(src);
-      src = replaceTags(src);
+      src = code.restore(replaceTags(src));
 
       let raw = marked.parse(src, { async: false }) as string;
       raw = raw.replace(/@@MATH(\d+)@@/g, (_m, i) => math[Number(i)] ?? "");
@@ -469,8 +476,10 @@ export default function Preview({
       const doc = document.createElement("template");
       doc.innerHTML = raw;
       // Heading ids for the outline panel (same slug as useOutline).
+      // Those of an embedded note are not in the outline.
+      const slugOf = headingSlugs();
       for (const h of doc.content.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
-        h.id = "h-" + (h.textContent ?? "").toLowerCase().replace(/[^\w]+/g, "-").replace(/^-|-$/g, "");
+        if (!h.closest(".transclusion")) h.id = "h-" + slugOf(h.textContent ?? "");
       }
       let taskIdx = 0;
       for (const cb of doc.content.querySelectorAll<HTMLInputElement>('input[type="checkbox"][disabled]')) {

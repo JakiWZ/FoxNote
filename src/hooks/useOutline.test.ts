@@ -62,7 +62,7 @@ describe("useOutline — stessa struttura dopo una modifica", () => {
 });
 
 describe("useOutline — codice e titoli uguali", () => {
-  it.fails("comments inside a code block are not headings", () => {
+  it("comments inside a code block are not headings", () => {
     const md = "# Uno\n```sh\n# no\n~~~\n# no\n```\n## Due\n- voce\n  ~~~~\n# no\n~~~\n# no\n  ~~~~\n# Tre\n````\n# aperto";
     expect(outline(md).map((h) => h.text)).toEqual(["Uno", "Due", "Tre"]);
   });
@@ -71,7 +71,7 @@ describe("useOutline — codice e titoli uguali", () => {
     expect(outline("```x``` testo\n# Uno")).toHaveLength(1);
   });
 
-  it.fails("each heading has a slug of its own, accents included", () => {
+  it("each heading has a slug of its own, accents included", () => {
     const slugs = outline("# Note\n# Città\n# Citt\n# Note\n# È").map((h) => h.slug);
     expect(slugs).toEqual(["note", "città", "citt", "note--2", "è"]);
   });
