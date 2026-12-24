@@ -93,6 +93,11 @@ jobs:
             ${{ matrix.args }}
             ${{ contains(github.ref_name, '-beta') && '--config src-tauri/tauri.beta.conf.json' || '' }}
 
+      # Ad-hoc signature: without it macOS can call a downloaded app damaged.
+      - name: Check the app's signature
+        if: contains(matrix.platform, 'macos')
+        run: codesign --verify --deep --strict --verbose=2 "src-tauri/target/${{ matrix.target }}/release/bundle/macos/FoxNote.app"
+
       # La firma dell'updater copre l'aggiornamento automatico, non chi scarica
       # il pacchetto a mano dalla pagina della release: per quello serve un
       # checksum pubblicato accanto agli artefatti.
