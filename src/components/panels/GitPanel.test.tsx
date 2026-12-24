@@ -209,7 +209,7 @@ describe("GitPanel — repository con modifiche", () => {
 });
 
 describe("GitPanel — conflitto dopo un pull", () => {
-  it.fails("shows the conflict among the changes, to add once solved, and out of «aggiungi tutto»", async () => {
+  it("shows the conflict among the changes, to add once solved, and out of «aggiungi tutto»", async () => {
     const calls = mockGit({
       git_available: AVAILABLE, git_is_repo: true, git_trusted: true, git_branch: BRANCH,
       git_status: [

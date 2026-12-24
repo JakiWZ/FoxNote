@@ -107,14 +107,14 @@ describe("useGitAutomation — file che non si possono aggiungere così", () => 
     return notify;
   };
 
-  it.fails.each(["UU", "AA", "DD", "AU", "UD"])("never commits with a conflict open (%s)", async (code) => {
+  it.each(["UU", "AA", "DD", "AU", "UD"])("never commits with a conflict open (%s)", async (code) => {
     const notify = await idle(file("a.md", " M"), file("sub/b.md", code));
     expect(gitStage).not.toHaveBeenCalled();
     expect(gitCommit).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(expect.stringContaining("sub/b.md"));
   });
 
-  it.fails("a deletion already staged is committed, not added again", async () => {
+  it("a deletion already staged is committed, not added again", async () => {
     await idle(file("via.md", "D "), file("a.md", " M"), file("nuova.md", "??"));
     expect(gitStage).toHaveBeenCalledWith("/v", ["a.md", "nuova.md"]);
     expect(gitCommit).toHaveBeenCalledTimes(1);

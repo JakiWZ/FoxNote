@@ -74,3 +74,7 @@ export function diffLineClass(line: string): string {
   if (line.startsWith("-") && !line.startsWith("---")) return "diff-del";
   return line.startsWith("@@") ? "diff-hunk" : "";
 }
+
+/** Both sides changed the file and git waits for the user to choose (`git status`, unmerged paths). */
+export const isConflict = (f: { staged: string; unstaged: string }) =>
+  f.staged === "U" || f.unstaged === "U" || ["AA", "DD"].includes(f.staged + f.unstaged);

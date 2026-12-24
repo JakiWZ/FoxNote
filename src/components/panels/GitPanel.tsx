@@ -20,7 +20,7 @@ import {
   type GitCommit,
   type GitFile,
 } from "../../lib/api";
-import { diffLineClass } from "../../lib/gitGraph";
+import { diffLineClass, isConflict } from "../../lib/gitGraph";
 import Icon from "../shell/Icon";
 
 interface Props {
@@ -35,6 +35,7 @@ type Tab = "changes" | "history";
 /** Single-letter git status → human label. */
 function describe(f: GitFile): string {
   if (f.untracked) return "Nuovo";
+  if (isConflict(f)) return "Conflitto";
   const code = f.staged !== " " ? f.staged : f.unstaged;
   switch (code) {
     case "M": return "Modificato";
@@ -42,7 +43,6 @@ function describe(f: GitFile): string {
     case "D": return "Eliminato";
     case "R": return "Rinominato";
     case "C": return "Copiato";
-    case "U": return "Conflitto";
     default: return code;
   }
 }
@@ -115,8 +115,8 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
     }
   };
 
-  const staged = files.filter((f) => f.staged !== " " && f.staged !== "?");
-  const unstaged = files.filter((f) => f.staged === " " || f.untracked);
+  const staged = files.filter((f) => f.staged !== " " && f.staged !== "?" && !isConflict(f));
+  const unstaged = files.filter((f) => f.staged === " " || f.untracked || isConflict(f));
 
   const showDiff = async (f: GitFile) => {
     if (diff?.path === f.path) return setDiff(null);
@@ -278,7 +278,8 @@ export default function GitPanel({ vault, onNotify, refreshKey = 0 }: Props) {
                 <button
                   className="git-section-act"
                   disabled={busy}
-                  onClick={() => act(() => gitStage(vault, unstaged.map((f) => f.path)))}
+                  // A conflict is added on its own, once solved: adding it tells git it is.
+                  onClick={() => act(() => gitStage(vault, unstaged.filter((f) => !isConflict(f)).map((f) => f.path)))}
                 >
                   aggiungi tutto
                 </button>
