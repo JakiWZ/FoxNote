@@ -2473,10 +2473,7 @@ fn backlinks_count_links_with_a_folder_path() {
     let keys = crate::crypto::KeySet::new();
     let mut found = backlinks_keyed(root.to_str().unwrap(), "Fox", "", &keys).unwrap();
     found.sort();
-    let expected = vec![
-        a.to_string_lossy().to_string(),
-        b.to_string_lossy().to_string(),
-    ];
+    let expected = vec![path_str(&a), path_str(&b)];
     assert_eq!(found, expected, "path links are links to the note");
 }
 
